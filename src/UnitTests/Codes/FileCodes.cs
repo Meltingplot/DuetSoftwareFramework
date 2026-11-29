@@ -136,11 +136,11 @@ public class FileCodes
 
     [TestCase("M21 P1")]
     [TestCase("M22")]
-    public void MountCodesNeedManagementPlugin(string code)
+    public async Task MountCodesNeedManagementPlugin(string code)
     {
         // The wiki: in SBC mode M21 with a device and M22 require the DuetPiManagementPlugin, which intercepts them before DCS.
-        // Without it DCS throws NotSupportedException, which the IPC server reports to the client
-        Assert.That(async () => await _host.ExecuteAsync(code), Throws.TypeOf<NotSupportedException>());
+        // Without it MCodeHandler throws NotSupportedException, which Code.cs:286-292 (upstream aefeed0ef) turns into RRF's warning (GCodes2.cpp:5031)
+        Assert.That(await _host.ExecuteAsync(code), Is.EqualTo($"Warning: {code.Split(' ')[0]}: Command is not supported\n"));
         Assert.That(Received(), Is.Empty);
     }
 

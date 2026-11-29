@@ -308,11 +308,12 @@ public class SystemCodes
 
     [TestCase("M998")]
     [TestCase("M998 P34")]
-    public void ResendRequest(string code)
+    public async Task ResendRequest(string code)
     {
-        // DCS does not support resend requests and throws NotSupportedException (MCodeHandler.cs:1235-1236), which the IPC server reports to the client.
+        // DCS does not support resend requests and throws NotSupportedException (MCodeHandler.cs:1418-1420), which Code.cs:286-292 (upstream aefeed0ef)
+        // turns into RRF's warning for codes it does not implement (GCodes2.cpp:5031).
         // RRF replies "Checksum error on line 34" for M998 P34 and nothing for M998 without a non-zero P (GCodes2.cpp:4759-4766)
-        Assert.That(async () => await _host.ExecuteAsync(code), Throws.TypeOf<NotSupportedException>());
+        Assert.That(await _host.ExecuteAsync(code), Is.EqualTo("Warning: M998: Command is not supported\n"));
         Assert.That(Received(), Is.Empty);
     }
 }

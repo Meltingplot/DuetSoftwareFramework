@@ -254,8 +254,10 @@ public class MetaExpressions
     [Test]
     public void FileReadMissingFile()
     {
-        // "If the file cannot be opened and read ... the command containing the fileread call will be aborted" (wiki)
-        Assert.That(async () => await Functions.FileRead(CodeChannel.HTTP, "fileread", ["0:/sys/missing.csv", 0, 1, ',']), Throws.InstanceOf<FileNotFoundException>());
+        // "If the file cannot be opened and read ... the command containing the fileread call will be aborted" (wiki), with RRF's error
+        // (ExpressionParser.cpp:1208, Functions.cs:119-122 of upstream a32353e60)
+        Assert.That(async () => await Functions.FileRead(CodeChannel.HTTP, "fileread", ["0:/sys/missing.csv", 0, 1, ',']),
+            Throws.ArgumentException.With.Message.EqualTo("fileRead function: failed to open file"));
     }
 
     // The following cases document where DSF's fileread deviates from RRF's ReadArrayFromFile (src/GCodes/GCodeBuffer/ExpressionParser.cpp)

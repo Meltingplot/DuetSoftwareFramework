@@ -258,17 +258,18 @@ public class FirmwareCodeFileFunctions
     [Test]
     public void IfIsAnsweredWithAnError()
     {
-        // Code.ProcessInternally throws for if/elif/else/while outside a file (Code.cs:184-194). RRF does not pass them on, but DWC can send them
+        // Code.ProcessInternally answers if/elif/else/while outside a file with RRF's "Bad command" (Code.cs:216-226, upstream a32353e60; GCodes2.cpp:166).
+        // RRF does not pass them on, but DWC can send them
         const string code = "if fileexists(\"0:/sys/present.g\")";
         int requestsBefore = PassCodeToSbc(CodeChannel.USB, code);
-        AssertFinishedWithError(CodeChannel.USB, code, "Conditional codes must not be executed");
+        AssertFinishedWithError(CodeChannel.USB, code, "Bad command: " + code);
         Assert.That(RequestsSince(requestsBefore).Where(request => request.Request != SbcRequest.Message), Is.Empty);
     }
     #endregion
 
     #region Errors
     [TestCase("M118 S{fileexists(1)}", "fileexists requires a string argument")]
-    [TestCase("M118 S{#fileread(\"0:/sys/missing.csv\", 0, 1, ',')}", "Could not find file")]
+    [TestCase("M118 S{#fileread(\"0:/sys/missing.csv\", 0, 1, ',')}", "fileRead function: failed to open file")]
     [TestCase("global y = fileread(\"0:/sys/data.csv\", 0, \",\")", "fileread requires 4 arguments")]
     [TestCase("global y = fileread(\"0:/sys/data.csv\", 0, 3, \",\")", "fileread requires a delimiter character")]
     public void ErrorOfFileFunctionFinishesTheDoCode(string code, string message)
