@@ -34,8 +34,10 @@ namespace UnitTests.Codes;
 /// or by the reader while it aborts the macro after a cancelled code (MacroFile.cs:462-465). The update was outside the try block of the stage, so the loop of
 /// the stage logged "Failed to process code in stage Executed" and completed the M99 with the exception (PipelineStackItem.cs:85-89)</item>
 /// <item>The fork had replaced that update with one that takes neither the file lock nor a token (Code.cs:191-197, CodeFile.cs:159-168, TP3 of #228), which
-/// could not throw. The merge of 4f333e8cc keeps it behind upstream's guard (Executed.cs:80-84), so a code whose token is cancelled no longer advances the
-/// next file position, as in upstream</item>
+/// could not throw. The merge of 4f333e8cc kept it behind upstream's guard, so a code whose token was cancelled did not advance the next file position</item>
+/// <item>Upstream 425ef509d ("Executed codes were dropped when their macro was aborted during the file position update") removed that guard and updates the
+/// position of every code with a result with a token that only application shutdown cancels. The merge of 425ef509d keeps the fork's update without lock and
+/// token (Executed.cs:80-82), so a code whose token is cancelled advances the next file position as well, as in upstream</item>
 /// </list>
 /// </summary>
 [TestFixture]
@@ -150,14 +152,13 @@ public class CancelledCodeFilePosition
     }
 
     /// <summary>
-    /// A code with a cancelled token is finished and leaves the next file position alone (Executed.cs:81). Without the guard the update advances it
+    /// A code with a cancelled token is finished and advances the next file position like any other code (Executed.cs:80-82, upstream 425ef509d)
     /// </summary>
     [Test]
-    public async Task CancelledCodeDoesNotAdvanceTheNextFilePosition()
+    public async Task CancelledCodeAdvancesTheNextFilePosition()
     {
         using CodeFile file = CreateMacroFile();
         IpcLog log = IpcLog.Attach(_provider!);
-        long before = file.NextFilePosition;
 
         Exception? failure = await CompleteAsync(MakeM99(file, new CancellationToken(true)));
 
@@ -166,7 +167,7 @@ public class CancelledCodeFilePosition
         {
             Assert.That(failure, Is.Null, "The M99 with a cancelled token was not finished");
             Assert.That(entries, Is.Empty, string.Join("\n", entries));
-            Assert.That(file.NextFilePosition, Is.EqualTo(before), "A code with a cancelled token advanced the next file position");
+            Assert.That(file.NextFilePosition, Is.EqualTo(M99Position + M99Length), "A code with a cancelled token did not advance the next file position");
         });
     }
 
@@ -180,7 +181,6 @@ public class CancelledCodeFilePosition
     {
         using CodeFile file = CreateMacroFile();
         IpcLog log = IpcLog.Attach(_provider!);
-        long before = file.NextFilePosition;
 
         Exception? failure;
         using (await file.LockAsync(CancellationToken.None))
@@ -193,7 +193,7 @@ public class CancelledCodeFilePosition
         {
             Assert.That(failure, Is.Null, "The M99 with a cancelled token failed while its file was locked");
             Assert.That(entries, Is.Empty, string.Join("\n", entries));
-            Assert.That(file.NextFilePosition, Is.EqualTo(before), "A code with a cancelled token advanced the next file position");
+            Assert.That(file.NextFilePosition, Is.EqualTo(M99Position + M99Length), "A code with a cancelled token did not advance the next file position");
         });
     }
 
@@ -321,7 +321,6 @@ public class CancelledCodeFilePosition
         Task<string> m98 = _host!.StartCode("M98 P\"outer.g\"");
         Code m42 = await _heldM42.Task.WaitAsync(Timeout);
         MacroFile inner = (MacroFile)m42.File!;
-        long m42End = m42.FilePosition!.Value + (m42.Length ?? 0);
         Task<Message?> m99 = await _m99.Task.WaitAsync(Timeout);
 
         // RRF has run the M99 and DSF has aborted the macro, which cancelled the token of the M99 (MacroFile.cs:234-241)
@@ -341,9 +340,9 @@ public class CancelledCodeFilePosition
             m99Failure = await FailureOfAsync(m99);
         }
 
-        // The M42 often gets to the stage only after the abort as well, then it does not advance the position either (Executed.cs:81). Either way the M99 must not
+        // The M99 advances the position to its end although its token is cancelled (Executed.cs:80-82, upstream 425ef509d)
         await AssertNestedMacroReturnedAsync(m98, m99Failure, log);
-        Assert.That(inner.NextFilePosition, Is.LessThanOrEqualTo(m42End), "The M99 with its cancelled token advanced the next file position of the macro");
+        Assert.That(inner.NextFilePosition, Is.EqualTo(M99Position + M99Length), "The M99 with its cancelled token did not advance the next file position of the macro");
     }
 
     #endregion

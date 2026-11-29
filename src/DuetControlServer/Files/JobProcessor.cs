@@ -482,7 +482,7 @@ public class JobProcessor : BackgroundService, IAsyncDiagnostics
 
         // Process the file being printed
         Queue<Code> codes = new();
-        long currentFilePosition = 0L;
+        long currentFilePosition = file.Position;
         bool readFailed = false;
         do
         {
@@ -694,7 +694,22 @@ public class JobProcessor : BackgroundService, IAsyncDiagnostics
                         }
                         else
                         {
-                            await _resume.WaitAsync(_lifetime.ApplicationStopping);
+                            // While the job is paused its position is where this file carries on, which the firmware cannot tell
+                            if (file.Channel == CodeChannel.File)
+                            {
+                                _model.PausedJobFilePosition = newFilePosition;
+                            }
+                            try
+                            {
+                                await _resume.WaitAsync(_lifetime.ApplicationStopping);
+                            }
+                            finally
+                            {
+                                if (file.Channel == CodeChannel.File)
+                                {
+                                    _model.PausedJobFilePosition = -1L;
+                                }
+                            }
                         }
 
                         // Consume the pending resume of this channel in both cases so it cannot trigger a bogus second pause later
@@ -707,8 +722,7 @@ public class JobProcessor : BackgroundService, IAsyncDiagnostics
                             _resumePending2 = false;
                         }
 
-                        // The codes from here on are read after the rewind. A pause reported while this task waited has cancelled the token it took
-                        // when it saw the first pause, so take the current one
+                        // A pause reported while this task waited has cancelled the token it took when it saw the first pause
                         cancellationToken = _cancellationTokenSource.Token;
 
                         // Reassign the file being printed unless the print is aborted

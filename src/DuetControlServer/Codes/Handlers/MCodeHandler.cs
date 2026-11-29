@@ -195,7 +195,7 @@ public class MCodeHandler(
                     }
 
                     bool itemFound = false;
-                    foreach (string file in Directory.EnumerateFileSystemEntries(physicalDirectory))
+                    foreach (string file in Directory.EnumerateFileSystemEntries(physicalDirectory).Order(StringComparer.Ordinal))
                     {
                         string filename = Path.GetFileName(file);
                         if (maxSize > 0 && result.Length + filename.Length + 3 > maxSize)
@@ -467,6 +467,10 @@ public class MCodeHandler(
 
                     try
                     {
+                        if (!File.Exists(physicalFile))
+                        {
+                            return new Message(MessageType.Error, $"Failed to delete file {file}: file not found");
+                        }
                         File.Delete(physicalFile);
                         return new Message();
                     }
@@ -521,6 +525,12 @@ public class MCodeHandler(
                     }
                     else
                     {
+                        if (code.MinorNumber > 0)
+                        {
+                            // only plain M36 reports the file being printed when no file is given
+                            throw new MissingParameterException('P');
+                        }
+
                         using (await model.AccessReadOnlyAsync(cancellationToken))
                         {
                             if (model.Job.File.FileName != null)
@@ -1465,8 +1475,7 @@ public class MCodeHandler(
         {
             // Resume print
             case 24:
-                // RRF has executed the M24, so the job must follow it even if the macro that called it is aborted right after it, e.g. by M99.
-                // Reassign the code's cancellation token, which is that of its macro file
+                // RRF has executed the M24, so the job must follow even if the macro that sent it is aborted right after it, e.g. by M99
                 code.ResetCancellationToken();
                 cancellationToken = code.CancellationToken;
 
@@ -1567,6 +1576,10 @@ public class MCodeHandler(
             case 606:
                 if (code.TryGetInt('S', out int sParam) && sParam == 1)
                 {
+                    // RRF has forked the input reader, so the second job must start even if a pause cancels the codes of the job right now
+                    code.ResetCancellationToken();
+                    cancellationToken = code.CancellationToken;
+
                     logger.LogDebug("Requesting full model update after M606 S1");
                     await model.WaitForFullUpdateAsync(cancellationToken);    // This changes inputs[].active, so sync the OM here
                     logger.LogDebug("Requested full model update after M606 S1");
