@@ -170,10 +170,6 @@ public class ExecutedContextMatrix
     /// </summary>
     private static string? KnownFinding(string code, Origin origin, Nesting nesting)
     {
-        if (code == "M37" && origin == Origin.JobFile)
-        {
-            return "TK4: M37 P in a job file is cancelled by DSF before it reaches RRF, so its Executed handler never runs (JobProcessor.cs:333)";
-        }
         if (code is "M260" or "M261" && HasM99(origin))
         {
             return "TK3: the M99 right after M260/M261 V cancels the macro token while the Executed handler waits for the lock of the macro file, so the variable is not recorded (MCodeHandler.cs:1553-1563); the cell fails at random, depending on who holds the lock";
