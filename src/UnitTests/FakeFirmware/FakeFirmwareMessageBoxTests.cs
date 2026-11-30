@@ -178,6 +178,29 @@ public class FakeFirmwareMessageBoxTests
     }
 
     /// <summary>
+    /// A blocking box releases the movement lock of its channel after pushing its frame, also a lock that the frame below took, so that DWC, PanelDue
+    /// or another channel can move while it waits (GC7:105-113, UnlockMovement and UnlockResource at GCodes.cpp:5706-5731). The frame below keeps its
+    /// flag (GCodes.cpp:5727), but closing the box does not take the lock back: another channel that locked meanwhile keeps it
+    /// </summary>
+    [Test]
+    public void BlockingBoxReleasesTheMovementLock()
+    {
+        Assert.That(_firmware.WriteLockAllMovementSystemsAndWaitForStandstill(CodeChannel.Telnet, 0), Is.True);
+        Assert.That(Transfers().Any(packet => packet.Request == Request.Locked && packet.Channel == CodeChannel.Telnet), Is.True);
+        Assert.That(_firmware.MovementLockOwner, Is.EqualTo(CodeChannel.Telnet));
+
+        Run(CodeChannel.Telnet, "M291 P\"Ready?\" S2");
+        Assert.That(_firmware.MovementLockOwner, Is.Null, "M291 S2 keeps the lock of its channel");
+
+        Assert.That(_firmware.WriteLockAllMovementSystemsAndWaitForStandstill(CodeChannel.HTTP, 0), Is.True);
+        Assert.That(Transfers().Any(packet => packet.Request == Request.Locked && packet.Channel == CodeChannel.HTTP), Is.True, "Another channel cannot lock while the box waits");
+
+        List<FakePacket> packets = Run(CodeChannel.USB, $"M292 S{_firmware.GetMessageBoxes().Single().Seq}");
+        Assert.That(packets.Single(packet => packet.Request == Request.MessageAcknowledged).Channel, Is.EqualTo(CodeChannel.Telnet));
+        Assert.That(_firmware.MovementLockOwner, Is.EqualTo(CodeChannel.HTTP));
+    }
+
+    /// <summary>
     /// The head of the queue is state.messageBox with the fields of MessageBox's object model table (MB:17-30, RepRap.cpp:361); each change
     /// increments the sequence number of state (RepRap.cpp:2380, MB:150). The timeout counts for modes 0 and 1 and boxes with a cancel button
     /// (MB:111), the default of modes 0 and 1 is 10 s (GC7:30-32); jog buttons come from the axis letters of modes 2 and 3 (GC7:57-65)
