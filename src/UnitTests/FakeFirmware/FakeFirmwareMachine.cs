@@ -38,7 +38,8 @@ public sealed partial class FakeFirmware
     /// is not homed always fails, as with the default H1), tool and workplace offsets (G10 L/P, G92, G53 differences), M92, M220/M221, volumetric and cold
     /// extrusion, several E values, arcs, G1 H2 to H4, the fallbacks tfree.g, tpre.g and tpost.g, M591 and the filament monitors (set their values with
     /// <see cref="SetFilamentMonitorPercentages"/>), heater dynamics and faults, M116 C and M116 without parameters, the last tool that put a heater on
-    /// standby, the spindle, the updates of inputs[] and the M291 input and its automatic answers
+    /// standby, the spindle and the updates of inputs[]. Message boxes and their answers do not depend on this switch (FakeGCodesMessageBox.cs,
+    /// <see cref="FakeFirmwareHost.AnswerMessageBoxes"/>)
     /// </para>
     /// </summary>
     public bool EmulateMachine

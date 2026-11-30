@@ -878,7 +878,8 @@ public class FakeExpressionEvaluatorRrfTests
         NextPackets();
         Assert.That(EvaluateOnFirmware("result"), Is.EqualTo(1));
         Assert.That(EvaluateOnFirmware("iterations"), Is.TypeOf<CodeParserException>().With.Message.EqualTo("'iterations' used when not inside a loop"));
-        Assert.That(EvaluateOnFirmware("input"), Is.TypeOf<CodeParserException>().With.Message.StartsWith(FakeExpressionContext.GapPrefix));
+        // input is the value of the last M292 that released the channel, null before (:1884-1893, GCodeBuffer.h:397), see FakeFirmwareMessageBoxTests
+        Assert.That(EvaluateOnFirmware("input"), Is.Null);
         AssertValue(EvaluateOnFirmware("{1, 'c'}"), new object?[] { 1.0, "c" }, "array");
     }
     #endregion

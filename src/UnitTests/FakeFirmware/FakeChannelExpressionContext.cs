@@ -62,8 +62,9 @@ internal sealed class FakeChannelExpressionContext(FakeFirmware firmware, FakeGC
                 throw new FakeExpressionException($"{GapPrefix}'line' outside of a code is not emulated");
 
             case "input":
-                // RRF keeps the reply of the last M291 (GCodeBuffer::MessageAcknowledged, GCodeBuffer.cpp:1405-1425), the fake does not
-                throw new FakeExpressionException($"{GapPrefix}named constant 'input' is not emulated (the fake does not keep the M291 reply)");
+                // The value of R of the M292 that released this channel (GCodeBuffer::MessageAcknowledged, GCodeBuffer.cpp:1405-1424), kept
+                // until the next one, null before (ExpressionParser.cpp:1884-1893)
+                return gb.M291Result;
 
             default:
                 return base.GetNamedConstant(name);

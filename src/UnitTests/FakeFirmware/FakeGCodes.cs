@@ -78,22 +78,6 @@ internal sealed partial class FakeGCodes(FakeFirmware firmware)
     }
 
     /// <summary>
-    /// Message box opened by M291, see Platform/MessageBox.cpp
-    /// </summary>
-    /// <param name="Seq">Sequence number</param>
-    /// <param name="Mode">Mode (S parameter)</param>
-    /// <param name="ShouldAbort">Whether cancelling it aborts the calling macro</param>
-    /// <param name="Message">Message text</param>
-    /// <param name="Title">Title</param>
-    internal sealed record MessageBox(uint Seq, int Mode, bool ShouldAbort, string Message, string Title)
-    {
-        /// <summary>
-        /// Whether the message box blocks the code that opened it
-        /// </summary>
-        public bool IsBlocking => Mode >= 2;
-    }
-
-    /// <summary>
     /// Emulated G-code buffers, one per channel
     /// </summary>
     public FakeGCodeBuffer[] Buffers { get; } = [.. Enum.GetValues<CodeChannel>().Where(channel => channel != CodeChannel.Unknown).Select(channel => new FakeGCodeBuffer(channel))];
@@ -114,11 +98,6 @@ internal sealed partial class FakeGCodes(FakeFirmware firmware)
     /// Buffer that owns the movement lock, see GCodes::resourceOwners. All movement systems are treated as one resource
     /// </summary>
     public FakeGCodeBuffer? MovementLockOwner { get; private set; }
-
-    /// <summary>
-    /// Open message boxes
-    /// </summary>
-    public List<MessageBox> MessageBoxes { get; } = [];
 
     /// <summary>
     /// Axes still to be homed by the G28 that runs, lowest first, see GCodes::toBeHomed. Like in RRF it is one for the whole machine
@@ -191,11 +170,6 @@ internal sealed partial class FakeGCodes(FakeFirmware firmware)
             AbortPrintOfFileChannel(gb);
         }
     }
-
-    /// <summary>
-    /// Last message box sequence number
-    /// </summary>
-    private uint _lastMessageBoxSeq;
 
     /// <summary>
     /// Emergency stop requested by the SBC task (requestsFromOtherTasks)
@@ -355,7 +329,7 @@ internal sealed partial class FakeGCodes(FakeFirmware firmware)
 
         // A box left at the base level, closed as cancelled without the abort flag: with it, the main task would stop the print of the whole machine
         // (GCodes.cpp:593-616). Neither the prompt nor the acknowledgement is announced
-        gb.MessageAcknowledged(true, false, 0);
+        gb.MessageAcknowledged(true, false, 0, null);
         gb.MessagePromptSent();
         gb.MessageAcknowledgementSent();
 
@@ -380,7 +354,7 @@ internal sealed partial class FakeGCodes(FakeFirmware firmware)
         _toBeHomed.Clear();
         AxesHomed.Clear();
         MovementLockOwner = null;
-        MessageBoxes.Clear();
+        ResetMessageBoxes();
         _macroRequests.Clear();
         _sbcCodes.Clear();
         _abortAllFiles.Clear();
@@ -1208,69 +1182,6 @@ internal sealed partial class FakeGCodes(FakeFirmware firmware)
             }
             variables.Add(varName, null);
         }
-    }
-
-    /// <summary>
-    /// Run M291, see GCodes::DoMessageBox in GCodes7.cpp and RepRap::SendAlert. Only the message, title, mode, timeout and J parameters
-    /// are evaluated. Timeouts, the object model entry state.messageBox and the extra output to USB, Telnet and aux channels are not emulated
-    /// </summary>
-    private ActResult DoMessageBox(FakeGCodeBuffer gb, FakeCode code)
-    {
-        if (!code.HasParameter('P'))
-        {
-            throw new FakeExpressionException("missing parameter 'P'");
-        }
-        string message = GetString(gb, code, 'P');
-        string title = code.HasParameter('R') ? GetString(gb, code, 'R') : string.Empty;
-        int mode = code.HasParameter('S') ? (int)code.GetParameter('S')! : 1;
-        float timeout = code.HasParameter('T') ? (float)code.GetParameter('T')! : ((mode <= 1) ? 10F : 0F);     // DefaultMessageTimeout is 10s
-        bool shouldAbort = !code.HasParameter('J') || (int)code.GetParameter('J')! < 2;
-
-        if (mode == 0 && timeout <= 0F)
-        {
-            return HandleResult(gb, CodeResult.Error, "Attempt to create a message box that cannot be dismissed");
-        }
-
-        MessageBox messageBox = new(++_lastMessageBoxSeq, mode, shouldAbort, message, title);
-        MessageBoxes.Add(messageBox);
-        firmware.PlatformMessage(MessageTypeFlags.LogInfo, $"M291: - {((title.Length > 0) ? title : "[no title]")} - {message}", null);
-        if (messageBox.IsBlocking)
-        {
-            gb.MachineState.State = FakeMachineState.MachineStateKind.WaitingForAcknowledgement;
-            gb.MachineState.StateCode = code;
-            if (Push(gb, true))
-            {
-                gb.WaitForAcknowledgement(messageBox.Seq);
-            }
-        }
-        return HandleResult(gb, CodeResult.Ok, string.Empty);
-    }
-
-    /// <summary>
-    /// Run M292, see GCodes::AcknowledgeMessage and GCodes::MessageBoxClosed in GCodes7.cpp
-    /// </summary>
-    private ActResult AcknowledgeMessage(FakeGCodeBuffer gb, FakeCode code)
-    {
-        uint seq = code.HasParameter('S') ? (uint)code.GetParameter('S')! : 0;
-        bool cancelled = code.HasParameter('P') && (int)code.GetParameter('P')! == 1;
-
-        // MessageBox::Acknowledge leaves shouldAbort unset if no message box is open, the fake uses the default of MessageBoxLimits
-        bool shouldAbort = true;
-        MessageBox? messageBox = MessageBoxes.FirstOrDefault(item => seq == 0 || item.Seq == seq);
-        if (messageBox is not null)
-        {
-            MessageBoxes.Remove(messageBox);
-            shouldAbort = messageBox.ShouldAbort;
-            if (messageBox.IsBlocking)
-            {
-                firmware.PlatformMessage(MessageTypeFlags.LogInfo, $"M292: cancelled={(cancelled ? "true" : "false")} shouldAbort={(shouldAbort ? "true" : "false")}", null);
-                foreach (FakeGCodeBuffer target in Buffers)
-                {
-                    target.MessageAcknowledged(cancelled, shouldAbort, seq);
-                }
-            }
-        }
-        return HandleResult(gb, (cancelled && !shouldAbort) ? CodeResult.M291Cancelled : CodeResult.Ok, string.Empty);
     }
 
     /// <summary>
