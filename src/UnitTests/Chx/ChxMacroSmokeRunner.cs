@@ -185,10 +185,11 @@ public sealed class ChxSmokeRun
 /// <remarks>
 /// <para>
 /// Every run has its own host, so a file cannot leave state behind for the next one: the virtual SD card is a fresh copy of the deployed configuration
-/// (<see cref="ChxConfig.Deploy"/>) with an empty sys/generated directory, and the fake firmware loads the model again. The lab printer has that
-/// directory, its snapshot holds operating_time_base from sys/generated/operating-time.g (globals.g:561-562). The files in it are not part of the
-/// snapshot, so the macros that load the probe calibration (z-probe/standard-mode.g:15, touch-mode.g:7) stop there with "not found", which the
-/// expectation list shows as their first error.
+/// (<see cref="ChxConfig.Deploy"/>) without the machine-owned directory sys/generated, as on a fresh card (DSF creates it with the first echo > into
+/// it, KeywordHandler.cs:143-146), and the fake firmware loads the model again. The lab printer has that directory, its snapshot holds
+/// operating_time_base from sys/generated/operating-time.g (globals.g:561-562). The files in it are not part of the snapshot, so the macros that load
+/// the probe calibration (z-probe/standard-mode.g:15, touch-mode.g:7) stop there with "not found", which the expectation list shows as their first
+/// error. A file in the missing directory is not found like a missing file (MS1 in design/open-findings.md).
 /// </para>
 /// <para>
 /// The fake firmware emulates printing and the machine (<see cref="FakeFirmware.FakeFirmware.EmulatePrinting"/>,
@@ -237,15 +238,7 @@ public static class ChxMacroSmokeRunner
     /// Deploy the configuration once for all runs
     /// </summary>
     /// <param name="directory">Empty directory</param>
-    public static void Deploy(string directory)
-    {
-        ChxConfig.Deploy(directory);
-
-        // The macros keep the machine state in sys/generated (chx350-config CLAUDE.md, "Machine-owned files"). DSF creates it with the first echo >
-        // into it, so a machine that has run has it, the lab printer too (see the class remarks). Without it M98 of a file in it logs an error with
-        // a stack trace instead of "not found" (finding MS1)
-        Directory.CreateDirectory(Path.Combine(directory, "sys", "generated"));
-    }
+    public static void Deploy(string directory) => ChxConfig.Deploy(directory);
 
     /// <summary>
     /// Run one file against a new host
