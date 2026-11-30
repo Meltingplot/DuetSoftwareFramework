@@ -1449,6 +1449,20 @@ internal sealed partial class FakeGCodes(FakeFirmware firmware)
     }
 
     /// <summary>
+    /// Release the movement lock if the channel owns it, whichever frame took it, see GCodes::UnlockMovement and UnlockResource
+    /// (GCodes.cpp:5706-5731). Like RRF, only the latest frame forgets the lock; the frames below keep their flag (:5727)
+    /// </summary>
+    /// <param name="gb">G-code buffer</param>
+    public void UnlockMovement(FakeGCodeBuffer gb)
+    {
+        if (MovementLockOwner == gb)
+        {
+            MovementLockOwner = null;
+            gb.MachineState.LockedMovement = false;
+        }
+    }
+
+    /// <summary>
     /// Release the locks of a channel that are not held by the frame below, see GCodes::UnlockAll
     /// </summary>
     /// <param name="gb">G-code buffer</param>

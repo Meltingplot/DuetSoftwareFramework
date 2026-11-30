@@ -206,7 +206,8 @@ internal sealed partial class FakeGCodes
                 break;
         }
 
-        // Show the box. A blocking one pushes a frame and waits, in SBC mode in the state that ends M291 when the box is closed (GCodes7.cpp:99-114)
+        // Show the box. A blocking one pushes a frame and waits, in SBC mode in the state that ends M291 when the box is closed (GCodes7.cpp:99-114).
+        // It releases the movement lock of the channel, also one that a frame below took, so that other channels can move while it waits (:110-113)
         uint seq = SendAlert(message, title, mode, timeout, axisControls, limits);
         if (mode >= 2)
         {
@@ -214,6 +215,7 @@ internal sealed partial class FakeGCodes
             gb.MachineState.StateCode = code;
             if (Push(gb, true))
             {
+                UnlockMovement(gb);
                 gb.WaitForAcknowledgement(seq);
             }
         }
