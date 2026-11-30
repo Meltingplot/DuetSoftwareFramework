@@ -1322,10 +1322,21 @@ The inventory of U6 in `design/job-path-regression-plan.md` classifies 122 token
   - Fix: the handler of M0/M1/M24/M32/M37 switches to the channel token before the lock (`MCodeHandler.cs:1511-1512`), as for M24, so the Resume always follows a code RRF has executed. M37 P from a job is still dropped before RRF (TK4).
   - Test: `TokenLifetimeFindings.M32FollowedByM99StartsTheJobWhileTheJobLockIsHeld` holds the lock from the test, failed before the fix, runs in CI, like its counterpart without a held lock. Upstream report candidate.
 - **TK3 (low, upstream code, not fixed). M260/M261 with V can leave the new local variable untracked.**
-  - The handler takes the file lock with the macro or job token before it records the variable (`MCodeHandler.cs:1544-1555`, `CodeFile.cs:665-683`). A cancel while another holder has the lock skips the record, so a block end or rewind does not delete, hide or restore the variable (`CodeFile.cs:192-243`).
+  - The handler takes the file lock with the macro or job token before it records the variable (`MCodeHandler.cs:1553-1562` at 3657e7b82, `CodeFile.cs:665-683`). A cancel while another holder has the lock skips the record, so a block end or rewind does not delete, hide or restore the variable (`CodeFile.cs:192-243`).
   - Narrow window, no repro (it needs the lock of the job file held from outside). What RRF does with the variable was not checked.
 - **TK4 (low, upstream code, from the code only, not reproduced). M37 P in a job file is dropped before it reaches RRF.**
   - `SelectFileAsync` cancels the current job while a file is selected (`JobProcessor.cs:333`), and with it the job token the M37 carries. M32 takes the channel token after that (`MCodeHandler.cs:282-286`), M37 does not (`:548-579`). RRF refuses M37 while a file is printed anyway (RRF `GCodes3.cpp:288-292`), so this is a difference between DSF and RRF rather than a lost simulation.
+- **Common cause of TK1 to TK3, ST1 and upstream's M606 S1 fix (proposal, not built). Tim 2026-11-30: noted for now, Tim discusses it with Christian first.**
+  - A code from a macro carries the token of its macro (`MacroFile.cs:346`), and a job code carries the job's token (`JobProcessor.cs:515`), through every stage of the pipeline. Before RRF has executed the code that is right: aborting the macro or pausing the job must drop the codes still queued. After RRF has executed it, the abort must no longer stop what DSF owes for the code.
+  - The pipeline already lets cancelled codes into the Executed stage (`PipelineStackItem.cs:75`, `pipeline.Stage != PipelineStage.Executed`, Christian Hammacher 36dbb0cf6, 2022-11-04). The Executed stage then passes the same file token on to the handlers (`Executed.cs:88`, `:92`, `:96`). That is the one place the ST1 shape comes from.
+  - At 3657e7b82 every token use in an Executed handler is in `MCodeHandler.CodeExecutedAsync`: M24 (`:1479-1480`, ST1, fork #272, taken upstream as d1ce82a3c), M0/M1/M32/M37 (`:1511-1512`, TK2), M121 (`:1525-1526`, TK1), M606 S1 (`:1588-1589`, upstream 425ef509d) and M260/M261 (`:1558`, TK3, still open). The handlers of G-codes and T-codes ignore the token, and keywords have no Executed case (`CancellationTokenInventory.md`). None of these sites needs the file token.
+  - Proposal: switch the token once in `Executed.ProcessCodeAsync` before the handlers, for every code with a result. Then:
+    - The four resets above go away, and TK3 is fixed with them.
+    - The resets at `MCodeHandler.cs:140`, `:285` and `:1383` stay. They run in `ProcessAsync`, before RRF has the code, for another reason.
+    - Prioritized codes keep the stopping token they start with (`Code.cs:158-161`). `ResetCancellationToken` gives them the channel token today.
+    - Behaviour change: the Executed interception of IPC clients would also see executed codes of an aborted macro or a paused job. Today it can miss them, because its locks wait with the code's token (`CodeInterception.cs:269-271`).
+  - Tests: the repros of ST1, TK1 and TK2, new ones for TK3 and M606 S1, and the counter-check of U9 (`MfmRecoveryJobVirtual`, `FilamentErrorPauseResume`).
+  - It changes the structure upstream chose (one reset per handler), so Christian decides first. If upstream builds it differently, the fork takes upstream's version.
 
 ## Found while porting RRF's expression parser to the fake firmware (2026-11-30)
 
