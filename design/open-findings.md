@@ -529,7 +529,6 @@ Line numbers refer to RRF fork `3.7-dev` at 9a585f644. The census itself and its
 - **K19. A late OpenFileResult overwrites `fileOffset`** in any state (`SbcInterface.cpp:1292`). Incoming packets are handled before the posted request is sent in the same transfer, so a seek or file list request posted after an open timed out can go out with the late file length as its offset or start index. It needs DSF to answer more than 3 s late. Found from the code, not tested. No decision yet.
 - **K18. The return value of `WriteLocked` is ignored** (`SbcInterface.cpp:689`). Without room in the transmit buffer the Lock packet still counts as processed, and the Locked answer is lost while the main task holds the movement lock. Upstream does the same. Found from the code, not tested. No decision yet.
 
-
 ## Found by the lab tests of RRF #57 (2026-11-23)
 
 Line numbers refer to DSF `v3.7-dev` at 22a94eb6.
@@ -1323,8 +1322,9 @@ The inventory of U6 in `design/job-path-regression-plan.md` classifies 122 token
   - Test: `TokenLifetimeFindings.M32FollowedByM99StartsTheJobWhileTheJobLockIsHeld` holds the lock from the test, failed before the fix, runs in CI, like its counterpart without a held lock. Upstream report candidate.
 - **TK3 (low, upstream code, not fixed). M260/M261 with V can leave the new local variable untracked.**
   - The handler takes the file lock with the macro or job token before it records the variable (`MCodeHandler.cs:1553-1562` at 3657e7b82, `CodeFile.cs:665-683`). A cancel while another holder has the lock skips the record, so a block end or rewind does not delete, hide or restore the variable (`CodeFile.cs:192-243`).
-  - Narrow window, no repro (it needs the lock of the job file held from outside). What RRF does with the variable was not checked.
-  - The context matrix (U5) runs M260/M261 with V with M99 right after the code and with the file aborted during the handler. Those cells pass: the file lock is free then, and a free lock is taken even with a cancelled token (`DuetSharedLibrary/AsyncLock.cs:50`, `:65`). TK3 still needs a lock held from outside.
+  - What RRF does with the variable was not checked.
+  - Reproduced at random by the context matrix (U5) on v3.7-dev 7288180d1: with M99 right after the code, the macro token is cancelled while the handler waits for the lock of the macro file. If the lock is free, it is taken even with a cancelled token (`DuetSharedLibrary/AsyncLock.cs:50`, `:65`) and the cell passes; if it is held, the wait throws a `TaskCanceledException` (`AsyncLock.cs:67`) and the variable is not recorded. Seen on 2026-11-30: `M260_MacroM99_None` failed in 11 of 25 runs of the four `M260_MacroM99_*` cells and in 2 of 15 runs of all M260/M261 cells, `M260_NestedMacroM99_UpdateHeld` in 1 of 15. The M260/M261 cells with M99 after the code (`MacroM99`, `NestedMacroM99`, all nestings) are `[Explicit]` with TK3 from then on. The cells with the file aborted during the handler passed in all these runs.
+  - Fix options: the reset of the code's token in the handler, as for TK1 and TK2 (#283), or the central switch in `Executed.ProcessCodeAsync` below, which Tim discusses with upstream first.
 - **TK4 (low, upstream code, not fixed, reproduced by the context matrix). M37 P in a job file is dropped before it reaches RRF.**
   - `SelectFileAsync` cancels the current job while a file is selected (`JobProcessor.cs:333`), and with it the job token the M37 carries. M32 takes the channel token after that (`MCodeHandler.cs:282-286`), M37 does not (`:548-579`). RRF refuses M37 while a file is printed anyway (RRF `GCodes3.cpp:288-292`), so this is a difference between DSF and RRF rather than a lost simulation.
   - The context matrix (U5) shows it in the four cells of M37 in the job file (explicit with TK4): DSF logs "Cancelled code M37 P"job.g"", RRF never gets the code and the Executed handler does not run. After "Finished job file" DSF logs "Selected file job.g": the print loop selects the pending file (`JobProcessor.cs:938-943`). From the code: nothing starts it, because only `Resume` (`:998`) and the handling of a link lost while the file is announced (`:957`) set `_startPendingFile`, and the loop waits otherwise (`:785-788`). So a file stays selected in DSF while RRF is idle.
@@ -1366,10 +1366,6 @@ The fake firmware's evaluator now follows RRF's `ExpressionParser` at the RRF pi
 - **UT2 (low, test, not investigated). `RecordApplyWithDsf.NextCodeRunsAfterTheAbortOfABoxAtTheBaseLevel(RecordApply)` failed once in a full run.**
   - The test expects the late final reply of `M291` to arrive as the reply of the next code (Q37), so it depends on timing on purpose (`src/UnitTests/Link/RecordApplyWithDsf.cs:125-143`). In one full run on the U3 branch (rebased onto cd7076048) under load, `G4 P5` got its own reply, "reply of G4 P5".
   - 30 of 30 runs of the test alone passed, and the next full run passed. The U3 branch does not change the path of the test.
-- **UT3 (low, test or DSF, not investigated). The context matrix cell `M260_MacroM99_None` fails often when it runs alone.**
-  - The cell runs `M260 A5 R2 V"rx"` in a macro followed by `M99`. The Executed handler of M260/M261 V waits for the lock of the macro file with the code's cancellation token (`MCodeHandler.cs:1553-1563`, `Files/CodeFile.cs:64`). The token is cancelled while it waits, so the handler throws a `TaskCanceledException` (`DuetSharedLibrary/AsyncLock.cs:67`), and the cell fails with "The Executed handler threw" (`src/UnitTests/Codes/ExecutedContextMatrix.cs:661`). Which path cancels the token was not traced.
-  - With only the four `M260_MacroM99_*` cells selected, `None` failed in 11 of 25 runs on v3.7-dev 7288180d1 without any change and in 12 of 25 on `feature/chx-job-scenarios`. In runs of the whole matrix it failed once in 9.
-  - Whether the cell expects too much, or a cancelled M260 V should not throw from its Executed handler, is open.
 
 ## Found by the context matrix (U5, 2026-11-30)
 
