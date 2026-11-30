@@ -994,9 +994,9 @@ public class JobProcessor : BackgroundService, IAsyncDiagnostics
     {
         if (_pendingFile is not null)
         {
-            // Still finishing the print that selected the next file, which the print loop starts once it is done
+            // Still finishing the print that selected the next file, which the print loop starts once it is done.
+            // A pause may have stopped that print's task before it got there, so it is resumed below like any other
             _startPendingFile = true;
-            return;
         }
 
         if (IsFileSelected)
@@ -1032,6 +1032,13 @@ public class JobProcessor : BackgroundService, IAsyncDiagnostics
 
             IsCancelled = IsPaused || cancelledWhileHeld;
             IsStoppedByCode = stoppedByCode;
+            if (_pendingFile is not null)
+            {
+                // The next file goes with the job that selected it as in Abort, because RRF cancels the print that the M32 has started
+                _pendingFile = null;
+                _pendingFileInfo = null;
+                _startPendingFile = false;
+            }
             Resume();
         }
     }
