@@ -1507,6 +1507,10 @@ public class MCodeHandler(
             case 1:
             case 32:
             case 37:
+                // RRF has executed the code, so the job must follow even if the macro that sent it is aborted right after it, e.g. by M99
+                code.ResetCancellationToken();
+                cancellationToken = code.CancellationToken;
+
                 using (await jobProcessor.LockAsync(cancellationToken))
                 {
                     // Start sending file instructions to RepRapFirmware or finish the cancellation process
@@ -1517,6 +1521,10 @@ public class MCodeHandler(
             // Pop
             case 121:
                 {
+                    // RRF has popped the stack, so the model must follow even if the macro that sent the code is aborted right after it, e.g. by M99
+                    code.ResetCancellationToken();
+                    cancellationToken = code.CancellationToken;
+
                     bool usingMMS;
                     using (await model.AccessReadOnlyAsync(cancellationToken))
                     {

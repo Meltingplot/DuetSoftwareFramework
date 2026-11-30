@@ -43,24 +43,25 @@ Facts that most verdicts use:
   journal signature of ST1 and breaks invariant I4 of the plan unless the code was aborted on purpose.
 
 Findings, all of the ST1 shape: RRF has executed the code, and the step that DSF owes afterwards waits with a token that an abort cancels.
+TK1 and TK2 are fixed by switching to the channel token in the Executed stage, as M24 and M606 S1 do.
 
-- TK1, M121 (MCodeHandler.cs:1517-1532). With more than one motion system in use, the handler waits for a full update with the code token
-  (:1529). RRF passes M121 to DSF only then (GCodes2.cpp:769), M596 raises that count (GCodes5.cpp:134; it starts at 1, GCodes.cpp:300) and
+- TK1, M121 (MCodeHandler.cs:1521-1540), fixed. With more than one motion system in use, the handler waits for a full update with the code token
+  (:1537). RRF passes M121 to DSF only then (GCodes2.cpp:769), M596 raises that count (GCodes5.cpp:134; it starts at 1, GCodes.cpp:300) and
   move.motionSystems reports it (Move.cpp:119). An M99 right after the M121 aborts the macro and cancels the wait. The same happens on a pause,
   which pops the macros on File/File2, and on a pause during M121 in a job file. The cancel leaves the Error entry of ST1 (I4) and skips the
   object model sync. Nothing in src/DuetControlServer reads inputs[].active any more (ChannelProcessor.IsExecuting tracks the queue locally,
   ChannelProcessor.cs:75-88), so the only effect found is the error entry and an object model that stays older until the next cycle. Repro:
-  TokenLifetimeFindings.M121FollowedByM99LeavesNoErrorInTheExecutedStage, fails on bce9fa841. Upstream v3.7-dev is unchanged here after the
+  TokenLifetimeFindings.M121FollowedByM99LeavesNoErrorInTheExecutedStage, failed before the fix and passes with it. Upstream v3.7-dev is unchanged here after the
   last sync. The CHX config (chx350-config origin/3.7 813c5b1) uses neither M121 nor M596.
-- TK2, M32/M37 from a macro on a channel other than File/File2 (MCodeHandler.cs:1502-1515). ProcessAsync resets the token only for codes from
+- TK2, M32/M37 from a macro on a channel other than File/File2 (MCodeHandler.cs:1502-1519), fixed. ProcessAsync resets the token only for codes from
   File/File2 (:282-286), so the Resume that starts the selected job (JobProcessor.cs:993-1015) waits for the job lock with the macro token. If
   that lock is held when an M99 or another abort of the macro comes, the OperationCanceledException skips Resume. RRF has executed M32 and
   started the print, but the job task keeps waiting at JobProcessor.cs:787. This needs a held job lock. Its holders are the pause handling
   (LinkService.cs:1038), file aborts (Processor.cs:904, :943, :1012), job-related M-codes on other channels (MCodeHandler.cs:103, :130, :272,
   :301, :339, :376, :561) and M122 (JobProcessor.cs:1074). So it is a short race, not a sure failure. Repro:
-  TokenLifetimeFindings.M32FollowedByM99StartsTheJobWhileTheJobLockIsHeld holds the lock from the test, fails on bce9fa841. Upstream is
+  TokenLifetimeFindings.M32FollowedByM99StartsTheJobWhileTheJobLockIsHeld holds the lock from the test, failed before the fix and passes with it. Upstream is
   unchanged. The CHX config does not use M32, M37 or M23.
-- TK3, M260/M261 with V (MCodeHandler.cs:1544-1555). The handler takes the lock of the code's file with the macro or job token before it
+- TK3, M260/M261 with V (MCodeHandler.cs:1552-1563). The handler takes the lock of the code's file with the macro or job token before it
   records the new local variable (CodeFile.cs:665-683). The lock is held only while the reader parses a line (CodeFile.cs:397), while a macro
   is aborted, and during a rewind. If the token is cancelled in that window, DSF does not record the variable, so a later block end or rewind
   of the same file does not delete, hide or restore it (CodeFile.cs:192-243). The window is narrow and there is no repro (the test would have to
@@ -93,8 +94,8 @@ Findings, all of the ST1 shape: RRF has executed the code, and the step that DSF
 - Token: code token, passed by Executed.cs:92
 - Cancelled by: as given for the code token above: macro abort, job pause/cancel/abort or channel invalidation, depending on where the code
   came from
-- Verdict: Harmless as a parameter. Cases 24 and 606 switch to the channel token first (:1479-1480, :1580-1581). The waits in case 0/1/32/37,
-  121 and 260/261 still use it and are findings TK2, TK1 and TK3
+- Verdict: Harmless as a parameter. Cases 24, 0/1/32/37, 121 and 606 switch to the channel token first (:1479-1480, :1511-1512, :1525-1526,
+  :1588-1589). The wait in case 260/261 still uses it and is finding TK3
 
 #### token [case 24]: `code.ResetCancellationToken();`
 - Token: switches the M24 to the channel token (Code.cs:105-111)
@@ -124,31 +125,49 @@ Findings, all of the ST1 shape: RRF has executed the code, and the step that DSF
 - Cancelled by: channel invalidation
 - Verdict: Harmless for the same reason as the lock above
 
+#### token [case 0, case 1, case 32, case 37]: `code.ResetCancellationToken();`
+- Token: switches the code to the channel token (Code.cs:105-111)
+- Cancelled by: channel invalidation only (CodeProcessor.cs:321-333), which also aborts the job (LinkService.cs:1738-1741, :245-248)
+- Verdict: Harmless. This is the fix of TK2: RRF has executed the code, so an M99 or a macro abort right after it can no longer skip the
+  Resume below. Idempotent for M24, which jumps here with the channel token already set (:1479-1480)
+
+#### token [case 0, case 1, case 32, case 37]: `cancellationToken = code.CancellationToken;`
+- Token: the channel token just set at :1511
+- Cancelled by: channel invalidation only
+- Verdict: Harmless, part of the TK2 fix, so the lock wait below uses the channel token
+
 #### await [case 0, case 1, case 32, case 37]: `await jobProcessor.LockAsync(cancellationToken)`
-- Token: the code token, or the channel token when case 24 jumps here (:1500). ProcessAsync has already switched to the channel token for M0/M1
-  from File/File2 (MCodeHandler.cs:137-140) and for M32 from File/File2 (:282-286). M32 and M37 from a macro on any other channel keep the
-  macro token. M37 from the job keeps the job token, but SelectFileAsync has cancelled that token already (JobProcessor.cs:333), so the M37 is
-  dropped before RRF (PipelineStackItem.cs:75-79) and never gets here
-- Cancelled by: for the macro token, MacroFile.Abort (M99, errors, pause, invalidation, see above). The wait only fails while another holder
-  has the job lock
-- Verdict: Finding TK2 for M32/M37 from a macro on a channel other than File/File2: Resume (JobProcessor.cs:993-1015) is skipped, RRF has
-  started the print, and the job task keeps waiting at :787. Repro TokenLifetimeFindings.M32FollowedByM99StartsTheJobWhileTheJobLockIsHeld.
-  M0/M1 are harmless: Resume acts only while a file is selected (:1002), and then ProcessAsync has already cancelled the job, which calls
-  Resume (MCodeHandler.cs:109-133, JobProcessor.cs:1035). The exception is M0/M1 from File2, which ProcessAsync leaves alone (:99). That case
-  was not analysed
+- Token: channel token (:1511-1512)
+- Cancelled by: channel invalidation, i.e. emergency stop, end of the connection, reset or DCS stop
+- Verdict: Harmless. Each of those also aborts the job (LinkService.cs:1738-1741, :245-248), so a skipped Resume no longer matters. Before
+  the fix of TK2 this was the code token, and M32/M37 from a macro outside File/File2 kept the macro token: an M99 while another holder had
+  the job lock skipped Resume (JobProcessor.cs:993-1015) after RRF had started the print, and the job task kept waiting at :787 (repro
+  TokenLifetimeFindings.M32FollowedByM99StartsTheJobWhileTheJobLockIsHeld). M37 P from the job still never gets here: SelectFileAsync has
+  cancelled its job token (JobProcessor.cs:333), so it is dropped before RRF (PipelineStackItem.cs:75-79, TK4 in design/open-findings.md)
+
+#### token [case 121]: `code.ResetCancellationToken();`
+- Token: switches the code to the channel token (Code.cs:105-111)
+- Cancelled by: channel invalidation only, which also aborts the job
+- Verdict: Harmless. This is the fix of TK1: RRF has popped the stack, so an M99 or a macro abort right after the M121 can no longer cancel
+  the model sync below
+
+#### token [case 121]: `cancellationToken = code.CancellationToken;`
+- Token: the channel token just set at :1525
+- Cancelled by: channel invalidation only
+- Verdict: Harmless, part of the TK1 fix, so the two waits below use the channel token
 
 #### await [case 121]: `await model.AccessReadOnlyAsync(cancellationToken)`
-- Token: code token (macro, job or channel token)
-- Cancelled by: macro abort (M99, pause on File/File2, errors), job pause/cancel/abort, channel invalidation
-- Verdict: Finding TK1, short window. The reader lock waits only while a writer holds the model lock. If the token is cancelled
-  then, the result is the same Error entry as at :1529
+- Token: channel token (:1525-1526)
+- Cancelled by: channel invalidation
+- Verdict: Harmless. Channel invalidation also aborts the job and its macros. Before the fix of TK1 this was the code token, and the reader
+  lock could be cancelled while a writer held the model lock
 
 #### await [case 121]: `await model.WaitForFullUpdateAsync(cancellationToken)`
-- Token: code token (macro, job or channel token)
-- Cancelled by: macro abort (M99, pause on File/File2, errors), job pause/cancel/abort, channel invalidation
-- Verdict: Finding TK1. The wait spans the next full update cycle (ObjectModel.cs:638-648), so an M99 right after the M121 cancels it, just
-  as in ST1. The result is the Error "Failed to process code in stage Executed" with a TaskCanceledException (PipelineStackItem.cs:85-88) and
-  a skipped object model sync. Repro TokenLifetimeFindings.M121FollowedByM99LeavesNoErrorInTheExecutedStage
+- Token: channel token (:1525-1526)
+- Cancelled by: channel invalidation
+- Verdict: Harmless for the same reason. Before the fix of TK1 this was the code token: the wait spans the next full update cycle
+  (ObjectModel.cs:638-648), so an M99 right after the M121 cancelled it, as in ST1, with the Error "Failed to process code in stage Executed"
+  (PipelineStackItem.cs:85-88) and a skipped model sync. Repro TokenLifetimeFindings.M121FollowedByM99LeavesNoErrorInTheExecutedStage
 
 #### await [case 260, case 261]: `await code.File.LockAsync(cancellationToken)`
 - Token: code token. code.File is set only for codes from a file (CodeFile.cs:393), so this is the macro token or the job token
@@ -164,17 +183,17 @@ Findings, all of the ST1 shape: RRF has executed the code, and the step that DSF
   start of the second job
 
 #### token [case 606]: `cancellationToken = code.CancellationToken;`
-- Token: the channel token just set at :1580
+- Token: the channel token just set at :1588
 - Cancelled by: channel invalidation only
 - Verdict: Harmless, part of the same upstream change, so the two waits below use the channel token
 
 #### await [case 606]: `await model.WaitForFullUpdateAsync(cancellationToken)`
-- Token: channel token (:1580-1581)
+- Token: channel token (:1588-1589)
 - Cancelled by: channel invalidation
 - Verdict: Harmless. Invalidation aborts the job (LinkService.cs:1738-1741), so the second job is not needed any more
 
 #### await [case 606]: `await jobProcessor.LockAsync(cancellationToken)`
-- Token: channel token (:1580-1581)
+- Token: channel token (:1588-1589)
 - Cancelled by: channel invalidation
 - Verdict: Harmless for the same reason as the wait above
 
@@ -288,12 +307,12 @@ Findings, all of the ST1 shape: RRF has executed the code, and the step that DSF
 - Verdict: Harmless, used by DoFilePrint and Processor.cs:1012
 
 #### param: `CancellationToken cancellationToken`
-- Token: the caller's token. In MCodeHandler it is the code token (MCodeHandler.cs:103, :130, :272, :301, :339, :376, :561, :1483, :1510,
-  :1589). In ForkAsync it is the M606 token (:407, :425), in ExecuteAsync the stopping token (:782 and others) and in LinkService.cs:245 the
+- Token: the caller's token. In MCodeHandler it is the code token (MCodeHandler.cs:103, :130, :272, :301, :339, :376, :561, :1483, :1514,
+  :1597). In ForkAsync it is the M606 token (:407, :425), in ExecuteAsync the stopping token (:782 and others) and in LinkService.cs:245 the
   stopping token
 - Cancelled by: the caller's canceller
 - Verdict: Harmless as a pass-through. The callers in the Executed stage are the entries under MCodeHandler.CodeExecutedAsync (TK2 at
-  :1510). The ProcessAsync callers run before RRF has the code, and a cancel cancels the code for RRF as well
+  :1514). The ProcessAsync callers run before RRF has the code, and a cancel cancels the code for RRF as well
 
 #### token: `=> _lock.LockAsync(cancellationToken)`
 - Token: as for the parameter above
@@ -453,7 +472,7 @@ Findings, all of the ST1 shape: RRF has executed the code, and the step that DSF
 - Token: the job token, given to the code
 - Cancelled by: as given for the job token above
 - Verdict: Harmless here; the waits that use it later are the entries under MCodeHandler.CodeExecutedAsync. Job codes whose Executed handler
-  must not be cancelled switch to the channel token: M0/M1 (MCodeHandler.cs:137-140), M32 (:282-286), M24 (:1479), M606 S1 (:1580). M121
+  must not be cancelled switch to the channel token: M0/M1 (MCodeHandler.cs:137-140), M32 (:282-286), M24 (:1479), M606 S1 (:1588). M121
   (TK1) and M260/M261 (TK3) do not
 
 #### await: `await readCode.ExecuteAsync()`
@@ -537,7 +556,7 @@ Findings, all of the ST1 shape: RRF has executed the code, and the step that DSF
 #### await: `await _resume.WaitAsync(stoppingToken)`
 - Token: stopping token
 - Cancelled by: DCS shutdown
-- Verdict: Harmless. The job starts with Resume (:993-1015), called from the Executed stage of M0/M1/M24/M32/M37 (MCodeHandler.cs:1510-1514),
+- Verdict: Harmless. The job starts with Resume (:993-1015), called from the Executed stage of M0/M1/M24/M32/M37 (MCodeHandler.cs:1514-1518),
   so the next job depends on TK2
 
 #### await #2: `await LockAsync(stoppingToken)`
