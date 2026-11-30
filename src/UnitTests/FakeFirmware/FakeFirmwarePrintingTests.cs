@@ -427,8 +427,8 @@ public class FakeFirmwarePrintingTests
     }
 
     /// <summary>
-    /// Cancelling a paused print with M0 is not emulated, but DSF's abort of the print (PrintStopped abort) stops it: RRF prints "Cancelled printing file"
-    /// and leaves the pause (SbcInterface.cpp:570-582, GCodes.cpp:574-578, :4966-5125)
+    /// DSF's abort of the print (PrintStopped abort) stops a paused print: RRF prints "Cancelled printing file" and leaves the pause (SbcInterface.cpp:570-582,
+    /// GCodes.cpp:574-578, :4966-5125)
     /// </summary>
     [Test]
     public async Task PrintStoppedAbortEndsAPausedPrint()
@@ -449,5 +449,73 @@ public class FakeFirmwarePrintingTests
         Assert.That(SentPackets(Request.Message).Select(packet => packet.Text), Has.Some.Match(@"^Cancelled printing file 0:/gcodes/job\.g"));
         Assert.That(MacroRequests(CodeChannel.File), Is.EqualTo(new[] { "start.g" }));
         await Invariants.AssertEndAsync();
+    }
+
+    /// <summary>
+    /// M0 from another channel cancels a paused print: RRF stops it as cancelled without deleting resurrect.g, runs cancel.g if it exists and otherwise
+    /// stop.g on the channel of the M0, and replies once the cancelling state has ended (GCodes2.cpp:835-863, GCodes.cpp:4966-4969, :5109-5126,
+    /// GCodes4.cpp:755-760). DSF cancels the job before it sends the M0 (MCodeHandler.cs:94-132)
+    /// </summary>
+    [TestCase("M0", false)]
+    [TestCase("M1", false)]
+    [TestCase("M0", true)]
+    public async Task M0CancelsAPausedPrint(string code, bool withCancelMacro)
+    {
+        await StartAsync();
+        Host.WriteMacro("stop.g", "M118 S\"stop\"\n");
+        if (withCancelMacro)
+        {
+            Host.WriteMacro("cancel.g", "M118 S\"cancel\"\n");
+        }
+        HoldCode("G4");
+        await StartJobAsync("G1 X1\nG4 P10\nG1 X2\n");
+        Assert.That(WaitForExecuted(CodeChannel.File, "G4 P10"), Is.True);
+        Assert.That(await Host.ExecuteAsync("M25"), Does.StartWith("Printing paused at"));
+        Assert.That(await WaitForAsync(() => Jobs.IsPaused), Is.True, "DSF did not pause the job");
+
+        Release();
+        Assert.That(await Host.ExecuteAsync(code), Is.EqualTo("\n"));
+        Assert.That(Firmware.IsPrinting, Is.False, "RRF did not stop the print");
+        Assert.That(Firmware.PauseState, Is.EqualTo(FakePauseState.NotPaused));
+        Assert.That(MacroRequests(CodeChannel.HTTP), Is.EqualTo(withCancelMacro ? new[] { "pause.g", "cancel.g" } : new[] { "pause.g", "cancel.g", "stop.g" }));
+        Assert.That(ExecutedCodes(CodeChannel.HTTP), Has.Member(withCancelMacro ? "M118 S\"cancel\"" : "M118 S\"stop\""));
+        Assert.That(SentPackets(Request.Message).Select(packet => packet.Text), Has.Some.Match(@"^Cancelled printing file 0:/gcodes/job\.g"));
+        Assert.That(SentPackets(Request.DeleteFileOrDirectory), Is.Empty, "RRF deleted resurrect.g for a cancelled print");
+        Assert.That(await WaitForAsync(() => !Jobs.IsFileSelected), Is.True, "DSF did not end the cancelled job");
+        Assert.That(ExecutedCodes(CodeChannel.File), Is.EqualTo(new[] { "G1 X1", "G4 P10" }));
+        Assert.That(Firmware.GetUnemulated(), Is.Empty);
+        await Invariants.AssertEndAsync();
+    }
+
+    /// <summary>
+    /// M0 from another channel without a paused print is refused (GCodes2.cpp:865-869). With a running print DSF refuses it before RRF (MCodeHandler.cs:111-121),
+    /// so this needs no print
+    /// </summary>
+    [Test]
+    public async Task M0WithoutAPausedPrintIsRefused()
+    {
+        await StartAsync();
+        Assert.That(await Host.ExecuteAsync("M0"), Is.EqualTo("Error: M0: Pause the print before attempting to cancel it\n"));
+        Assert.That(MacroRequests(CodeChannel.HTTP), Is.Empty);
+        Assert.That(Firmware.GetUnemulated(), Is.Empty);
+        await Invariants.AssertEndAsync();
+    }
+
+    /// <summary>
+    /// M2 in the print file stops the print as completed: RRF closes the file, deletes resurrect.g and runs stop.g on File (GCodes2.cpp:819-834,
+    /// GCodes.cpp:5113-5120, GCodes4.cpp:836-857). DSF closes the job file before it sends the M2 (JobProcessor.Cancel) and ends the job normally
+    /// </summary>
+    [Test]
+    public async Task M2InThePrintFileStopsThePrint()
+    {
+        await StartAsync();
+        Host.WriteMacro("stop.g", "M118 S\"stop\"\n");
+        await StartJobAsync("G1 X1\nM2\nG1 X2\n");
+        Assert.That(await WaitForAsync(() => !Jobs.IsFileSelected), Is.True, "DSF did not end the job");
+        Assert.That(WaitForFirmware(firmware => !firmware.IsPrinting), Is.True, "RRF did not stop the print");
+        Assert.That(MacroRequests(CodeChannel.File), Is.EqualTo(new[] { "start.g", "stop.g" }));
+        Assert.That(SentPackets(Request.DeleteFileOrDirectory).Select(packet => packet.Text), Is.EqualTo(new[] { "0:/sys/resurrect.g" }));
+        Assert.That(ExecutedCodes(CodeChannel.File), Is.EqualTo(new[] { "G1 X1", "M2", "M118 S\"stop\"" }));
+        Assert.That(Firmware.GetUnemulated(), Is.Empty);
     }
 }
