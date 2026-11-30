@@ -21,8 +21,8 @@ macros/meltingplot/maintenance/prepare-bed | Passed
 macros/meltingplot/maintenance/repair-filament-profile | Passed
 macros/meltingplot/maintenance/self-test | Passed
 macros/meltingplot/maintenance/set-bed-surface | Passed
-macros/meltingplot/maintenance/set-filament-diameter | DsfFailure | MS2: sys/meltingplot/hardware/confirm-filament-diameter.g ended early on HTTP, then DSF deleted its variables choice, diameter, tool after RRF had popped its frame, the caller had var.tool
-macros/meltingplot/maintenance/set-nozzle-diameter | DsfFailure | MS2: sys/meltingplot/hardware/confirm-nozzle-type.g ended early on HTTP, then DSF deleted its variables choice, key, keys, tool after RRF had popped its frame, the caller had var.tool
+macros/meltingplot/maintenance/set-filament-diameter | Passed
+macros/meltingplot/maintenance/set-nozzle-diameter | Passed
 macros/meltingplot/maintenance/set-spool-size | Passed
 macros/meltingplot/maintenance/unload-filament | Passed
 macros/meltingplot/maintenance/waterpump-coolant-cycle | Passed
