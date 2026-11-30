@@ -11,6 +11,8 @@
 			<IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
 		</PackageReference>
 		<PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
+		<!-- Reads the DSF source for the cancellation token inventory (Codes/CancellationTokenInventory.cs), same version as DuetAPI.SourceGenerators -->
+		<PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.9.0" />
 	</ItemGroup>
 
 	<ItemGroup>
