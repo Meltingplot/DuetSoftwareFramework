@@ -1350,3 +1350,6 @@ The fake firmware's evaluator now follows RRF's `ExpressionParser` at the RRF pi
   - The fixture (`src/UnitTests/Codes/MacroCodeAfterError.cs`) normally takes 3 s. On v3.7-dev cd7076048 without any change, 2 of 20 runs with only this fixture did not finish within 60 s. That was while other suites were running on the machine. Later, 12 of 12 runs passed with the machine idle.
   - In a full run on the TK1/TK2 branch, the blame dump named `NoCodeRunsAfterFailingCode("G1 X{iterations}", "G4 P1\nglobal after = true\n")` as the test that hung: a code that fails in DSF in a macro, followed by `G4` (L7, #204).
   - It is not known yet whether the test or DSF hangs. The next step is a dump of a hanging run with the macro tasks and the code pipeline of the HTTP channel.
+- **UT2 (low, test, not investigated). `RecordApplyWithDsf.NextCodeRunsAfterTheAbortOfABoxAtTheBaseLevel(RecordApply)` failed once in a full run.**
+  - The test expects the late final reply of `M291` to arrive as the reply of the next code (Q37), so it depends on timing on purpose (`src/UnitTests/Link/RecordApplyWithDsf.cs:125-143`). In one full run on the U3 branch (rebased onto cd7076048) under load, `G4 P5` got its own reply, "reply of G4 P5".
+  - 30 of 30 runs of the test alone passed, and the next full run passed. The U3 branch does not change the path of the test.
