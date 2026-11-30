@@ -50,7 +50,72 @@ internal sealed class FakeMachineState
         /// <summary>
         /// GCodeState::toolChangeComplete: tpost has ended, the T-code ends (GCodes4.cpp:524-542)
         /// </summary>
-        ToolChangeComplete
+        ToolChangeComplete,
+
+        /// <summary>
+        /// GCodeState::doingDeferredPause: an M25 waits until the job file has taken its deferred pause command (GCodes4.cpp:551-556 at RRF 00da63feb)
+        /// </summary>
+        DoingDeferredPause,
+
+        /// <summary>
+        /// GCodeState::pausing1: lock the movement, advance to pausing2 and run pause.g if all axes are homed (GCodes4.cpp:558-567)
+        /// </summary>
+        Pausing1,
+
+        /// <summary>
+        /// GCodeState::pausing2: pause.g has ended, the print is paused and the pause is reported to the SBC (GCodes4.cpp:584-600)
+        /// </summary>
+        Pausing2,
+
+        /// <summary>
+        /// GCodeState::eventPausing1: as <see cref="Pausing1"/> for the default action of an event (GCodes4.cpp:558-567)
+        /// </summary>
+        EventPausing1,
+
+        /// <summary>
+        /// GCodeState::eventPausing2: the print is paused and the pause is reported, then the event is finished (GCodes4.cpp:602-611)
+        /// </summary>
+        EventPausing2,
+
+        /// <summary>
+        /// GCodeState::resuming1: resume.g has ended, restore the paused position (GCodes4.cpp:613-695)
+        /// </summary>
+        Resuming1,
+
+        /// <summary>
+        /// GCodeState::resuming2: restore the Z position that resuming1 left out (GCodes4.cpp:613-695)
+        /// </summary>
+        Resuming2,
+
+        /// <summary>
+        /// GCodeState::resuming3: the print is resumed (GCodes4.cpp:697-753)
+        /// </summary>
+        Resuming3,
+
+        /// <summary>
+        /// GCodeState::stopping: the print has finished, run stop.g as a system macro (GCodes4.cpp:836-849)
+        /// </summary>
+        Stopping,
+
+        /// <summary>
+        /// GCodeState::stoppingFromCode: as <see cref="Stopping"/> when a code of the job file has stopped it (GCodes4.cpp:836-849)
+        /// </summary>
+        StoppingFromCode,
+
+        /// <summary>
+        /// GCodeState::stopped: stop.g has ended, the print monitor stops (GCodes4.cpp:851-857)
+        /// </summary>
+        Stopped,
+
+        /// <summary>
+        /// GCodeState::processingEvent: the default action of an event pauses the print (GCodes4.cpp:1990-2003)
+        /// </summary>
+        ProcessingEvent,
+
+        /// <summary>
+        /// GCodeState::finishedProcessingEvent: the event is removed from the queue (GCodes4.cpp:2006-2010)
+        /// </summary>
+        FinishedProcessingEvent
     }
 
     /// <summary>

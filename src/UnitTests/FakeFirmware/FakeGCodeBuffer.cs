@@ -262,6 +262,7 @@ internal sealed class FakeGCodeBuffer(CodeChannel channel)
     public void SendToSbc(string code)
     {
         MachineState.LastCodeFromSbc = false;
+        _isBinary = false;
         SbcCode = code;
         IsSendRequested = true;
     }
@@ -376,6 +377,123 @@ internal sealed class FakeGCodeBuffer(CodeChannel channel)
         MachineState.IsCodeOfEndedConnection = false;
         CurrentCode = code;
         IsExecuting = false;
+
+        // The header of the code stays in the buffer until the next code, so its file position is that of the last code fetched (BinaryParser::Put and
+        // BinaryParser::GetFilePosition, BinaryParser.cpp:33-75, :788-791 at RRF 00da63feb; DSF sets HasFilePosition for a code with a position,
+        // Writer.cs:118-121)
+        _isBinary = _hasBinaryHeader = true;
+        _binaryFilePosition = code.FilePosition;
+    }
+
+    #region Print file positions
+    /// <summary>
+    /// Whether the code in the buffer is binary (isBinaryBuffer, GCodeBuffer.h:440): set by PutBinary, cleared by a text code (GCodeBuffer.cpp:299, :406,
+    /// :417)
+    /// </summary>
+    private bool _isBinary;
+
+    /// <summary>
+    /// Whether the binary parser has a header (BinaryParser::bufferLength != 0). Neither Init nor SetFinished clears it (BinaryParser.cpp:24-29)
+    /// </summary>
+    private bool _hasBinaryHeader;
+
+    /// <summary>
+    /// File position in the header of the last binary code, null if it has none
+    /// </summary>
+    private long? _binaryFilePosition;
+
+    /// <summary>
+    /// File position of the parser in use, see PARSER_OPERATION(GetFilePosition()) (GCodeBuffer.cpp:28): the binary parser returns the position in its
+    /// header (BinaryParser.cpp:788-791), the string parser always returns noFilePosition in SBC mode (StringParser.cpp:1263-1283)
+    /// </summary>
+    /// <returns>File position or null for noFilePosition</returns>
+    private long? GetParserFilePosition() => (_isBinary && _hasBinaryHeader) ? _binaryFilePosition : null;
+
+    /// <summary>
+    /// Position of the print file when the job file started a macro from its base level, null for noFilePosition (printFilePositionAtMacroStart,
+    /// GCodeBuffer.cpp:105 sets it to 0 at start)
+    /// </summary>
+    public long? PrintFilePositionAtMacroStart { get; private set; } = 0;
+
+    /// <summary>
+    /// Get the position of the code being executed in the job file, see GCodeBuffer::GetJobFilePosition (GCodeBuffer.cpp:1441-1444)
+    /// </summary>
+    /// <returns>File position or null for noFilePosition</returns>
+    public long? GetJobFilePosition() => (IsFileChannel && !IsDoingFileMacro()) ? GetParserFilePosition() : null;
+
+    /// <summary>
+    /// Get the position in the print file, the one before the macro while a macro runs, see GCodeBuffer::GetPrintingFilePosition in SBC mode
+    /// (GCodeBuffer.cpp:1448-1471)
+    /// </summary>
+    /// <returns>File position or null for noFilePosition</returns>
+    public long? GetPrintingFilePosition() => IsDoingFileMacro() ? PrintFilePositionAtMacroStart : GetJobFilePosition();
+
+    /// <summary>
+    /// Remember the position of the job file before it starts a macro, see GCodeBuffer::SavePrintingFilePosition (GCodeBuffer.cpp:1473-1476)
+    /// </summary>
+    public void SavePrintingFilePosition() => PrintFilePositionAtMacroStart = GetParserFilePosition();
+
+    /// <summary>
+    /// Mark the frames that run the print file as finished, see GCodeBuffer::SetPrintFinished (GCodeBuffer.cpp:1312-1328)
+    /// </summary>
+    public void SetPrintFinished()
+    {
+        int printFileId = OriginalMachineState.FileId;
+        if (printFileId != 0)
+        {
+            for (FakeMachineState? ms = MachineState; ms is not null; ms = ms.Previous)
+            {
+                if (ms.FileId == printFileId)
+                {
+                    ms.FileFinished = true;
+                }
+            }
+        }
+        PrintFilePositionAtMacroStart = null;
+    }
+
+    /// <summary>
+    /// Close the print file on every frame that runs it, see GCodeBuffer::ClosePrintFile in SBC mode (GCodeBuffer.cpp:1240-1257)
+    /// </summary>
+    public void ClosePrintFile()
+    {
+        int printFileId = OriginalMachineState.FileId;
+        if (printFileId != 0)
+        {
+            for (FakeMachineState? ms = MachineState; ms is not null; ms = ms.Previous)
+            {
+                if (ms.FileId == printFileId)
+                {
+                    ms.FileId = 0;
+                    ms.FileName = null;
+                }
+            }
+        }
+    }
+    #endregion
+
+    /// <summary>
+    /// Put a text code into the buffer, see GCodeBuffer::PutAndDecode. A text code clears lastCodeFromSbc (GCodeBuffer.cpp:412-420)
+    /// </summary>
+    /// <param name="code">Code to execute</param>
+    public void PutText(FakeCode code)
+    {
+        MachineState.LastCodeFromSbc = false;
+        _isBinary = false;
+        CurrentCode = code;
+        IsExecuting = false;
+    }
+
+    /// <summary>
+    /// Drop the code in the buffer, see GCodeBuffer::Init (GCodeBuffer.cpp:157-168): sendToSbc is cleared and both parsers start again, which ends an
+    /// executing code without a reply. The file position of the binary parser stays (BinaryParser::Init, BinaryParser.cpp:24-29)
+    /// </summary>
+    public void Init()
+    {
+        CurrentCode = null;
+        IsExecuting = false;
+        SbcCode = null;
+        IsSendRequested = IsExecutingOnSbc = false;
     }
 
     /// <summary>
@@ -571,6 +689,13 @@ internal sealed class FakeGCodeBuffer(CodeChannel channel)
         MachineState.CloseFile();
         HasJustStartedMacro = false;
         IsMacroFileClosed = true;
+
+        // The file position of the last code is no longer valid, so it is reset (GCodeBuffer.cpp:1391-1396 at RRF 00da63feb, BinaryParser::SetFilePosition
+        // changes a header only, BinaryParser.cpp:793-807)
+        if (_isBinary && _hasBinaryHeader)
+        {
+            _binaryFilePosition = (IsFileChannel && OriginalMachineState.DoingFile) ? PrintFilePositionAtMacroStart : null;
+        }
     }
 
     /// <summary>
@@ -625,6 +750,9 @@ internal sealed class FakeGCodeBuffer(CodeChannel channel)
         RequestedMacroFile = null;
         SbcCode = null;
         IsSendRequested = IsExecutingOnSbc = false;
+        _isBinary = _hasBinaryHeader = false;
+        _binaryFilePosition = null;
+        PrintFilePositionAtMacroStart = 0;
     }
 
     /// <summary>

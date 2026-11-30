@@ -46,7 +46,15 @@ namespace UnitTests.FakeFirmware;
 /// movement locks, channel invalidation, emergency stop, reset, resend requests, the mutex hand-over between RRF's SBC and main tasks
 /// while a code waits for a macro, text codes that RRF passes on to DSF (DoCode, see <see cref="PassCodeToSbc"/>), RRF's own abort of all files
 /// (see <see cref="AbortAllFiles"/>) and main firmware updates through the SBC IAP program (FakeFirmwareIap.cs).
-/// Not emulated: job files and pausing, file requests from RRF, timeouts, motion, heaters,
+/// </para>
+/// <para>
+/// Also emulated, based on RRF 00da63feb (FakeGCodesPrinting.cs, FakeFirmwarePrinting.cs): events (M957, <see cref="RaiseEvent"/>) with their macros
+/// on the Autopause channel and their default actions, the CheckFileExists and DeleteFileOrDirectory requests that they and the end of a print need,
+/// and with <see cref="EmulatePrinting"/> the print codes M23, M24, M25, M25.1, M26, M32, M226 and M601: pause.g and resume.g only when all axes are
+/// homed, deferred pauses while the print file runs a macro, the pausing and resuming states, PrintPaused with the file positions and the reason,
+/// PrintStopped, the end of a print (resurrect.g, stop.g) and the print states of state.status.
+/// Not emulated: file requests other than those, motion and positions (the pause coordinates come from move.axes[].userPosition), heaters, M0/M1/M2
+/// cancelling a print, M600, the resume file (SaveResumeInfo), restartable macros, a forked File2 stream, simulation, the voltage monitor, timeouts,
 /// the binary protocol and its transfer buffer limits. Codes without a test handler succeed with an empty reply
 /// </para>
 /// </summary>
@@ -939,6 +947,7 @@ public sealed partial class FakeFirmware : ILinkAdapter
     private void ResetFirmware()
     {
         _gcodes.Reset();
+        ResetPrinting();
         _codeBuffer.Clear();
         _codeBufferUsed = 0;
         _gcodeReply.Clear();
@@ -1051,11 +1060,21 @@ public sealed partial class FakeFirmware : ILinkAdapter
     }
 
     /// <summary>
-    /// Update state.status, see RepRap::GetStatusIndex
+    /// Update state.status, see RepRap::GetStatusIndex (RepRap.cpp:1963-1989 at RRF 00da63feb). Flashing, off (voltage monitor), returning to a held
+    /// position, simulating and changingTool are not emulated. The print states need <see cref="EmulatePrinting"/> or <see cref="RaiseEvent"/>
     /// </summary>
     private void UpdateStatus()
     {
-        string status = _processingConfig ? "starting" : _repRapStopped ? "halted" : (_gcodes.DoingFileMacro || _gcodes.WaitingForAcknowledgement) ? "busy" : "idle";
+        string status = _processingConfig ? "starting"
+            : _repRapStopped ? "halted"
+            : _gcodes.FeedHoldActive ? "held"
+            : (_gcodes.Pause == FakePauseState.Pausing) ? "pausing"
+            : (_gcodes.Pause == FakePauseState.Resuming) ? "resuming"
+            : (_gcodes.Pause == FakePauseState.Paused) ? "paused"
+            : _gcodes.IsCancellingPrint ? "cancelling"
+            : _gcodes.IsPrinting ? "processing"
+            : (_gcodes.DoingFileMacro || _gcodes.WaitingForAcknowledgement) ? "busy"
+            : "idle";
         ObjectModel.SetComputedStatus(status);
     }
     #endregion
@@ -1125,16 +1144,29 @@ public sealed partial class FakeFirmware : ILinkAdapter
                     break;
 
                 case SbcRequest.SetPrintFileInfo:
-                    // Print monitoring is not emulated
+                    // PrintMonitor::SetPrintingFileInfo (SbcInterface.cpp:561-567, PrintMonitor.cpp:179-185 at RRF 00da63feb). The file info is not emulated
+                    if (_emulatePrinting)
+                    {
+                        _gcodes.SetPrintingFileInfo(request.Text);
+                    }
                     break;
 
                 case SbcRequest.PrintStopped:
-                    if (request.PrintStoppedReason == PrintStoppedReason.Abort)
+                    if (_emulatePrinting)
                     {
+                        acknowledged = HandlePrintStopped(request);
+                    }
+                    else if (request.PrintStoppedReason == PrintStoppedReason.Abort)
+                    {
+                        // Without EmulatePrinting there are no print files to mark as finished and no print to stop
                         InvalidateBufferedCodes(CodeChannel.File);
                         InvalidateBufferedCodes(CodeChannel.File2);
                     }
-                    // Marking the print files as finished is not emulated because job files are not emulated
+                    break;
+
+                case SbcRequest.CheckFileExistsResult:
+                case SbcRequest.FileDeleteResult:
+                    HandleFileOperationResult(request);
                     break;
 
                 case SbcRequest.MacroCompleted:
@@ -1330,7 +1362,7 @@ public sealed partial class FakeFirmware : ILinkAdapter
                     break;
 
                 default:
-                    // Results of file operations: the fake never requests file operations
+                    // Results of other file operations: the fake requests none
                     break;
             }
 
@@ -1351,9 +1383,13 @@ public sealed partial class FakeFirmware : ILinkAdapter
             _sendBufferUpdate = false;
         }
 
+        // Perform the next file operation if requested
+        WriteFileOperation();
+
         // Nothing of a buffer whose abort is recorded is written before the main task has applied it (CE-12). A macro wait that began after the record
         // ends here with an error instead of a request, as the record ends one. This comes before the hold below, so that such a wait ends in this
         // exchange also before DSF's first packet of a new connection (SbcInterface.cpp:1611-1630 at 4d687cec0)
+        bool fileAbortRecorded = false;
         foreach (FakeGCodeBuffer gb in _gcodes.Buffers)
         {
             if (gb.IsAbortRecorded && gb.IsWaitingForMacro)
@@ -1361,6 +1397,7 @@ public sealed partial class FakeFirmware : ILinkAdapter
                 gb.MacroRequestSent();
                 gb.ResolveMacroRequest(true, false);
             }
+            fileAbortRecorded |= gb.IsAbortRecorded && gb.IsFileChannel;
         }
 
         // Nothing of a channel is written before the SBC task has read DSF's first packet of the connection (milestone E2). It is held, not dropped
@@ -1378,11 +1415,15 @@ public sealed partial class FakeFirmware : ILinkAdapter
                 continue;
             }
 
-            // Invalidate buffered codes if required
+            // Invalidate buffered codes if required. A print file channel stays invalidated until the pause has been reported (SbcInterface.cpp:1661-1670
+            // at RRF 00da63feb)
             if (gb.IsInvalidated)
             {
                 InvalidateBufferedCodes(gb.Channel);
-                gb.IsInvalidated = false;
+                if (!_reportPause || !gb.IsFileChannel)
+                {
+                    gb.IsInvalidated = false;
+                }
             }
 
             // Deal with macro files being closed
@@ -1462,7 +1503,8 @@ public sealed partial class FakeFirmware : ILinkAdapter
             }
         }
 
-        // Print pause notifications are not emulated
+        // Send pause notification on demand
+        WritePrintPaused(fileAbortRecorded);
     }
 
     /// <summary>
@@ -1664,6 +1706,7 @@ public sealed partial class FakeFirmware : ILinkAdapter
     private void InvalidateResources()
     {
         _sbcPacketRead = false;
+        InvalidatePrintResources();
         _discardedCodes.AddRange(_codeBuffer);
         _codeBuffer.Clear();
         _codeBufferUsed = 0;
@@ -1745,6 +1788,29 @@ public sealed partial class FakeFirmware : ILinkAdapter
             }
             _gcodes.ContinueMacroCall(gb);
         }
+
+        // A code of this buffer that waits for a macro on another buffer, e.g. the M32 that runs start.g on File, holds the mutex of this one
+        foreach (FakeGCodeBuffer other in _gcodes.Buffers)
+        {
+            if (other.PendingMacroCall?.Caller == gb)
+            {
+                if (other.IsWaitingForMacro)
+                {
+                    return false;
+                }
+                _gcodes.ContinueMacroCall(other);
+            }
+        }
+
+        // So does the main task while it waits for a file operation (SbcInterface::DoFileOperation)
+        if (HoldsMutexForFileOperation(gb))
+        {
+            if (IsFileOperationPending)
+            {
+                return false;
+            }
+            _gcodes.ContinueFileOperation();
+        }
         return true;
     }
 
@@ -1804,7 +1870,7 @@ public sealed partial class FakeFirmware : ILinkAdapter
     /// <returns>Whether a code has been fetched</returns>
     internal bool FillBuffer(FakeGCodeBuffer gb)
     {
-        if (gb.IsInvalidated || gb.IsMacroFileClosed || gb.IsMessageAcknowledged || gb.IsAbortRequested ||
+        if (gb.IsInvalidated || gb.IsMacroFileClosed || gb.IsMessageAcknowledged || gb.IsAbortRequested || (_reportPause && gb.IsFileChannel) ||
             (gb.MachineState.WaitingForAcknowledgement && gb.IsMessagePromptPending) || gb.IsAbortRecorded)
         {
             // Don't process codes that are supposed to be suspended. A recorded abort holds the codes as well, because within one spin the main task
@@ -2147,7 +2213,13 @@ public sealed partial class FakeFirmware : ILinkAdapter
     }
 
     /// <inheritdoc />
-    public void ReadPrintPaused(out uint filePosition, out uint filePosition2, out PrintPausedReason reason) => throw new NotSupportedException("The fake firmware does not pause prints");
+    public void ReadPrintPaused(out uint filePosition, out uint filePosition2, out PrintPausedReason reason)
+    {
+        FakePacket packet = CurrentPacket(FirmwareRequest.PrintPaused);
+        filePosition = packet.FilePosition;
+        filePosition2 = packet.FilePosition2;
+        reason = packet.PauseReason;
+    }
 
     /// <inheritdoc />
     public void ReadCodeChannel(out CodeChannel channel) => channel = CurrentPacket(FirmwareRequest.Locked, FirmwareRequest.WaitForAcknowledgement, FirmwareRequest.MacroFileClosed, FirmwareRequest.MessageAcknowledged).Channel;
@@ -2173,10 +2245,10 @@ public sealed partial class FakeFirmware : ILinkAdapter
     }
 
     /// <inheritdoc />
-    public void ReadCheckFileExists(out string filename) => throw new NotSupportedException("The fake firmware does not request files");
+    public void ReadCheckFileExists(out string filename) => filename = CurrentPacket(FirmwareRequest.CheckFileExists).Text;
 
     /// <inheritdoc />
-    public void ReadDeleteFileOrDirectory(out string filename) => throw new NotSupportedException("The fake firmware does not request files");
+    public void ReadDeleteFileOrDirectory(out string filename) => filename = CurrentPacket(FirmwareRequest.DeleteFileOrDirectory).Text;
 
     /// <inheritdoc />
     public void ReadGetFileList(out string directory, out uint startIndex, out uint maxLength) => throw new NotSupportedException("The fake firmware does not request files");

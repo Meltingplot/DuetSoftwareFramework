@@ -71,6 +71,21 @@ public sealed class FakePacket
     public FakeCode? RelatedCode { get; init; }
 
     /// <summary>
+    /// File position of the first motion system (PrintPaused), <see cref="Consts.NoFilePosition"/> if there is none
+    /// </summary>
+    public uint FilePosition { get; init; }
+
+    /// <summary>
+    /// File position of the second motion system (PrintPaused), <see cref="Consts.NoFilePosition"/> if there is none
+    /// </summary>
+    public uint FilePosition2 { get; init; }
+
+    /// <summary>
+    /// Reason of a pause (PrintPaused)
+    /// </summary>
+    public PrintPausedReason PauseReason { get; init; }
+
+    /// <summary>
     /// Request that DSF is asked to send again (ResendPacket)
     /// </summary>
     internal FakeSbcRequest? ResendRequest { get; init; }
@@ -104,6 +119,8 @@ public sealed class FakePacket
         Request.CodeBufferUpdate => $"#{Transfer} CodeBufferUpdate {BufferSpace}",
         Request.EvaluationResult or Request.VariableResult => $"#{Transfer} {Request} {Channel} {Text} = {Value}",
         Request.ObjectModel => $"#{Transfer} ObjectModel {Text}",
+        Request.PrintPaused => $"#{Transfer} PrintPaused {FilePosition}/{FilePosition2} {PauseReason}",
+        Request.CheckFileExists or Request.DeleteFileOrDirectory => $"#{Transfer} {Request} '{Text}'",
         _ => $"#{Transfer} {Request} {Channel}"
     } + (IsTagged ? $" e{Epoch}" : string.Empty);
 }
