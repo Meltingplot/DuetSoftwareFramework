@@ -63,7 +63,31 @@ Die CHX-Makros sind Teil des Prüflings: Über G-Code lässt sich der Drucker so
 
 **U1 Die Fake-Firmware pausiert wie RRF.** Pause-Zustände nachbauen: `notPaused`, `pausing`, `paused`, `resuming`. Dazu `M25` und `M226` (`M226 P0` ohne `pause.g`, Gcodes.md:3620; bei `M25` wirkt `P0` nur im aufgeschobenen Zweig, `GCodes2.cpp:1390-1402`), `M24` (mit `P0` ohne `resume.g`, Gcodes.md:1838, `GCodes2.cpp:1273`, und dem Zweig, der nur einen Feed Hold freigibt, `:1228-1241`), den Aufruf von `pause.g` und `resume.g` als Makroanfrage nur bei referenzierten Achsen (`GCodes4.cpp:558-566`, `GCodes2.cpp:1273`), die Anfrage `PrintPaused` mit Dateiposition und `state.status` aus diesen Zuständen. Grundlage ist der RRF-Code oben, nicht die Beschreibung hier. Bestehende Tests bleiben unverändert, neue Szenarien nutzen das Modell. Stand 2026-11-30: umgesetzt nach RRF 00da63feb, zuschaltbar über `FakeFirmware.EmulatePrinting` (ohne den Schalter verhalten sich die Druck-Codes wie vorher). Dazu Ereignisse über `M957` und `FakeFirmware.RaiseEvent` (Makro auf Autopause mit D, B, P und S, sonst die Standardaktion), `PrintStopped`, das Jobende mit `stop.g` und die Dateianfragen der Firmware an DSF. `Codes/FilamentErrorPauseResume.cs` spielt ST1 über diesen Pfad nach und schlägt ohne den Fix fehl. Nicht nachgebaut: Bewegung und Positionen, Heizungen, `M0`/`M1`/`M2` im Druck, `M600`, Simulation, `SaveResumeInfo`, File2-Gabelung (Liste im Kopf von `FakeFirmware.cs`).
 
-**U2 Szenarien aus dem Inventar.** Eine fork-eigene Testdatei pro Mustergruppe, z. B. `src/UnitTests/Codes/ChxJobPatterns.cs`. Jedes Szenario enthält den Makrotext der CHX, auf die Jobsteuerung gekürzt, mit Datei und Zeile in chx350-config, und läuft gegen einen laufenden Job der Fake-Firmware. Event-Makros fordert die Fake-Firmware an wie RRF (`FakeFirmware.RequestMacro`, `FakeFirmware.cs:370`), auf dem Kanal, den RRF für Events nutzt (vor dem Bau in RRF nachzulesen).
+**U2 Szenarien aus dem Inventar.** Eine fork-eigene Testdatei pro Mustergruppe, z. B. `src/UnitTests/Codes/ChxJobPatterns.cs`. Jedes Szenario enthält den Makrotext der CHX, auf die Jobsteuerung gekürzt, mit Datei und Zeile in chx350-config, und läuft gegen einen laufenden Job der Fake-Firmware. Event-Makros fordert die Fake-Firmware an wie RRF (`FakeFirmware.RequestMacro`, `FakeFirmware.cs:370`), auf dem Kanal, den RRF für Events nutzt (vor dem Bau in RRF nachzulesen). Stand 2026-11-30: umgesetzt in `src/UnitTests/Chx/JobPatterns/` (Branch `feature/chx-job-scenarios`), eine Datei je Gruppe. Gemeinsame Basis ist `ChxJobScenario.cs`: Abzug aus `MfmRecoveryJobVirtual.PrepareModel`, `EmulatePrinting` und `EmulateMachine`, Events auf Autopause (RRF `GCodes3.cpp:1605-1658`). Der Auszug aus der Pin-Datei behält die Zeilennummern, weil DSF fortlaufende N-Nummern verlangt (`ParserAsync.cs:219-230`). Die erste Fahrt des Jobs hält der Test, bis der Schritt geprüft ist. Die Szenarien je Datei:
+- `J1EventMacroPauses.cs`: `M25` in driver-error.g:20, heater-fault.g:7, expansion-timeout.g:4, expansion-reconnect.g:4 und filament-error.g:132 (Rückfall) und :175 (Rückfallebene). Das Makro läuft nach der Pause weiter.
+- `J2J3FilamentRecovery.cs`: eine Recovery, die fehlschlägt (:138-165). Der Job bleibt pausiert, bis der Bediener fortsetzt. Dazu `M24` und `M25` des Bedieners, während RRF noch "pausing" meldet: `M24` wird ignoriert, `M25` mit "already paused" abgelehnt (RRF `GCodes2.cpp:1243-1246`, `:1373-1377`).
+- `J4JobStartStops.cs`: `M0` und `M2` in start.g und print/prepare.g, jeweils im Stillstand und mit wartenden Fahrten, dazu `M0` in der Jobdatei selbst.
+- `J5J6MacrosOnOtherChannels.cs`: der Wächter von daemon.g:360 mit `M957` bis zum Auto-Resume, dazu tick.g:56 mit `M98.1 S0 W500` auf HTTP während des Jobs.
+- `J7OperatorJobControl.cs`: `M25`/`M24`, `M25` während resume.g (abgelehnt), `M0` im pausierten und im angehaltenen Job, `M25.1`/`M24`.
+- `J8MacroReturnAndAbort.cs`: `M99` in driver-error.g:11 und `abort` in homex.g:27 aus einem `G28` des Jobs.
+
+Ergebnis: 28 Szenarien grün in CI, 11 `[Explicit]` mit dem neuen Befund JP1 (`open-findings.md`). JP1: Ein Stoppcode im Stillstand in einem Makro des Jobs fordert stop.g als Systemmakro an. DSF lehnt das ab, RRF verwirft das `M99` danach, und der Job hängt ohne stop.g. In der Jobdatei selbst läuft das `M0` zweimal. Die Gegenstücke mit wartenden Fahrten sind grün. Die Fake-Firmware stoppt dafür mit `M0`/`M1`/`M2` wie RRF, seit 820c5b2cd auch mit `DoSync` nach RRF für File.
+
+J2 mit `M24` und `M99` (ST1) bleibt bei `Codes/FilamentErrorPauseResume.cs` und `Chx/MfmRecoveryJobVirtual.cs` (U11).
+
+Drei Szenarien laufen ohne die Wächter, die diese Zeilen an der Maschine schützen:
+- tick.g ruft `M98.1` nur im Leerlauf (:36, :48).
+- Die `abort` der Homing-Makros laufen nur in "starting".
+- Die `M2` laufen nur in der Simulation (start.g:4, prepare.g:13).
+
+Ausgelassen ist noch die Türschleife von prepare.g (:43-54, `M0` in :46). Sie braucht beantwortete `M291 S2`; die automatischen Antworten dafür sind seit #287 da.
+
+M-6 geht als Unit-Szenario nicht ohne größere Nachbildung. Es fehlen:
+- `M92` (`FakeFirmwareMachine.cs:37-41`);
+- `M591`;
+- ein Filamentmonitor, der aus der Förderung die Radposition `sensors.filamentMonitors[0].position`, `lastPercentage` und `avgPercentage` bildet und selbst P=4 meldet. Der Wächter von daemon.g (:341-363) rechnet mit der Radposition.
+
+Die Abschnitte B und D von M-6 decken J5 und J2 mit vom Test gesetzten Prozentwerten ab.
 
 **U3 Invarianten als Orakel.** Nach jedem Schritt eines Szenarios prüft ein gemeinsamer Helfer:
 - I1: Meldet RRF "processing", ist der Job in DSF nicht pausiert und sendet innerhalb einer Frist weiter Codes. (ST1)
@@ -217,7 +241,10 @@ Abschluss: bestehende Suite grün, Lückenliste des Auswerters bekannt.
 ### Phase 2: DSF gegen die CHX-Makros laufen lassen, Befunde beheben (mittel bis groß, Umfang offen)
 
 - U10: Makro-Smoke über alle Dateien des Pins.
-- U2: Szenarien J1 bis J8, dazu M-6 als Unit-Szenario.
+- U2: Szenarien J1 bis J8, dazu M-6 als Unit-Szenario. Stand 2026-11-30: J1 bis J8 sind da (`src/UnitTests/Chx/JobPatterns/`, 28 grün, 11 explizit mit dem neuen Befund JP1).
+  - M-6 als Unit-Szenario ist zurückgestellt, bis die Fake-Firmware `M92`, `M591` und einen Filamentmonitor mit Förderverhältnis nachbildet.
+  - Die Türschleife von prepare.g ist noch nicht abgedeckt. Die automatischen Antworten auf Meldeboxen, die sie braucht, sind seit #287 da.
+  - U2 und U5 hatten M0, M1 und M2 beide in der Fake-Firmware nachgebaut. Es gibt jetzt eine Fassung: der erste Aufruf und die späte Antwort aus U2, die Simulation aus U5, dazu `DoSync` nach RRF für File (`GCodes.cpp:6017-6021`). Die Kontextmatrix bleibt dabei unverändert.
 - U5: Kontextmatrix. Stand 2026-11-30: 384 Zellen, 295 grün, 61 begründet ausgelassen, 28 `[Explicit]` mit TK4 (4), CM1 (14), CM2 (1) und CM3 (9). CM1 bis CM3 sind offen und Upstream-Code, CM4 betrifft RRF.
 - U7: Fuzz, zunächst lokal mit mehreren Seeds.
 - U6: Inventur der Token-Stellen ist gemacht (TK1 bis TK4). TK1 und TK2 sind behoben, offen sind TK3 (ohne Repro) und TK4.
