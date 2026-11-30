@@ -1,0 +1,158 @@
+# Classes of the macro smoke run U10 (design/job-path-regression-plan.md, src/UnitTests/Chx/ChxMacroSmoke.cs) over the pinned chx350-config.
+# One line per file: file | class | reasons | first error (the first macro error DSF logged, left out after a DSF failure).
+# Classes: Passed (DSF ran the file cleanly, the file may stop at a macro error), FakeGap (the fake firmware cannot do a code or construct
+# the file reaches), ChxWaits (the file waits for a state the fake does not produce), DsfFailure (findings MS* in design/open-findings.md).
+# Generated with DSF_CHX_SMOKE_UPDATE=1, check every change of a line before committing it.
+macros/meltingplot/calibration/align-z-axis | FakeGap | G1 H2 Z-5 F600 (special move type) | G1 H2 Z5 F600 (special move type)
+macros/meltingplot/calibration/e-steps | Passed
+macros/meltingplot/calibration/extruder-backlash | Passed
+macros/meltingplot/calibration/heightmap | Passed | first error: M98: Macro file 0:/sys/generated/szp-standard-mode-cold.g not found
+macros/meltingplot/calibration/magnetic-table | Passed
+macros/meltingplot/calibration/nle | Passed
+macros/meltingplot/calibration/pressure-advance | Passed
+macros/meltingplot/calibration/z-height | FakeGap | G1 H2 Z-5 F600 (special move type) | G1 H2 Z5 F600 (special move type)
+macros/meltingplot/maintenance/change-filament | FakeGap | M702 (filament load and unload macros, GCodes.cpp:4890-4955)
+macros/meltingplot/maintenance/create-filament-profile | Passed
+macros/meltingplot/maintenance/drive-cleaner | Passed
+macros/meltingplot/maintenance/edit-spool-catalog | Passed
+macros/meltingplot/maintenance/load-filament | ChxWaits | waits in sys/meltingplot/filament/load-procedure.g:97 on HTTP in the loop of line 81 (while true)
+macros/meltingplot/maintenance/monthly-check | FakeGap | G1 H2 Z-5 F600 (special move type) | G1 H2 Z5 F600 (special move type) | first error: M98: Macro file 0:/sys/generated/szp-standard-mode-cold.g not found
+macros/meltingplot/maintenance/prepare-bed | Passed
+macros/meltingplot/maintenance/repair-filament-profile | Passed
+macros/meltingplot/maintenance/self-test | Passed
+macros/meltingplot/maintenance/set-bed-surface | Passed
+macros/meltingplot/maintenance/set-filament-diameter | Passed
+macros/meltingplot/maintenance/set-nozzle-diameter | Passed
+macros/meltingplot/maintenance/set-spool-size | Passed
+macros/meltingplot/maintenance/unload-filament | Passed
+macros/meltingplot/maintenance/waterpump-coolant-cycle | Passed
+macros/meltingplot/startup/heaters-off | Passed
+macros/meltingplot/startup/heatup-and-home | FakeGap | G1 H2 Z-5 F600 (special move type) | G1 H2 Z5 F600 (special move type) | first error: M98: Macro file 0:/sys/generated/szp-standard-mode-cold.g not found
+macros/meltingplot/startup/home-axes | FakeGap | G1 H2 Z-5 F600 (special move type) | G1 H2 Z5 F600 (special move type) | first error: M98: Macro file 0:/sys/generated/szp-standard-mode-cold.g not found
+macros/meltingplot/startup/preheat | Passed
+macros/meltingplot/z-probe/offset/apply-babystepping | Passed
+macros/meltingplot/z-probe/offset/closer-0.05 | Passed
+macros/meltingplot/z-probe/offset/farther-0.05 | Passed
+macros/meltingplot/z-probe/offset/resolve-babystepping | Passed
+macros/meltingplot/z-probe/offset/save | Passed
+sys/M240.g | Passed
+sys/bed.g | Passed | first error: M98: Macro file 0:/sys/generated/szp-touch-mode-cold.g not found
+sys/cancel.g | Passed
+sys/config.g | Passed
+sys/daemon.g | Passed
+sys/driver-error.g | FakeGap | Status text of a driver_error event
+sys/driver-stall.g | Passed
+sys/driver-warning.g | FakeGap | Status text of a driver_warning event
+sys/dsf-config.g | Passed | first error: M550: Machine name must consist of the same letters and digits as configured by the Linux hostname
+sys/expansion-reconnect.g | Passed
+sys/expansion-timeout.g | Passed
+sys/filament-error.g | Passed
+sys/heater-fault.g | Passed
+sys/homeall.g | FakeGap | G1 H2 Z-5 F600 (special move type) | G1 H2 Z5 F600 (special move type) | first error: M98: Macro file 0:/sys/generated/szp-standard-mode-cold.g not found
+sys/homeu.g | Passed
+sys/homex.g | Passed
+sys/homey.g | Passed
+sys/homez.g | Passed | first error: M98: Macro file 0:/sys/generated/szp-standard-mode-cold.g not found
+sys/meltingplot/ce-declaration/ce-declaration.g | Passed
+sys/meltingplot/ce-declaration/doors/ensure-checked-closed.g | Passed
+sys/meltingplot/ce-declaration/doors/wait-closed.g | Passed
+sys/meltingplot/ce-declaration/e-stop.g | Passed
+sys/meltingplot/ce-declaration/operating-mode/automatic.g | Passed
+sys/meltingplot/ce-declaration/operating-mode/default.g | Passed
+sys/meltingplot/ce-declaration/operating-mode/wait-automatic.g | Passed
+sys/meltingplot/ce-declaration/reload-operating-mode.g | Passed
+sys/meltingplot/fan/check-coolant.g | Passed
+sys/meltingplot/fan/check-idle.g | Passed
+sys/meltingplot/filament-profile/apply-nozzle-file.g | Passed
+sys/meltingplot/filament-profile/calibration-key.g | Passed
+sys/meltingplot/filament-profile/create-material-file.g | Passed
+sys/meltingplot/filament-profile/create-nozzle-file.g | Passed
+sys/meltingplot/filament-profile/find-calibration-file.g | Passed
+sys/meltingplot/filament-profile/read-index.g | Passed
+sys/meltingplot/filament-profile/regenerate.g | Passed
+sys/meltingplot/filament-profile/store-index.g | Passed
+sys/meltingplot/filament/end-mfm-calibration.g | Passed
+sys/meltingplot/filament/load-procedure.g | Passed
+sys/meltingplot/filament/mfm-flow-bias.g | Passed
+sys/meltingplot/filament/mfm-recovery.g | FakeGap | G1 E-15 F120 (extrusion without a tool, displayNoToolWarning) | G1 E40 F60 (extrusion without a tool, displayNoToolWarning)
+sys/meltingplot/filament/on-config.g | Passed
+sys/meltingplot/filament/on-load.g | Passed
+sys/meltingplot/filament/on-unload.g | Passed
+sys/meltingplot/filament/unload-procedure.g | Passed
+sys/meltingplot/filament_load.g | Passed
+sys/meltingplot/filament_unload.g | Passed
+sys/meltingplot/globals.g | Passed
+sys/meltingplot/hardware/cancel-nozzle-change.g | Passed
+sys/meltingplot/hardware/confirm-bed-surface.g | Passed
+sys/meltingplot/hardware/confirm-filament-diameter.g | Passed
+sys/meltingplot/hardware/confirm-nozzle-diameter.g | Passed
+sys/meltingplot/hardware/confirm-nozzle-type.g | Passed
+sys/meltingplot/hardware/store-nozzle-diameter.g | Passed
+sys/meltingplot/lib/ask-tool.g | Passed
+sys/meltingplot/lib/format-number.g | Passed
+sys/meltingplot/lib/set-led-color.g | Passed
+sys/meltingplot/load_filament_sensorless | Passed
+sys/meltingplot/load_filament_sensorless_conditionally.g | Passed
+sys/meltingplot/load_nozzle_config.g | Passed
+sys/meltingplot/migrate.g | Passed
+sys/meltingplot/nozzle-cleaner/clean.g | Passed
+sys/meltingplot/nozzle-cleaner/deploy.g | Passed
+sys/meltingplot/nozzle-cleaner/retract.g | Passed
+sys/meltingplot/print/finish.g | Passed
+sys/meltingplot/print/prepare.g | Passed | first error: M98: Macro file 0:/sys/generated/szp-touch-mode-cold.g not found
+sys/meltingplot/print/prime-nozzle.g | Passed
+sys/meltingplot/print/wait-for-heater.g | Passed
+sys/meltingplot/print_end | Passed
+sys/meltingplot/print_start | Passed | first error: M98: Macro file 0:/sys/generated/szp-touch-mode-cold.g not found
+sys/meltingplot/self-test/check-door.g | Passed
+sys/meltingplot/self-test/check-dsf.g | Passed
+sys/meltingplot/self-test/check-due.g | Passed
+sys/meltingplot/self-test/check-estop.g | Passed
+sys/meltingplot/self-test/check-quick.g | Passed
+sys/meltingplot/self-test/check-update.g | Passed
+sys/meltingplot/self-test/check-weekly-ready.g | Passed
+sys/meltingplot/self-test/check-weekly.g | Passed
+sys/meltingplot/self-test/estop-defect.g | Passed
+sys/meltingplot/self-test/estop-fired.g | Passed
+sys/meltingplot/self-test/estop-passed.g | Passed
+sys/meltingplot/self-test/report.g | Passed
+sys/meltingplot/self-test/stop-heater.g | Passed | first error: in file stop-heater.g line 17: unknown parameter 'H'
+sys/meltingplot/self-test/store.g | Passed
+sys/meltingplot/self-test/tick.g | Passed
+sys/meltingplot/self-test/weekly-before-job.g | Passed
+sys/meltingplot/spool/confirm.g | Passed
+sys/meltingplot/spool/read-catalog.g | Passed
+sys/meltingplot/spool/store.g | Passed
+sys/meltingplot/spool/track.g | Passed
+sys/meltingplot/timelapse/take-photo.g | Passed
+sys/meltingplot/unload_filament | Passed
+sys/meltingplot/z-axis/align-motors.g | FakeGap | G1 H2 Z-5 F600 (special move type) | G1 H2 Z5 F600 (special move type)
+sys/meltingplot/z-axis/set-new-height.g | FakeGap | G1 H3 Z{(move.axes[2].max)+5} F2000 (special move type)
+sys/meltingplot/z-probe/calibrate.g | Passed | first error: M98: Macro file 0:/sys/generated/szp-touch-mode-cold.g not found
+sys/meltingplot/z-probe/cancel-calibration.g | Passed
+sys/meltingplot/z-probe/coarse-level.g | Passed | first error: M98: Macro file 0:/sys/generated/szp-standard-mode-cold.g not found
+sys/meltingplot/z-probe/probe-here.g | Passed
+sys/meltingplot/z-probe/scan-contact.g | Passed
+sys/meltingplot/z-probe/standard-mode.g | Passed | first error: M98: Macro file 0:/sys/generated/szp-standard-mode-cold.g not found
+sys/meltingplot/z-probe/touch-mode.g | Passed | first error: M98: Macro file 0:/sys/generated/szp-touch-mode-cold.g not found
+sys/mesh.g | Passed | first error: M98: Macro file 0:/sys/generated/szp-standard-mode-cold.g not found
+sys/overrides/dsf-config-override.g | Passed | first error: M550: Machine name must consist of the same letters and digits as configured by the Linux hostname
+sys/overrides/global-override.g | Passed
+sys/overrides/machine-override | Passed
+sys/pause.g | Passed
+sys/resume.g | Passed
+sys/resurrect-prologue.g | Passed
+sys/sleep.g | Passed
+sys/start.g | Passed
+sys/stop.g | Passed
+sys/tfree0.g | Passed
+sys/tpost0.g | Passed
+sys/tpre0.g | Passed
+sys/trigger10.g | Passed
+sys/trigger2.g | Passed
+sys/trigger3.g | Passed
+sys/trigger4.g | Passed
+sys/trigger5.g | Passed
+sys/trigger7.g | Passed
+sys/trigger8.g | Passed
+sys/trigger9.g | Passed

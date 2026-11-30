@@ -759,7 +759,10 @@ internal sealed partial class FakeGCodes(FakeFirmware firmware)
                 }
                 else
                 {
-                    string homingFile = $"home{char.ToLowerInvariant(_toBeHomed[0])}.g";
+                    // Kinematics::GetHomingFileName (Kinematics.cpp:176-183): homeall.g when every visible axis is to be homed, else the file of the
+                    // lowest axis. The order of a Z axis homed with a probe (:185-208) is not modelled
+                    char[] visibleAxes = [.. Enumerable.Range(0, NumAxes).Where(IsAxisVisible).Select(AxisLetter).Where(letter => letter != '\0')];
+                    string homingFile = (visibleAxes.Length > 0 && visibleAxes.All(_toBeHomed.Contains)) ? "homeall.g" : $"home{char.ToLowerInvariant(_toBeHomed[0])}.g";
                     ms.State = FakeMachineState.MachineStateKind.Homing2;
                     RunStateMacro(gb, ms, homingFile, SystemHelperMacroCode, found =>
                     {

@@ -83,10 +83,12 @@ public sealed class FakeReply
 
     /// <summary>
     /// The code homes axes as G28 does: it takes the movement lock (GCodes2.cpp:389-395), sets the axes to be homed, marks them as not homed and sets
-    /// the state homing1 (DoHome, GCodes.cpp:3857-3884; a G28 while axes are still to be homed fails), and the state machine requests home&lt;axis&gt;.g of the lowest axis still to be homed (fromCode, SystemHelperMacroCode) and
-    /// checks after it that the axis was homed (GCodes4.cpp:358-413). An axis counts as homed when a G1 H1 of that axis ran, the fake has no endstops.
-    /// The code ends with an error reply if a homing file is not found or did not home its axis. homeall.g and the order of Z homing with a probe
-    /// (Kinematics::GetHomingFileName) are not modelled
+    /// the state homing1 (DoHome, GCodes.cpp:3857-3884; a G28 while axes are still to be homed fails), and the state machine requests homeall.g if
+    /// every visible axis is to be homed, else home&lt;axis&gt;.g of the lowest axis still to be homed (fromCode, SystemHelperMacroCode;
+    /// Kinematics::GetHomingFileName, Kinematics.cpp:176-201 at RRF 00da63feb) and checks after it that an axis to be homed was homed, then goes on
+    /// with the axes still not homed (GCodes4.cpp:358-413). An axis counts as homed when a G1 H1 of that axis ran, the fake has no endstops.
+    /// The code ends with an error reply if a homing file is not found or did not home its axis. The order of Z homing with a probe
+    /// (Kinematics.cpp:185-208) is not modelled
     /// </summary>
     /// <param name="axes">Axes to home, lowest first</param>
     /// <returns>Reply</returns>

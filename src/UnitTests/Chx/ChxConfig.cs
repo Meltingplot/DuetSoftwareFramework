@@ -129,6 +129,33 @@ public static class ChxConfig
     }
 
     /// <summary>
+    /// Object model of the lab printer (<see cref="LabPrinterModel"/>) with the values of the lab run M-5 where the snapshot, taken after it, differs.
+    /// Runs of the real macros start from it (U10, U11 of design/job-path-regression-plan.md):
+    /// <list type="bullet">
+    /// <item>The weekly self-test is due in the snapshot (self_test_done[1] is 59.8 h old, interval 40 h), so start.g would run it before the job
+    /// (weekly-before-job.g N11-N12). In the lab run it was not: weekly-before-job.g returned with M99. It is marked as done just now.</item>
+    /// <item>The filament of extruder 0 is "PLA NX2 matt", which has no profile in the pin. tpost0.g regenerates and runs the profile of the loaded
+    /// filament (filament-profile/regenerate.g:25-35 writes its config.g, and its config-override.g if missing), so the model loads the shipped
+    /// "PLA NX2 matt 0.8mm" instead (M207 S0.4 R0.05 F1250 T1250 Z0.6 in its config-override.g:2, where the lab printer had S0.1 and Z0.1 according to
+    /// tools[0].retraction).</item>
+    /// <item>Tool 0 is retracted in the snapshot, by the G10 of the job's end code: StopPrint undoes a retraction only for the current tool
+    /// (GCodes.cpp:5008-5014 at RRF 00da63feb) and print/finish.g had deselected it. At the start of the lab run it was not, see the Z of 395.1 in the
+    /// recovery (Z hop 0.1 by the G10 of pause.g).</item>
+    /// </list>
+    /// </summary>
+    /// <returns>Object model keys as JSON</returns>
+    public static JsonObject LabPrinterStartModel()
+    {
+        JsonObject model = LabPrinterModel();
+        JsonObject global = model["global"]!.AsObject();
+        double now = global["operating_time_base"]!.GetValue<double>() + model["state"]!["upTime"]!.GetValue<double>();
+        global["self_test_done"]![1] = now;
+        model["move"]!["extruders"]![0]!["filament"] = "PLA NX2 matt 0.8mm";
+        model["tools"]![0]!["isRetracted"] = false;
+        return model;
+    }
+
+    /// <summary>
     /// Root of the DSF repository, found above the test directory by src/DuetSoftwareFramework.sln
     /// </summary>
     public static string RepositoryRoot => _repositoryRoot.Value;

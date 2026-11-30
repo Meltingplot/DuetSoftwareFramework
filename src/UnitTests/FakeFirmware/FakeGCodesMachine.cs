@@ -611,9 +611,12 @@ internal sealed partial class FakeGCodes
     }
 
     /// <summary>
-    /// M116 with P (tools) or H (heaters), see GCodes2.cpp:2082-2223: it waits for standstill and then for the heaters. Heating is not emulated: a heater
+    /// M116 with P (tools), H (heaters) or without parameters, see GCodes2.cpp:2082-2223: it waits for standstill and then for the heaters. Without P, H
+    /// and C it waits for the heaters of every tool and then for the bed and chamber heaters of every slot (GCodes2.cpp:2186-2220,
+    /// Heat::SlowHeatersAtSetTemperatures at Heat.cpp:618-641), which the model reports in heat.bedHeaterMapping and heat.chamberHeaterMapping
+    /// (Heat.cpp:108-130). RRF leaves out the tools of another motion system (GCodes2.cpp:2194-2209); the fake has one. Heating is not emulated: a heater
     /// that is active or on standby reaches its set temperature during the wait (Heat::HeaterAtSetTemperature, Heat.cpp:644-670), without time passing
-    /// on the clock. C and M116 without parameters are not emulated
+    /// on the clock. C is not emulated
     /// </summary>
     private ActResult WaitForTemperatures(FakeGCodeBuffer gb, FakeCode code)
     {
@@ -646,9 +649,35 @@ internal sealed partial class FakeGCodes
             }
             seen = true;
         }
-        if (!seen || code.HasParameter('C'))
+        if (code.HasParameter('C'))
         {
-            firmware.LogUnemulated($"{code} (chamber heaters and the wait for all heaters)");
+            firmware.LogUnemulated($"{code} (chamber heaters)");
+        }
+        else if (!seen)
+        {
+            for (int tool = 0; tool < Model.GetCount("tools"); tool++)
+            {
+                if (ToolExists(tool))
+                {
+                    foreach (int heater in GetToolInts(tool, "heaters"))
+                    {
+                        ReachSetTemperature(heater);
+                    }
+                }
+            }
+            foreach (string mapping in (string[])["heat.bedHeaterMapping", "heat.chamberHeaterMapping"])
+            {
+                for (int slot = 0; slot < Model.GetCount(mapping); slot++)
+                {
+                    for (int index = 0; index < Model.GetCount($"{mapping}[{slot}]"); index++)
+                    {
+                        if (Model.GetNumber($"{mapping}[{slot}][{index}]") is double heater and >= 0)
+                        {
+                            ReachSetTemperature((int)heater);
+                        }
+                    }
+                }
+            }
         }
         return HandleResult(gb, CodeResult.Ok, string.Empty);
     }

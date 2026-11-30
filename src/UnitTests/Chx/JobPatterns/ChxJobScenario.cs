@@ -16,7 +16,7 @@ namespace UnitTests.Chx.JobPatterns;
 /// <summary>
 /// Base of the scenarios U2 of design/job-path-regression-plan.md: one fixture per pattern group J1 to J8 of the job control inventory
 /// (<see cref="JobControlInventory"/>). Each scenario runs a job of the fake firmware with the CHX configuration of the pin deployed as the printer
-/// image installs it (<see cref="ChxConfig.Deploy"/>) and the machine state of U11 (<see cref="MfmRecoveryJobVirtual.PrepareModel"/>). The macro under
+/// image installs it (<see cref="ChxConfig.Deploy"/>) and the machine state of U11 (<see cref="ChxConfig.LabPrinterStartModel"/>). The macro under
 /// test is replaced by its job control part, cut from the deployed file by line (<see cref="WriteExcerpt"/>), so the lines of the pin run with their
 /// line numbers and CRCs. Everything else, e.g. pause.g, resume.g, stop.g and the macros they call, is the full macro of the pin
 /// </summary>
@@ -122,7 +122,7 @@ public abstract class ChxJobScenario
             _heldCodes.Clear();
             _holdingCommands.Clear();
         }
-        JsonObject model = MfmRecoveryJobVirtual.PrepareModel();
+        JsonObject model = ChxConfig.LabPrinterStartModel();
         changeModel?.Invoke(model);
         _host = await FakeFirmwareHost.StartAsync(configureFirmware: firmware =>
         {
