@@ -269,7 +269,9 @@ public abstract class ChxJobScenario
     }
 
     /// <summary>
-    /// Wait until the job has ended in DSF and RRF and RRF is idle
+    /// Wait until the job has ended in DSF and RRF, RRF is idle and DSF has logged RRF's message about the end of the print ("Finished printing file"
+    /// or "Cancelled printing file", GCodes.cpp:5109-5111 at RRF 00da63feb). The message reaches DSF with a later transfer than the state, e.g. after
+    /// the PrintStopped of an aborted job
     /// </summary>
     protected async Task WaitForJobEndAsync()
     {
@@ -277,6 +279,8 @@ public abstract class ChxJobScenario
             Firmware.WaitUntil(firmware => !firmware.IsPrinting && firmware.ObjectModel.GetString("state.status") == "idle", FakeFirmwareHost.DefaultTimeout);
         Assert.That(ended, Is.True, $"The job did not end, DSF {(Jobs.IsPaused ? "keeps it paused" : "runs it")}, RRF is {Firmware.ObjectModel.GetString("state.status")}, " +
             $"File: {string.Join(", ", Firmware.GetBusyReasons(CodeChannel.File))}");
+        Assert.That(await WaitForAsync(() => Messages.Any(message => message.StartsWith("Finished printing file ", StringComparison.Ordinal) ||
+            message.StartsWith("Cancelled printing file ", StringComparison.Ordinal))), Is.True, "DSF logged no message of RRF about the end of the print");
     }
 
     /// <summary>
