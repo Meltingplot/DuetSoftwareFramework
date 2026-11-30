@@ -218,8 +218,11 @@ public class MfmRecoveryJobVirtual
             await invariants.AssertStepAsync($"resumed after filament error {error}");
         }
 
+        // A status change counts the packets written for the next transfer too (FakeFirmware.UpdateStatus), so the trace has the final idle only once
+        // DSF has read them
         bool ended = await WaitForAsync(() => !Jobs.IsFileSelected, TimeSpan.FromSeconds(60)) &&
-            firmware.WaitUntil(f => !f.IsPrinting && f.ObjectModel.GetString("state.status") == "idle", FakeFirmwareHost.DefaultTimeout);
+            firmware.WaitUntil(f => !f.IsPrinting && f.ObjectModel.GetString("state.status") == "idle", FakeFirmwareHost.DefaultTimeout) &&
+            firmware.WaitUntil(f => f.GetStatusHistory()[^1].PacketIndex <= f.GetSentPackets().Count, FakeFirmwareHost.DefaultTimeout);
 
         IpcLog.Entry[] entries = [.. log.Entries];
         IReadOnlyList<FakePacket> packets = firmware.GetSentPackets();
