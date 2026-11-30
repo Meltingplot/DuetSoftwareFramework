@@ -386,6 +386,7 @@ internal sealed partial class FakeGCodes(FakeFirmware firmware)
         _abortAllFiles.Clear();
         TriggersPending = 0;
         ResetPrinting();
+        ResetMachine();
     }
 
     /// <summary>
@@ -824,6 +825,10 @@ internal sealed partial class FakeGCodes(FakeFirmware firmware)
             case FakeMachineState.MachineStateKind.ToolChange0:
                 // tfree of the old tool (GCodes4.cpp:415-441). The T-code has the movement lock already
                 DoingToolChange = true;
+                if (firmware.EmulateMachine)
+                {
+                    BeginToolChange(gb);
+                }
                 ms.State = FakeMachineState.MachineStateKind.ToolChange1;
                 RunStateMacro(gb, ms, ms.ToolChangeMacros[0], ToolChangeMacroCode, _ => (CodeResult.Ok, string.Empty));
                 return true;
@@ -834,15 +839,23 @@ internal sealed partial class FakeGCodes(FakeFirmware firmware)
                 {
                     return false;
                 }
+                if (firmware.EmulateMachine)
+                {
+                    ReleaseOldTool();
+                }
                 ms.State = FakeMachineState.MachineStateKind.ToolChange2;
                 RunStateMacro(gb, ms, ms.ToolChangeMacros[1], ToolChangeMacroCode, _ => (CodeResult.Ok, string.Empty));
                 return true;
 
             case FakeMachineState.MachineStateKind.ToolChange2:
-                // Select the new tool and run its tpost once tpre has ended (GCodes4.cpp:471-522). Tools are not emulated
+                // Select the new tool and run its tpost once tpre has ended (GCodes4.cpp:471-522). Tools are emulated only with EmulateMachine
                 if (!LockAllMovementSystemsAndWaitForStandstill(gb))
                 {
                     return false;
+                }
+                if (firmware.EmulateMachine)
+                {
+                    SelectNewTool();
                 }
                 ms.State = FakeMachineState.MachineStateKind.ToolChangeComplete;
                 RunStateMacro(gb, ms, ms.ToolChangeMacros[2], ToolChangeMacroCode, _ => (CodeResult.Ok, string.Empty));
@@ -853,6 +866,10 @@ internal sealed partial class FakeGCodes(FakeFirmware firmware)
                 if (!LockAllMovementSystemsAndWaitForStandstill(gb))
                 {
                     return false;
+                }
+                if (firmware.EmulateMachine)
+                {
+                    CompleteToolChange(gb);
                 }
                 DoingToolChange = false;
                 ms.State = FakeMachineState.MachineStateKind.Normal;
@@ -1062,6 +1079,11 @@ internal sealed partial class FakeGCodes(FakeFirmware firmware)
         if (code.Type == CodeType.MCode && TryHandlePrintCode(gb, code, out ActResult printResult))
         {
             return printResult;
+        }
+
+        if (TryHandleMachineCode(gb, code, out ActResult machineResult))
+        {
+            return machineResult;
         }
 
         if (code.Type == CodeType.MCode)
@@ -1459,11 +1481,28 @@ internal sealed partial class FakeGCodes(FakeFirmware firmware)
 
     #region Movement lock
     /// <summary>
-    /// Lock all movement systems, see GCodes::LockAllMovementSystemsAndWaitForStandstill. There are no moves to wait for
+    /// Lock all movement systems and wait for standstill, see GCodes::LockAllMovementSystemsAndWaitForStandstill. There are no moves to wait for, with
+    /// <see cref="FakeFirmware.EmulateMachine"/> the clock moves on to the end of the queued motion
     /// </summary>
     /// <param name="gb">G-code buffer</param>
     /// <returns>Whether the lock could be acquired</returns>
     public bool LockAllMovementSystemsAndWaitForStandstill(FakeGCodeBuffer gb)
+    {
+        if (!LockMovement(gb))
+        {
+            return false;
+        }
+        WaitForStandstill();
+        return true;
+    }
+
+    /// <summary>
+    /// Lock the movement without waiting for standstill, see GCodes::LockMovement and LockAllMovement (GCodes.cpp:5662-5680). All movement systems are
+    /// one resource in the fake
+    /// </summary>
+    /// <param name="gb">G-code buffer</param>
+    /// <returns>Whether the lock could be acquired</returns>
+    private bool LockMovement(FakeGCodeBuffer gb)
     {
         if (MovementLockOwner == gb)
         {

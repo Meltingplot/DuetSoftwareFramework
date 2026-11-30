@@ -126,6 +126,134 @@ public sealed class FakeObjectModel
     }
 
     /// <summary>
+    /// Replace the whole model by a copy of another one, e.g. the object model of the lab printer (ChxConfig.LabPrinterModel), and increment the sequence
+    /// numbers of all top-level keys so that DSF reads them again. A "seqs" key is dropped, the model keeps its own sequence numbers
+    /// </summary>
+    /// <param name="model">Object model keys as JSON</param>
+    public void Load(JsonObject model)
+    {
+        lock (_lock)
+        {
+            _root.Clear();
+            foreach (KeyValuePair<string, JsonNode?> item in model)
+            {
+                if (item.Key != "seqs")
+                {
+                    _root[item.Key] = item.Value?.DeepClone();
+                    IncrementSeq(item.Key);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Set a value that RRF reports as a live field (ObjectModelEntryFlags::live), e.g. move.axes[].userPosition or state.upTime: like
+    /// <see cref="SetComputedStatus"/> the sequence number of its top-level key stays, because DSF reads live fields with every update
+    /// </summary>
+    /// <param name="path">Path of an existing value</param>
+    /// <param name="value">New value</param>
+    internal void SetLive(string path, JsonNode? value)
+    {
+        lock (_lock)
+        {
+            List<object> segments = ParsePath(path);
+            JsonNode? parent = _root;
+            for (int i = 0; i < segments.Count - 1 && parent is not null; i++)
+            {
+                parent = GetChild(parent, segments[i]);
+            }
+            if (segments[^1] is string name && parent is JsonObject parentObject)
+            {
+                parentObject[name] = value;
+            }
+            else if (segments[^1] is int index && parent is JsonArray parentArray && index < parentArray.Count)
+            {
+                parentArray[index] = value;
+            }
+            else
+            {
+                throw new ArgumentException($"Cannot set {path}", nameof(path));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Get a number without copying the node
+    /// </summary>
+    /// <param name="path">Path of the value</param>
+    /// <returns>Number or null if the value does not exist or is not a number</returns>
+    internal double? GetNumber(string path)
+    {
+        lock (_lock)
+        {
+            if (TryGetNode(path, out JsonNode? node) && node is JsonValue value && value.GetValueKind() == JsonValueKind.Number)
+            {
+                // A value parsed from JSON holds a JsonElement, a value set by the fake holds the CLR number
+                return value.GetValue<object>() switch
+                {
+                    JsonElement element => element.GetDouble(),
+                    float floatValue => double.Parse(floatValue.ToString("R", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture),
+                    var other => Convert.ToDouble(other, CultureInfo.InvariantCulture)
+                };
+            }
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Get a string without copying the node
+    /// </summary>
+    /// <param name="path">Path of the value</param>
+    /// <returns>String or null if the value does not exist or is not a string</returns>
+    internal string? GetString(string path)
+    {
+        lock (_lock)
+        {
+            return (TryGetNode(path, out JsonNode? node) && node is JsonValue value && value.GetValueKind() == JsonValueKind.String) ? value.GetValue<string>() : null;
+        }
+    }
+
+    /// <summary>
+    /// Get a boolean without copying the node
+    /// </summary>
+    /// <param name="path">Path of the value</param>
+    /// <returns>Boolean or null if the value does not exist or is not a boolean</returns>
+    internal bool? GetBool(string path)
+    {
+        lock (_lock)
+        {
+            return (TryGetNode(path, out JsonNode? node) && node is JsonValue value && value.GetValueKind() is JsonValueKind.True or JsonValueKind.False)
+                ? value.GetValue<bool>() : null;
+        }
+    }
+
+    /// <summary>
+    /// Check whether a value exists and is not null, e.g. a tool in tools[]
+    /// </summary>
+    /// <param name="path">Path of the value</param>
+    /// <returns>Whether the value exists</returns>
+    internal bool HasValue(string path)
+    {
+        lock (_lock)
+        {
+            return TryGetNode(path, out JsonNode? node) && node is not null;
+        }
+    }
+
+    /// <summary>
+    /// Get the number of items of an array without copying it
+    /// </summary>
+    /// <param name="path">Path of the array</param>
+    /// <returns>Number of items, 0 if there is no such array</returns>
+    internal int GetCount(string path)
+    {
+        lock (_lock)
+        {
+            return (TryGetNode(path, out JsonNode? node) && node is JsonArray array) ? array.Count : 0;
+        }
+    }
+
+    /// <summary>
     /// Get the whole model as JSON including the sequence numbers
     /// </summary>
     /// <returns>JSON text</returns>

@@ -141,6 +141,9 @@ internal sealed class FakeMachineState
         MacroStartedByCode = previous.MacroStartedByCode;
         FileFinished = previous.FileFinished;
         LockedMovement = previous.LockedMovement;
+        FeedRate = previous.FeedRate;
+        DrivesRelative = previous.DrivesRelative;
+        AxesRelative = previous.AxesRelative;
     }
 
     /// <summary>
@@ -228,6 +231,24 @@ internal sealed class FakeMachineState
     /// Whether this frame holds the movement lock (lockedResources)
     /// </summary>
     public bool LockedMovement { get; set; }
+
+    /// <summary>
+    /// Feed rate in mm/min that the next move without F parameter uses (feedRate). A new frame starts with DefaultFeedRate (GCodeMachineState.cpp:16,
+    /// Configuration.h:215 at RRF 00da63feb), a pushed one copies it (GCodeMachineState.cpp:41). Only used with <see cref="FakeFirmware.EmulateMachine"/>
+    /// </summary>
+    public double FeedRate { get; set; } = 3000.0;
+
+    /// <summary>
+    /// Whether extruder moves are relative (drivesRelative, M83). False in a new frame (GCodeMachineState.cpp:21), copied by a push (GCodeMachineState.cpp:53).
+    /// Only used with <see cref="FakeFirmware.EmulateMachine"/>
+    /// </summary>
+    public bool DrivesRelative { get; set; }
+
+    /// <summary>
+    /// Whether axis moves are relative (axesRelative, G91). False in a new frame (GCodeMachineState.cpp:21), copied by a push (GCodeMachineState.cpp:53).
+    /// Only used with <see cref="FakeFirmware.EmulateMachine"/>
+    /// </summary>
+    public bool AxesRelative { get; set; }
 
     /// <summary>
     /// Code that pushed this frame, used to attribute the final macro reply in the packet log
