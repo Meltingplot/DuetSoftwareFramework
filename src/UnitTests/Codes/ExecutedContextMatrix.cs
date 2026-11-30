@@ -176,10 +176,6 @@ public class ExecutedContextMatrix
         {
             return "TK4: M37 P in a job file is cancelled by DSF before it reaches RRF, so its Executed handler never runs (JobProcessor.cs:333)";
         }
-        if (code is "M32" or "M37" && origin != Origin.JobFile && nesting == Nesting.PauseReported)
-        {
-            return "CM1: the Executed handler of M32/M37 starts the job although RRF has paused the print meanwhile (MCodeHandler.cs:1509-1519, JobProcessor.cs:993-1015)";
-        }
         if (code == "M32" && origin == Origin.JobFile && nesting == Nesting.PauseReported)
         {
             return "CM2: a pause before the Executed handler of an M32 that chains to another file leaves the job paused for good (JobProcessor.cs:995-1000)";
