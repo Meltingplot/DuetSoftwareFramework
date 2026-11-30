@@ -98,6 +98,13 @@ public sealed class FakeCode
     public long ExecutedTimestamp { get; internal set; }
 
     /// <summary>
+    /// Whether a print was being processed (PrintMonitor::IsPrinting) when the emulated main task started to execute the code, false if it has not been
+    /// executed. A job code that RRF executes outside a print is not part of the print: RRF takes it on File (SbcInterface::FillBuffer from
+    /// GCodes::StartNextGCode, GCodes.cpp:770 at RRF 00da63feb), but cannot pause it (GCodes2.cpp:1378-1382) and runs no stop.g at its end
+    /// </summary>
+    public bool ExecutedWhilePrinting { get; internal set; }
+
+    /// <summary>
     /// Whether this code comes from a macro file
     /// </summary>
     public bool IsFromMacro => Flags.HasFlag(CodeFlags.IsFromMacro);

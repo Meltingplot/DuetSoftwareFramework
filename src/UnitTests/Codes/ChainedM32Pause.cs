@@ -193,6 +193,10 @@ public class ChainedM32Pause
         Assert.That(await Host.ExecuteAsync("M24", CodeChannel.Telnet), Does.StartWith("Printing resumed"));
         Assert.That(await WaitForAsync(() => !Jobs.IsFileSelected && !Firmware.IsPrinting), Is.True, "The job did not end");
         Assert.That(ExecutedJobCodes(), Does.Contain("G1 X5").And.Contain("G1 X6"), "The chained file did not run");
+
+        // In the print that the M32 started, which the end of the first job ended before the fix of CM5 (ChainedM32End)
+        Assert.That(Firmware.GetExecutedCodes(CodeChannel.File).Where(code => !code.IsFromMacro && code.FilePosition is not null && !code.ExecutedWhilePrinting).Select(code => code.Text),
+            Is.Empty, "RRF executed job codes outside a print");
         await invariants.AssertEndAsync(ChainedJobFile);
     }
 

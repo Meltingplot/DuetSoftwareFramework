@@ -951,7 +951,7 @@ internal sealed partial class FakeGCodes(FakeFirmware firmware)
         FakeCode code = gb.CurrentCode!;
         if (!gb.HasReturnedNotFinished)
         {
-            firmware.LogExecutedCode(code);
+            firmware.LogExecutedCode(code, IsPrinting);
         }
 
         try

@@ -40,8 +40,9 @@ namespace UnitTests.Codes;
 /// before the handler goes on, the order of the journal of ST1.
 /// </para>
 /// <para>
-/// Every cell runs with <see cref="FakeFirmware.EmulatePrinting"/> and ends with the job invariants (U3). Cells that make no sense are ignored with the
-/// RRF or DSF line that rules them out, cells that fail because of an open finding are explicit with its ID (design/open-findings.md).
+/// Every cell runs with <see cref="FakeFirmware.EmulatePrinting"/> and ends with the job invariants (U3) and a check that RRF executed every job code
+/// in a print (CM5). Cells that make no sense are ignored with the RRF or DSF line that rules them out, cells that fail because of an open finding are
+/// explicit with its ID (design/open-findings.md).
 /// RRF references are to the RRF fork at 00da63feb, the pin of firmware/RepRapFirmware.
 /// </para>
 /// </remarks>
@@ -721,6 +722,11 @@ public class ExecutedContextMatrix
             }
             await Invariants.AssertEndAsync();
         }
+
+        // RRF executes the codes of a job in its print. The end of a job that chains with M32 ended the print of the chained file, whose codes then ran
+        // outside a print (CM5)
+        Assert.That(Firmware.GetExecutedCodes(CodeChannel.File).Where(item => !item.IsFromMacro && item.FilePosition is not null && !item.ExecutedWhilePrinting).Select(item => item.Text),
+            Is.Empty, "RRF executed job codes outside a print");
         Assert.That(Firmware.GetUnemulated(), Is.Empty);
     }
 }
