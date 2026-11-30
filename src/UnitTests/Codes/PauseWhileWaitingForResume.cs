@@ -35,8 +35,14 @@ namespace UnitTests.Codes;
 public class PauseWhileWaitingForResume
 {
     private FakeFirmwareHost? _host;
+    private JobInvariants? _invariants;
 
     private FakeFirmwareHost Host => _host!;
+
+    /// <summary>
+    /// Job invariants I1 to I5 (U3 of design/job-path-regression-plan.md)
+    /// </summary>
+    private JobInvariants Invariants => _invariants!;
 
     private JobProcessor Jobs => Host.Services.GetRequiredService<JobProcessor>();
 
@@ -48,6 +54,7 @@ public class PauseWhileWaitingForResume
             await _host.DisposeAsync();
             _host = null;
         }
+        _invariants = null;
     }
 
     private string[] JobCodes() => [.. Host.Firmware.GetExecutedCodes(CodeChannel.File).Select(code => code.Text)];
@@ -71,6 +78,7 @@ public class PauseWhileWaitingForResume
     {
         // One buffered print code, so that JobProcessor reads a code only after the previous one finished and the held dwell stops the job
         _host = await FakeFirmwareHost.StartAsync(configureSettings: settings => settings.BufferedPrintCodes = 1);
+        _invariants = JobInvariants.Attach(Host);
         using ManualResetEventSlim release = new();
         Host.Firmware.OnCode("G4", _ => release.IsSet ? FakeReply.Ok() : FakeReply.NotFinished);
         string content = "G1 X1\nG4 P1\nG1 X2\nG1 X3\n";
@@ -99,8 +107,10 @@ public class PauseWhileWaitingForResume
         Host.Firmware.ObjectModel.Set("state.status", "processing");
         Assert.That(await Host.ExecuteAsync("M24"), Is.EqualTo("\n"));
         Assert.That(Jobs.IsPaused, Is.False, "The M24 did not resume the job");
+        await Invariants.AssertStepAsync("resumed by M24");
 
         Assert.That(await WaitForAsync(() => !Jobs.IsFileSelected), Is.True, "The job did not finish");
         Assert.That(JobCodes(), Is.EqualTo(new[] { "G1 X1", "G4 P1", "G1 X2", "G1 X3", "M400" }), "The job did not send the codes after the pause position");
+        await Invariants.AssertEndAsync("job.g");
     }
 }

@@ -65,6 +65,7 @@ public class FilamentErrorPauseResume
     public async Task FilamentErrorMacroPausesAndResumesTheJob()
     {
         _host = await FakeFirmwareHost.StartAsync(configureFirmware: firmware => firmware.EmulatePrinting = true, configureSettings: settings => settings.BufferedPrintCodes = 1);
+        JobInvariants invariants = JobInvariants.Attach(Host);
         FakeFirmware.FakeFirmware firmware = Host.Firmware;
         await Host.ExecuteAsync("G1 H1 X0 Y0 Z0");
         Host.WriteMacro("pause.g", "M118 S\"pause\"\n");
@@ -77,6 +78,7 @@ public class FilamentErrorPauseResume
         System.IO.File.WriteAllText(Path.Combine(Host.BaseDirectory, "gcodes", "job.g"), content);
         Assert.That(await Host.ExecuteAsync("M32 \"job.g\""), Does.StartWith("File job.g selected for printing"));
         Assert.That(firmware.WaitUntil(f => f.GetExecutedCodes(CodeChannel.File).Any(code => code.Text == "G4 P10"), FakeFirmwareHost.DefaultTimeout), Is.True);
+        await invariants.AssertStepAsync("job started");
 
         // Hold the next update cycle, so the M24 waits for the one after it
         firmware.HoldObjectModelReplies("global");
@@ -95,10 +97,12 @@ public class FilamentErrorPauseResume
         // RRF sends the abort request for M99 with the next transfer, give DSF the time to abort the macro while the M24 waits
         await Task.Delay(500);
         firmware.ReleaseObjectModelReplies();
+        await invariants.AssertStepAsync("update cycle released after the event macro resumed the print and returned");
 
         Assert.That(await WaitForAsync(() => !Jobs.IsPaused), Is.True, "DSF kept the job paused after the event macro resumed it and returned with M99");
         Assert.That(await WaitForAsync(() => !Jobs.IsFileSelected), Is.True, "The job did not finish");
         Assert.That(firmware.WaitUntil(f => !f.IsPrinting && f.QueuedEventCount == 0, FakeFirmwareHost.DefaultTimeout), Is.True, "RRF did not finish the print or the event");
         Assert.That(firmware.GetExecutedCodes(CodeChannel.File).Select(code => code.Text), Is.EqualTo(new[] { "G1 X1", "G4 P10", "G4 P10", "G1 X2", "G1 X3", "M400" }));
+        await invariants.AssertEndAsync("job.g");
     }
 }

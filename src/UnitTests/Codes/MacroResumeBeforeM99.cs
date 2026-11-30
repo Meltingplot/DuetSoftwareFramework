@@ -39,8 +39,14 @@ namespace UnitTests.Codes;
 public class MacroResumeBeforeM99
 {
     private FakeFirmwareHost? _host;
+    private JobInvariants? _invariants;
 
     private FakeFirmwareHost Host => _host!;
+
+    /// <summary>
+    /// Job invariants I1 to I5 (U3 of design/job-path-regression-plan.md)
+    /// </summary>
+    private JobInvariants Invariants => _invariants!;
 
     private JobProcessor Jobs => Host.Services.GetRequiredService<JobProcessor>();
 
@@ -52,6 +58,7 @@ public class MacroResumeBeforeM99
             await _host.DisposeAsync();
             _host = null;
         }
+        _invariants = null;
     }
 
     private string[] JobCodes() => [.. Host.Firmware.GetExecutedCodes(CodeChannel.File).Select(code => code.Text)];
@@ -77,6 +84,7 @@ public class MacroResumeBeforeM99
     {
         // One buffered print code, so that JobProcessor reads a code only after the previous one finished and the held dwell stops the job
         _host = await FakeFirmwareHost.StartAsync(configureSettings: settings => settings.BufferedPrintCodes = 1);
+        _invariants = JobInvariants.Attach(Host);
         using ManualResetEventSlim release = new();
         Host.Firmware.OnCode("G4", _ => release.IsSet ? FakeReply.Ok() : FakeReply.NotFinished);
         string content = "G1 X1\nG4 P1\nG1 X2\nG1 X3\n";
@@ -96,6 +104,7 @@ public class MacroResumeBeforeM99
         Host.Firmware.ObjectModel.AutoStatus = false;
         Host.Firmware.ObjectModel.Set("state.status", "paused");
         await Host.Model.WaitForFullUpdateAsync();
+        await Invariants.AssertStepAsync("job paused");
     }
 
     /// <summary>
@@ -132,10 +141,12 @@ public class MacroResumeBeforeM99
 
         // RRF has resumed the print when it completes the M24 (RRF src/GCodes/GCodes4.cpp:750-751, :2018-2027)
         await RunResumeMacroAsync("processing");
+        await Invariants.AssertStepAsync("resume macro returned");
         Assert.That(await WaitForAsync(() => !Jobs.IsPaused), Is.True, "DSF kept the job paused after the macro that resumed it returned with M99");
 
         Assert.That(await WaitForAsync(() => !Jobs.IsFileSelected), Is.True, "The job did not finish");
         Assert.That(JobCodes(), Is.EqualTo(new[] { "G1 X1", "G4 P1", "G1 X2", "G1 X3", "M400" }));
+        await Invariants.AssertEndAsync("job.g");
     }
 
     [Test]
@@ -148,5 +159,7 @@ public class MacroResumeBeforeM99
         await Task.Delay(500);
         Assert.That(Jobs.IsPaused, Is.True, "DSF resumed the paused job although RRF reports it paused after the M24");
         Assert.That(JobCodes(), Is.EqualTo(new[] { "G1 X1", "G4 P1" }), "The job sent codes after the M24");
+        await Invariants.AssertStepAsync("resume macro returned");
+        await Invariants.AssertEndWithJobPausedAsync();
     }
 }

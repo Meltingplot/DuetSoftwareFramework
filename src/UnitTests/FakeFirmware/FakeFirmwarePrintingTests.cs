@@ -21,9 +21,15 @@ namespace UnitTests.FakeFirmware;
 public class FakeFirmwarePrintingTests
 {
     private FakeFirmwareHost? _host;
+    private JobInvariants? _invariants;
     private ManualResetEventSlim? _release;
 
     private FakeFirmwareHost Host => _host!;
+
+    /// <summary>
+    /// Job invariants I1 to I5 (U3 of design/job-path-regression-plan.md)
+    /// </summary>
+    private JobInvariants Invariants => _invariants!;
 
     private FakeFirmware Firmware => Host.Firmware;
 
@@ -38,6 +44,7 @@ public class FakeFirmwarePrintingTests
             await _host.DisposeAsync();
             _host = null;
         }
+        _invariants = null;
         _release?.Dispose();
         _release = null;
     }
@@ -50,6 +57,7 @@ public class FakeFirmwarePrintingTests
     private async Task StartAsync(bool homed = true)
     {
         _host = await FakeFirmwareHost.StartAsync(configureFirmware: firmware => firmware.EmulatePrinting = true, configureSettings: settings => settings.BufferedPrintCodes = 1);
+        _invariants = JobInvariants.Attach(Host);
         if (homed)
         {
             await Host.ExecuteAsync("G1 H1 X0 Y0 Z0");
@@ -132,6 +140,7 @@ public class FakeFirmwarePrintingTests
         Assert.That(Firmware.IsPrinting, Is.True);
         Assert.That(Firmware.PrintingFileName, Is.EqualTo("0:/gcodes/job.g"));
         Assert.That(WaitForFirmware(firmware => firmware.ObjectModel.Get("state.status")?.GetValue<string>() == "processing"), Is.True);
+        await Invariants.AssertStepAsync("print running");
 
         Release();
         await WaitForEndOfPrintAsync();
@@ -141,6 +150,7 @@ public class FakeFirmwarePrintingTests
         Assert.That(ExecutedCodes(CodeChannel.File), Is.EqualTo(new[] { "G1 X1", "G4 P10", "G1 X2", "M400" }));
         Assert.That(WaitForFirmware(firmware => firmware.ObjectModel.Get("state.status")?.GetValue<string>() == "idle"), Is.True);
         Assert.That(Firmware.GetUnemulated(), Is.Empty);
+        await Invariants.AssertEndAsync("job.g");
     }
 
     /// <summary>
@@ -169,15 +179,18 @@ public class FakeFirmwarePrintingTests
         Assert.That(paused.PauseReason, Is.EqualTo(PrintPausedReason.User));
         Assert.That(Firmware.PauseState, Is.EqualTo(FakePauseState.Paused));
         Assert.That(Status, Is.EqualTo("paused"));
+        await Invariants.AssertStepAsync("paused by M25");
 
         Release();
         Assert.That(await Host.ExecuteAsync("M24"), Is.EqualTo("Printing resumed\n"));
+        await Invariants.AssertStepAsync("resumed by M24");
         Assert.That(MacroRequests(CodeChannel.HTTP), Is.EqualTo(new[] { "pause.g", "resume.g" }));
         Assert.That(SentPackets(Request.Message).Select(packet => packet.Text), Has.Some.EqualTo("Printing resumed\n"));
         await WaitForEndOfPrintAsync();
 
         // The dropped dwell is sent again from the reported position
         Assert.That(ExecutedCodes(CodeChannel.File), Is.EqualTo(new[] { "G1 X1", "G4 P10", "G4 P10", "G1 X2", "G1 X3", "M400" }));
+        await Invariants.AssertEndAsync("job.g");
     }
 
     /// <summary>
@@ -197,11 +210,13 @@ public class FakeFirmwarePrintingTests
         Assert.That(await Host.ExecuteAsync("M25"), Is.EqualTo("Printing paused at X0.0 Y0.0 Z0.0\n"));
         Assert.That(await WaitForAsync(() => Jobs.IsPaused), Is.True);
         Assert.That(SentPackets(Request.PrintPaused), Has.Length.EqualTo(1));
+        await Invariants.AssertStepAsync("paused by M25");
 
         Release();
         Assert.That(await Host.ExecuteAsync("M24"), Is.EqualTo("Printing resumed\n"));
         await WaitForEndOfPrintAsync();
         Assert.That(MacroRequests(CodeChannel.HTTP), Is.Empty);
+        await Invariants.AssertEndAsync("job.g");
     }
 
     /// <summary>
@@ -221,11 +236,13 @@ public class FakeFirmwarePrintingTests
         Assert.That(await Host.ExecuteAsync("M25 P0"), Is.EqualTo("Printing paused at X0.0 Y0.0 Z0.0\n"));
         Assert.That(await WaitForAsync(() => Jobs.IsPaused), Is.True);
         Assert.That(MacroRequests(CodeChannel.HTTP), Is.EqualTo(new[] { "pause.g" }));
+        await Invariants.AssertStepAsync("paused by M25 P0");
 
         Release();
         Assert.That(await Host.ExecuteAsync("M24 P0"), Is.EqualTo("Printing resumed\n"));
         await WaitForEndOfPrintAsync();
         Assert.That(MacroRequests(CodeChannel.HTTP), Is.EqualTo(new[] { "pause.g" }));
+        await Invariants.AssertEndAsync("job.g");
     }
 
     /// <summary>
@@ -249,12 +266,14 @@ public class FakeFirmwarePrintingTests
         Assert.That(paused.FilePosition2, Is.EqualTo(Consts.NoFilePosition));
         Assert.That(paused.PauseReason, Is.EqualTo(PrintPausedReason.GCode));
         Assert.That(MacroRequests(CodeChannel.File), Is.EqualTo((pauseMacro is null) ? new[] { "start.g" } : new[] { "start.g", pauseMacro }));
+        await Invariants.AssertStepAsync($"paused by {pauseCode}");
 
         Assert.That(await Host.ExecuteAsync("M24"), Is.EqualTo("Printing resumed\n"));
         await WaitForEndOfPrintAsync();
         // pause.g runs on File, nested in the job file
         string[] expected = (pauseMacro is null) ? ["G1 X1", pauseCode, "G1 X2", "M400"] : ["G1 X1", pauseCode, "M118 S\"pause\"", "G1 X2", "M400"];
         Assert.That(ExecutedCodes(CodeChannel.File), Is.EqualTo(expected));
+        await Invariants.AssertEndAsync("job.g");
     }
 
     /// <summary>
@@ -276,6 +295,8 @@ public class FakeFirmwarePrintingTests
         Assert.That(SentPackets(Request.Message).Where(packet => packet.RelatedCode?.Text == "M25").Select(packet => packet.Text), Is.EqualTo(new[] { "Printing paused at X0.0 Y0.0 Z0.0" }));
         Assert.That(MacroRequests(CodeChannel.HTTP), Is.EqualTo(new[] { "halt.g", "pause.g" }));
         Assert.That(SentPackets(Request.PrintPaused).Single().FilePosition, Is.EqualTo((uint)content.IndexOf("G4 P10", StringComparison.Ordinal)));
+        await Invariants.AssertStepAsync("paused by the macro");
+        await Invariants.AssertEndWithJobPausedAsync();
     }
 
     /// <summary>
@@ -308,10 +329,12 @@ public class FakeFirmwarePrintingTests
         Assert.That(MacroRequests(CodeChannel.File), Is.EqualTo(new[] { "start.g", "sub.g", "pause.g" }));
         Assert.That(SentPackets(Request.Message).Select(packet => packet.Text), Has.Some.EqualTo("Printing paused at X0.0 Y0.0 Z0.0\n"));
         Assert.That(ExecutedCodes(CodeChannel.File), Does.Not.Contain("G1 X2"));
+        await Invariants.AssertStepAsync("deferred pause taken");
 
         Assert.That(await Host.ExecuteAsync("M24"), Is.EqualTo("Printing resumed\n"));
         await WaitForEndOfPrintAsync();
         Assert.That(ExecutedCodes(CodeChannel.File).Count(code => code == "G1 X2"), Is.EqualTo(1));
+        await Invariants.AssertEndAsync("job.g");
     }
 
     /// <summary>
@@ -337,22 +360,26 @@ public class FakeFirmwarePrintingTests
         Assert.That(await Host.ExecuteAsync("M25", CodeChannel.Telnet), Does.Contain("Printing is already paused!"));
         Assert.That(await Host.ExecuteAsync("M24", CodeChannel.Telnet), Is.EqualTo("\n"));
         Assert.That(Firmware.PauseState, Is.EqualTo(FakePauseState.Pausing));
+        await Invariants.AssertStepAsync("pause.g running");
 
         releaseMacro.Set();
         Assert.That(await m25.WaitAsync(FakeFirmwareHost.DefaultTimeout), Is.EqualTo("Printing paused at X0.0 Y0.0 Z0.0\n"));
         Assert.That(await WaitForAsync(() => Jobs.IsPaused), Is.True);
         Assert.That(Status, Is.EqualTo("paused"));
+        await Invariants.AssertStepAsync("paused");
 
         releaseMacro.Reset();
         Task<string> m24 = Host.StartCode("M24");
         Assert.That(WaitForExecuted(CodeChannel.HTTP, "M42 P0 S0"), Is.True);
         Assert.That(Status, Is.EqualTo("resuming"));
         Assert.That(Firmware.PauseState, Is.EqualTo(FakePauseState.Resuming));
+        await Invariants.AssertStepAsync("resume.g running");
 
         releaseMacro.Set();
         Release();
         Assert.That(await m24.WaitAsync(FakeFirmwareHost.DefaultTimeout), Is.EqualTo("Printing resumed\n"));
         await WaitForEndOfPrintAsync();
+        await Invariants.AssertEndAsync("job.g");
         releaseMacro.Dispose();
     }
 
@@ -367,6 +394,7 @@ public class FakeFirmwarePrintingTests
         Assert.That(await Host.ExecuteAsync("M226"), Does.Contain("use M226/600/601 only within a file being printed"));
         Assert.That(Firmware.PauseState, Is.EqualTo(FakePauseState.NotPaused));
         Assert.That(SentPackets(Request.PrintPaused), Is.Empty);
+        await Invariants.AssertEndAsync();
     }
 
     /// <summary>
@@ -384,6 +412,7 @@ public class FakeFirmwarePrintingTests
         await Host.ExecuteAsync("M25.1");
         Assert.That(Firmware.FeedHoldActive, Is.True);
         Assert.That(WaitForFirmware(firmware => firmware.ObjectModel.Get("state.status")?.GetValue<string>() == "held"), Is.True);
+        await Invariants.AssertStepAsync("feed hold");
         Release();
         await Task.Delay(200);
         Assert.That(ExecutedCodes(CodeChannel.File), Does.Not.Contain("G1 X2"), "The job file took a code during the feed hold");
@@ -391,8 +420,10 @@ public class FakeFirmwarePrintingTests
         await Host.ExecuteAsync("M24");
         Assert.That(Firmware.FeedHoldActive, Is.False);
         Assert.That(SentPackets(Request.PrintPaused), Is.Empty);
+        await Invariants.AssertStepAsync("feed hold released");
         await WaitForEndOfPrintAsync();
         Assert.That(ExecutedCodes(CodeChannel.File), Is.EqualTo(new[] { "G1 X1", "G4 P10", "G1 X2", "M400" }));
+        await Invariants.AssertEndAsync("job.g");
     }
 
     /// <summary>
@@ -417,5 +448,6 @@ public class FakeFirmwarePrintingTests
         Assert.That(WaitForFirmware(firmware => !firmware.IsPrinting && firmware.PauseState == FakePauseState.NotPaused), Is.True);
         Assert.That(SentPackets(Request.Message).Select(packet => packet.Text), Has.Some.Match(@"^Cancelled printing file 0:/gcodes/job\.g"));
         Assert.That(MacroRequests(CodeChannel.File), Is.EqualTo(new[] { "start.g" }));
+        await Invariants.AssertEndAsync();
     }
 }
