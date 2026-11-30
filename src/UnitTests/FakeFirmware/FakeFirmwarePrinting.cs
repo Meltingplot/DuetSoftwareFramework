@@ -85,6 +85,22 @@ public sealed partial class FakeFirmware
     }
 
     /// <summary>
+    /// How often the main task has asked the SBC task to report a pause since the start (SbcInterface::ReportPause). The fake writes requests that
+    /// come in one spin as one PrintPaused, but RRF writes two PrintPaused if the SBC task runs between them, so a test checks the requests
+    /// </summary>
+    public int PauseReportRequests
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _pauseReportRequests;
+            }
+        }
+    }
+    private int _pauseReportRequests;
+
+    /// <summary>
     /// Whether a print is being processed (PrintMonitor::IsPrinting)
     /// </summary>
     public bool IsPrinting
@@ -234,7 +250,11 @@ public sealed partial class FakeFirmware
     /// <summary>
     /// Let the SBC task report the pause, see SbcInterface::ReportPause (SbcInterface.h:211-214 at RRF 00da63feb)
     /// </summary>
-    internal void ReportPause() => _reportPause = true;
+    internal void ReportPause()
+    {
+        _reportPause = true;
+        _pauseReportRequests++;
+    }
 
     /// <summary>
     /// Drop a pause report because DSF aborts the print, see the apply of a recorded abort of a print file channel (SbcInterface.cpp:2118-2123 at RRF
