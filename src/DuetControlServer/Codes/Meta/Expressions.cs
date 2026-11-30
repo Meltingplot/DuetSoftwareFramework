@@ -520,6 +520,14 @@ public sealed class Expressions(Model.Filter filter, Model.ObjectModel model, Li
             return '"' + value.Replace("\"", "\"\"").Replace("'", "''") + '"';
         }
 
+        // The firmware reads a number without a decimal point or an exponent as an integer (ExpressionParser.cpp:1673-1693), so a whole
+        // number gets ".0". It has no literal for NaN or infinity, these stay as they are
+        static string encodeFloat(float value)
+        {
+            string result = value.ToString("G", CultureInfo.InvariantCulture);
+            return (float.IsFinite(value) && !result.Contains('.') && !result.Contains('E')) ? result + ".0" : result;
+        }
+
         if (obj is null)
         {
             return "null";
@@ -565,7 +573,12 @@ public sealed class Expressions(Model.Filter filter, Model.ObjectModel model, Li
         }
         if (obj is float floatValue)
         {
-            return floatValue.ToString("G", CultureInfo.InvariantCulture);
+            return encodeValues ? encodeFloat(floatValue) : floatValue.ToString("G", CultureInfo.InvariantCulture);
+        }
+        if (encodeValues && obj is double or decimal)
+        {
+            // The firmware has no other floating-point type than float (ExpressionValue), so these values go to it as floats too
+            return encodeFloat(Convert.ToSingle(obj, CultureInfo.InvariantCulture));
         }
         if (obj is long longValue)
         {
@@ -612,7 +625,7 @@ public sealed class Expressions(Model.Filter filter, Model.ObjectModel model, Li
         }
         if (obj is float[] floatArray)
         {
-            return arrayStart + string.Join(',', floatArray.Select(floatValue => floatValue.ToString("G", CultureInfo.InvariantCulture))) + arrayEnd(floatArray.Length);
+            return arrayStart + string.Join(',', floatArray.Select(floatValue => encodeValues ? encodeFloat(floatValue) : floatValue.ToString("G", CultureInfo.InvariantCulture))) + arrayEnd(floatArray.Length);
         }
         if (obj is long[] longArray)
         {
