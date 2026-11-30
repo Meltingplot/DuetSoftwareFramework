@@ -114,6 +114,12 @@ public sealed class PipelineStackItem
     public CodeFile? File;
 
     /// <summary>
+    /// Motion system that M596 selected on this stack level, mirroring RRF's GCodeMachineState::commandedQueueNumber.
+    /// Null while no code of this level has selected one. Only used on the firmware stage, see <see cref="Firmware.CommandedQueue"/>
+    /// </summary>
+    public int? CommandedQueue;
+
+    /// <summary>
     /// Internal task processing incoming codes
     /// </summary>
     public readonly Task ProcessorTask;

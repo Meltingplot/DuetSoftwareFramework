@@ -105,11 +105,11 @@ public sealed class CodeProcessor(Expressions expressions, Model.ObjectModel mod
     public void SetJobFile(CodeChannel channel, CodeFile? file) => Processors.Value[(int)channel].SetJobFile(file);
 
     /// <summary>
-    /// Update the commanded motion system of a code channel after M596 was executed on it
+    /// Update the commanded motion system of the stack level that an executed M596 came from
     /// </summary>
-    /// <param name="channel">Code channel the M596 was executed on</param>
+    /// <param name="code">Executed M596</param>
     /// <param name="queueNumber">New commanded motion system number</param>
-    public void SetCommandedQueue(CodeChannel channel, int queueNumber) => Processors.Value[(int)channel].SetCommandedQueue(queueNumber);
+    public void SetCommandedQueue(Commands.Code code, int queueNumber) => Processors.Value[(int)code.Channel].SetCommandedQueue(code.File, queueNumber);
 
     /// <summary>
     /// Update the executing states of the file channels when the file input reader is forked (M606 S1) or un-forked (end of job)
