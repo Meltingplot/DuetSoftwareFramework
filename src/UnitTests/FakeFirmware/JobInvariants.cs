@@ -59,8 +59,10 @@ public sealed record JobInvariantViolation(string Invariant, string Message)
 /// its file from the last rewind on executed by RRF after that rewind. The rewind is the entry "Job on File has been paused at byte N"
 /// (JobProcessor.cs:687) after the last "Starting file print" (JobProcessor.cs:797), the start of the file if there is none. When RRF reported a
 /// position that DSF must take (LinkService.cs:1040-1043), the rewind must be at that position. Codes of the File channel count when they carry a file
-/// position and do not come from a macro, compared by file position. ST2 broke it: DSF finished the job without sending the rest of the file
-/// (ST2 in the same section of design/open-findings.md).
+/// position and do not come from a macro, compared by file position. Meta keywords of the file do not count, DSF runs them itself
+/// (Codes/Handlers/KeywordHandler.cs, Files/CodeFile.cs:504-651). A G/M/T-code inside an if, elif, else or while block from the rewind on is refused,
+/// because whether DSF sends it depends on the condition (Files/CodeFile.cs:504, Files/CodeBlock.cs:78); such codes before the rewind do not matter.
+/// ST2 broke it: DSF finished the job without sending the rest of the file (ST2 in the same section of design/open-findings.md).
 /// </para>
 /// <para>
 /// I4 (every check): DSF logged no OperationCanceledException or TaskCanceledException at level Information or above, the default log level of DSF
@@ -361,6 +363,7 @@ public sealed class JobInvariants
     /// <param name="jobFile">Job file, relative to the gcodes directory</param>
     /// <param name="start">Log entry of the start of the job</param>
     /// <returns>Violations</returns>
+    /// <exception cref="NotSupportedException">A G/M/T-code from the rewind on is inside a meta block</exception>
     private async Task<IReadOnlyList<JobInvariantViolation>> CheckI3Async(string jobFile, LogRecord start)
     {
         List<JobInvariantViolation> violations = [];
@@ -397,7 +400,12 @@ public sealed class JobInvariants
             violations.Add(new JobInvariantViolation("I3", $"DSF rewound the job to byte {rewindPosition}, but RRF reported the pause at byte {pause.FilePosition} ({pause})"));
         }
 
-        // Every code from there on must have reached RRF after the rewind
+        // Every code from there on must have reached RRF after the rewind. Whether DSF sends a code in a meta block depends on its condition
+        if (fileCodes.FirstOrDefault(code => code.Position >= rewindPosition && code.InMetaBlock) is JobFileCode conditional)
+        {
+            throw new NotSupportedException($"I3 cannot tell whether DSF had to send line {conditional.LineNumber} \"{conditional.Text}\" (byte {conditional.Position}), " +
+                $"it is inside a meta block after {((rewind is null) ? "the start of the job" : $"the rewind to byte {rewindPosition}")}");
+        }
         HashSet<long> executedPositions = [.. Firmware.GetExecutedCodes(CodeChannel.File)
             .Where(code => !code.IsFromMacro && code.FilePosition is not null && code.ExecutedTimestamp > boundary)
             .Select(code => code.FilePosition!.Value)];
@@ -650,14 +658,20 @@ public sealed class JobInvariants
     /// <summary>
     /// G/M/T-code of a job file
     /// </summary>
-    private sealed record JobFileCode(long Position, long? LineNumber, string Text);
+    /// <param name="Position">File position</param>
+    /// <param name="LineNumber">Line number</param>
+    /// <param name="Text">Code</param>
+    /// <param name="InMetaBlock">Whether the code is inside an if, elif, else or while block</param>
+    private sealed record JobFileCode(long Position, long? LineNumber, string Text, bool InMetaBlock);
 
     /// <summary>
-    /// Read the G/M/T-codes of a job file as CodeFile.ReadCodeAsync does (Files/CodeFile.cs:74 for the buffer, :404-412 for the loop)
+    /// Read the G/M/T-codes of a job file as CodeFile.ReadCodeAsync does (Files/CodeFile.cs:74 for the buffer, :404-412 for the loop). Meta keywords
+    /// are skipped. A block of if, elif, else or while ends at the next code that is not a comment and not indented deeper than the keyword
+    /// (Files/CodeFile.cs:422-424, Files/CodeBlock.cs:78)
     /// </summary>
-    /// <exception cref="NotSupportedException">The file has a meta keyword, which DSF handles itself</exception>
     private static async Task<IReadOnlyList<JobFileCode>> ReadJobFileAsync(string path)
     {
+        Stack<int> blockIndents = [];
         await using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         CodeParserBuffer buffer = new(new DuetControlServer.Settings().FileBufferSize, true) { EnforceLineNumbers = true };
         Code code = new();
@@ -676,13 +690,21 @@ public sealed class JobInvariants
                 return codes;
             }
 
+            if (code.Type != CodeType.Comment)
+            {
+                while (blockIndents.TryPeek(out int indent) && code.Indent <= indent)
+                {
+                    blockIndents.Pop();
+                }
+            }
             switch (code.Type)
             {
                 case CodeType.GCode or CodeType.MCode or CodeType.TCode:
-                    codes.Add(new JobFileCode(code.FilePosition ?? throw new InvalidOperationException($"No file position for {code}"), code.LineNumber, code.ToString()));
+                    codes.Add(new JobFileCode(code.FilePosition ?? throw new InvalidOperationException($"No file position for {code}"), code.LineNumber, code.ToString(), blockIndents.Count > 0));
                     break;
-                case CodeType.Keyword:
-                    throw new NotSupportedException($"I3 covers job files of G/M/T-codes, line {code.LineNumber} has the meta keyword {code}, which DSF handles itself");
+                case CodeType.Keyword when code.Keyword is KeywordType.If or KeywordType.ElseIf or KeywordType.Else or KeywordType.While:
+                    blockIndents.Push(code.Indent);
+                    break;
             }
         }
     }

@@ -287,15 +287,54 @@ public class JobInvariantsTests
     }
 
     /// <summary>
-    /// I3 compares G/M/T-codes only, a meta keyword in the job file is refused
+    /// I3 compares G/M/T-codes only: a meta keyword of the job file does not count, DSF runs it itself (KeywordHandler.cs), and the codes after it still
+    /// count. The test lets DSF resolve the code after the echo itself
     /// </summary>
     [Test]
-    public async Task I3RefusesMetaKeywords()
+    public async Task I3SkipsMetaKeywords()
     {
         await StartAsync(emulatePrinting: true);
-        await StartJobAsync("G1 X1\necho \"hello\"\n");
+        _resolveInDsf = code => code.Channel == CodeChannel.File && code.ToString() == "G1 X2";
+        await StartJobAsync("G1 X1\necho \"hello\"\nG1 X2\n");
         Assert.That(await WaitForAsync(() => !Jobs.IsFileSelected), Is.True, "The job did not finish");
-        Assert.That(async () => await Invariants.CheckEndAsync("job.g"), Throws.InstanceOf<NotSupportedException>());
+
+        IReadOnlyList<JobInvariantViolation> violations = await Invariants.CheckEndAsync("job.g");
+        Assert.That(violations.Select(item => item.ToString()), Is.EqualTo(new[] { "I3: DSF finished the job, but RRF did not execute these codes after the start of the job: line 3 \"G1 X2\" (byte 19)" }));
+    }
+
+    /// <summary>
+    /// Whether DSF sends a code inside an if block depends on the condition (CodeFile.cs:504), so I3 refuses such a code from the last rewind on
+    /// </summary>
+    [Test]
+    public async Task I3RefusesCodesInMetaBlocksAfterTheLastRewind()
+    {
+        await StartAsync(emulatePrinting: true);
+        await StartJobAsync("G1 X1\nif true\n  G1 X2\nG1 X3\n");
+        Assert.That(await WaitForAsync(() => !Jobs.IsFileSelected), Is.True, "The job did not finish");
+        Assert.That(WaitForExecuted(CodeChannel.File, "G1 X2"), Is.True);
+        Assert.That(async () => await Invariants.CheckEndAsync("job.g"), Throws.InstanceOf<NotSupportedException>().With.Message.Contains("line 3 \"G1 X2\""));
+    }
+
+    /// <summary>
+    /// An if block before the last rewind does not matter to I3: the job skips the move of the false block, pauses at the dwell and goes on from there
+    /// </summary>
+    [Test]
+    public async Task I3AcceptsMetaBlocksBeforeTheLastRewind()
+    {
+        await StartAsync(emulatePrinting: true);
+        HoldCode("G4");
+        await StartJobAsync("if false\n  G1 X5\nG1 X1\nG4 P10\nG1 X2\n");
+        Assert.That(WaitForExecuted(CodeChannel.File, "G4 P10"), Is.True);
+
+        await Host.ExecuteAsync("M25");
+        Assert.That(await WaitForAsync(() => Jobs.IsPaused), Is.True, "DSF did not pause the job");
+        await Invariants.AssertStepAsync("paused by M25");
+        _release!.Set();
+        await Host.ExecuteAsync("M24");
+        Assert.That(await WaitForAsync(() => !Jobs.IsFileSelected), Is.True, "The job did not finish");
+
+        Assert.That(Firmware.GetExecutedCodes(CodeChannel.File).Select(code => code.Text), Does.Not.Contain("G1 X5"));
+        Assert.That(await Invariants.CheckEndAsync("job.g"), Is.Empty);
     }
 
     /// <summary>
