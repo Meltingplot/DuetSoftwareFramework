@@ -38,6 +38,10 @@ namespace UnitTests.Chx;
 /// end in processing again, with filament-error.g aborted by its M99 after the M24 (ST1, MCodeHandler.cs:1477-1500). The second error comes 48 mm of
 /// filament after the first resume, so filament-error.g counts it as the first relapse (N124-N126) and recovers once more.
 /// </para>
+/// <para>
+/// The job invariants of U3 (<see cref="JobInvariants"/>) are checked after each pause, while filament-error.g waits in its M24, after each resume
+/// (I1, I2, I4) and at the end of the job (I3, I4, I5).
+/// </para>
 /// </remarks>
 [TestFixture]
 public class MfmRecoveryJobVirtual
@@ -130,6 +134,7 @@ public class MfmRecoveryJobVirtual
             firmware.LoadObjectModel(PrepareModel());
             firmware.EmulateMachine = true;
         }, configureSettings: settings => settings.BufferedPrintCodes = 1);
+        JobInvariants invariants = JobInvariants.Attach(Host);
         FakeFirmware.FakeFirmware firmware = Host.Firmware;
         IpcLog log = IpcLog.Attach(Host);
 
@@ -168,7 +173,51 @@ public class MfmRecoveryJobVirtual
             return null;
         });
 
+        // The M24 of filament-error.g N164 waits until the test has checked the paused job, so that the check sees RRF paused. The emulated M24 may be
+        // called again while it waits for the movement lock, so a released M24 is let through by its code. The handler runs under the lock of the fake
+        // firmware, as do the conditions of WaitUntil
+        object resume = new();
+        int resumesReleased = 0;
+        List<FakeCode> releasedResumes = [];
+        FakeCode? heldResume = null;
+        firmware.OnCode("M24", code =>
+        {
+            if (code.Channel != CodeChannel.Autopause)
+            {
+                return null;
+            }
+            lock (resume)
+            {
+                if (releasedResumes.Contains(code))
+                {
+                    return null;
+                }
+                if (releasedResumes.Count < resumesReleased)
+                {
+                    releasedResumes.Add(code);
+                    heldResume = null;
+                    return null;
+                }
+                heldResume = code;
+                return FakeReply.NotFinished;
+            }
+        });
+
         Assert.That(await Host.ExecuteAsync($"M32 \"{JobFile}\""), Does.StartWith($"File {JobFile} selected for printing"));
+        for (int error = 1; error <= 2; error++)
+        {
+            bool paused = firmware.WaitUntil(f => f.PauseState == FakePauseState.Paused && heldResume is not null, TimeSpan.FromSeconds(60));
+            Assert.That(paused, Is.True, $"RRF did not pause for filament error {error} with filament-error.g waiting in its M24, RRF is {firmware.ObjectModel.GetString("state.status")}");
+            await invariants.AssertStepAsync($"paused by filament error {error}");
+
+            lock (resume)
+            {
+                resumesReleased++;
+            }
+            Assert.That(firmware.WaitUntil(f => f.PauseState == FakePauseState.NotPaused, FakeFirmwareHost.DefaultTimeout), Is.True, $"RRF did not resume after filament error {error}");
+            await invariants.AssertStepAsync($"resumed after filament error {error}");
+        }
+
         bool ended = await WaitForAsync(() => !Jobs.IsFileSelected, TimeSpan.FromSeconds(60)) &&
             firmware.WaitUntil(f => !f.IsPrinting && f.ObjectModel.GetString("state.status") == "idle", FakeFirmwareHost.DefaultTimeout);
 
@@ -178,6 +227,7 @@ public class MfmRecoveryJobVirtual
         TestContext.Out.WriteLine(string.Join(Environment.NewLine, entries.Select(entry => entry.ToString())));
         TestContext.Out.WriteLine(string.Join(Environment.NewLine, trace));
         Assert.That(ended, Is.True, $"The job did not end, DSF {(Jobs.IsPaused ? "keeps it paused" : "runs it")}, RRF is {firmware.ObjectModel.GetString("state.status")}");
+        await invariants.AssertEndAsync(JobFile);
 
         // Echoes and firmware messages end with a line feed
         string[] messages = [.. entries.Select(entry => entry.Message.TrimEnd())];
