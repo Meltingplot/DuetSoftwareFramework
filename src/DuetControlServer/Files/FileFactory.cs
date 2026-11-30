@@ -65,8 +65,9 @@ public class FileFactory(ILogger<FileFactory> logger, IServiceProvider servicePr
             }
             return macro;
         }
-        catch (FileNotFoundException)
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
         {
+            // A file in a directory that does not exist is not found either
             if (channel != CodeChannel.Daemon)
             {
                 logger.LogDebug("Macro file {File} not found", virtualFile);
