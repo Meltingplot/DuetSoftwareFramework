@@ -32,9 +32,18 @@ internal sealed class FakeGCodeBuffer(CodeChannel channel)
     public FakeCode? CurrentCode { get; private set; }
 
     /// <summary>
-    /// Whether the current code is still being executed (GCodeBufferState::executing)
+    /// Whether the current code is being executed (GCodeBufferState::executing, GCodeBuffer::IsExecuting). A binary code from DSF is executing from the
+    /// start: SbcInterface::FillBuffer decodes it at once, and BinaryParser::DecodeCommand ends in executing (SbcInterface.cpp:2386-2389,
+    /// BinaryParser.cpp:145-185 at RRF 00da63feb; a code that does not fit is executing from BinaryParser::Put, :44-48, :62-66). A text code is only
+    /// ready after StringParser::DecodeCommand (StringParser.cpp:1123) and executing once a call has returned "not finished" (GCodeBuffer.cpp:1043-1057)
     /// </summary>
     public bool IsExecuting { get; private set; }
+
+    /// <summary>
+    /// Whether ActOnCode has returned "not finished" for the current code. RRF keeps no such state, the fake uses it to log each code once and to report
+    /// the first call of a code that does not finish as a change of state
+    /// </summary>
+    public bool HasReturnedNotFinished { get; private set; }
 
     /// <summary>
     /// Macro call of the current code that waits for DSF, see <see cref="FakeGCodes"/>
@@ -382,7 +391,8 @@ internal sealed class FakeGCodeBuffer(CodeChannel channel)
         MachineState.CodeEpoch = code.Stamp;    // FillBuffer carries the stamp of the ring over to the latest frame (CE-9)
         MachineState.IsCodeOfEndedConnection = false;
         CurrentCode = code;
-        IsExecuting = false;
+        IsExecuting = true;             // FillBuffer decodes the code, which leaves it executing (BinaryParser.cpp:184)
+        HasReturnedNotFinished = false;
 
         // The header of the code stays in the buffer until the next code, so its file position is that of the last code fetched (BinaryParser::Put and
         // BinaryParser::GetFilePosition, BinaryParser.cpp:33-75, :788-791 at RRF 00da63feb; DSF sets HasFilePosition for a code with a position,
@@ -487,7 +497,7 @@ internal sealed class FakeGCodeBuffer(CodeChannel channel)
         MachineState.LastCodeFromSbc = false;
         _isBinary = false;
         CurrentCode = code;
-        IsExecuting = false;
+        IsExecuting = HasReturnedNotFinished = false;
     }
 
     /// <summary>
@@ -497,7 +507,7 @@ internal sealed class FakeGCodeBuffer(CodeChannel channel)
     public void Init()
     {
         CurrentCode = null;
-        IsExecuting = false;
+        IsExecuting = HasReturnedNotFinished = false;
         SbcCode = null;
         IsSendRequested = IsExecutingOnSbc = false;
     }
@@ -510,15 +520,15 @@ internal sealed class FakeGCodeBuffer(CodeChannel channel)
     {
         if (finished)
         {
-            // This ends a text code passed on to DSF as well (sendToSbc = false and the parser's SetFinished, GCodeBuffer.cpp:957-966)
+            // This ends a text code passed on to DSF as well (sendToSbc = false and the parser's SetFinished, GCodeBuffer.cpp:1043-1057 at RRF 00da63feb)
             CurrentCode = null;
-            IsExecuting = false;
+            IsExecuting = HasReturnedNotFinished = false;
             SbcCode = null;
             IsSendRequested = IsExecutingOnSbc = false;
         }
         else
         {
-            IsExecuting = true;
+            IsExecuting = HasReturnedNotFinished = true;
         }
     }
 
@@ -748,7 +758,7 @@ internal sealed class FakeGCodeBuffer(CodeChannel channel)
     {
         MachineState = new FakeMachineState();
         CurrentCode = null;
-        IsExecuting = false;
+        IsExecuting = HasReturnedNotFinished = false;
         PendingMacroCall = null;
         LastResult = CodeResult.Ok;
         M291Result = null;
