@@ -50,9 +50,11 @@ public sealed record JobInvariantViolation(string Invariant, string Message)
 /// at RRF 00da63feb: RRF reports PrintPaused only when pause.g has finished (GCodes4.cpp:584-611 set reportPause, :2033-2042 report it), which makes
 /// DSF pause (LinkService.cs:1017-1056, JobProcessor.cs:974-988); M24 sets resuming and runs resume.g (GCodes2.cpp:1227-1277), sets notPaused when
 /// that has finished (GCodes4.cpp:613-616, :748-751) and completes then, and DSF resumes in the Executed stage of the M24 (MCodeHandler.cs:1477-1515,
-/// JobProcessor.cs:993-1015). With <see cref="FakeFirmware.EmulatePrinting"/> the pause state is <see cref="FakeFirmware.PauseState"/>, otherwise
-/// state.status: paused is paused, held and resuming are refused because a feed hold reports them whatever the pause state is (held, and resuming on
-/// the way back to the held position, RepRap.cpp:1975-1978), and the others are not paused (RepRap.cpp:1963-1989).
+/// JobProcessor.cs:993-1015). Cancelling is not paused: M0/M1/M2 has stopped the print in RRF (GCodes2.cpp:849-857) and DSF has cancelled the job, which
+/// resumes it (MCodeHandler.cs:128-132, JobProcessor.cs:1022-1038). With <see cref="FakeFirmware.EmulatePrinting"/> the pause state is
+/// <see cref="FakeFirmware.PauseState"/>, otherwise state.status: paused is paused, held and resuming are refused because a feed hold reports them
+/// whatever the pause state is (held, and resuming on the way back to the held position, RepRap.cpp:1975-1978), and the others are not paused
+/// (RepRap.cpp:1963-1989).
 /// </para>
 /// <para>
 /// I3 (<see cref="AssertEndAsync(string)"/>): a job that DSF finished normally ("Finished job file", JobProcessor.cs:858) has had every G/M/T-code of
@@ -175,6 +177,19 @@ public sealed class JobInvariants
     public async Task AssertEndWithJobPausedAsync() => Report("at the end with the job paused", await CheckEndWithJobPausedAsync());
 
     /// <summary>
+    /// Check at the end of a test whose job a stop code (M0, M1 or M2) of the job file or of a macro the job runs has ended: I4 and I5 with no job
+    /// selected in DSF and, with <see cref="FakeFirmware.EmulatePrinting"/>, no print in RRF, DSF finished the job normally ("Finished job file",
+    /// JobProcessor.cs:858, because Cancel marks only a paused or held job as cancelled, JobProcessor.cs:1033), and I3 up to the stop: every code of
+    /// the file up to the stop has been executed by RRF and none after it has reached RRF
+    /// </summary>
+    /// <param name="jobFile">Job file, relative to the gcodes directory</param>
+    /// <param name="stopPosition">Byte of the job code that stopped the job, the stop code itself or the code that called the macro with it, or null
+    /// if a macro stopped the job before its first code, e.g. start.g</param>
+    /// <returns>Asynchronous task</returns>
+    public async Task AssertEndStoppedByCodeAsync(string jobFile, long? stopPosition) =>
+        Report($"at the end of job {jobFile} stopped by a code", await CheckEndStoppedByCodeAsync(jobFile, stopPosition));
+
+    /// <summary>
     /// Fail the test if there are violations
     /// </summary>
     private static void Report(string where, IReadOnlyList<JobInvariantViolation> violations)
@@ -270,6 +285,59 @@ public sealed class JobInvariants
     }
 
     /// <summary>
+    /// Check I3 up to the stop, I4 and I5 at the end of a test whose job a stop code has ended, see <see cref="AssertEndStoppedByCodeAsync"/>
+    /// </summary>
+    /// <param name="jobFile">Job file, relative to the gcodes directory</param>
+    /// <param name="stopPosition">Byte of the job code that stopped the job, or null if a macro stopped it before its first code</param>
+    /// <returns>Violations</returns>
+    public async Task<IReadOnlyList<JobInvariantViolation>> CheckEndStoppedByCodeAsync(string jobFile, long? stopPosition)
+    {
+        List<JobInvariantViolation> violations = [];
+        if (!await WaitForAsync(() => !Jobs.IsFileSelected && (!Firmware.EmulatePrinting || !Firmware.IsPrinting)))
+        {
+            violations.Add(new JobInvariantViolation("I5", $"The job has not ended. {DescribeState()}"));
+        }
+
+        LogRecord? start = _log.Records.LastOrDefault(record => record.Is<JobProcessor>(StartTemplate));
+        LogRecord? end = (start is null) ? null : _log.Records.LastOrDefault(record => record.Timestamp > start.Timestamp && record.Is<JobProcessor>(FinishedTemplate, AbortedTemplate, CancelledTemplate));
+        if (start is null)
+        {
+            violations.Add(new JobInvariantViolation("I3", "DSF logged no job start (\"Starting file print\") since JobInvariants.Attach"));
+        }
+        else if (end is null || end.Template != FinishedTemplate)
+        {
+            violations.Add(new JobInvariantViolation("I3", $"The stop code did not end the job normally, DSF logged {((end is null) ? "no end" : $"\"{end.Message}\"")}"));
+        }
+        else
+        {
+            IReadOnlyList<JobFileCode> fileCodes = await ReadJobFileAsync(Path.Combine(_host.BaseDirectory, "gcodes", jobFile));
+            if (fileCodes.FirstOrDefault(code => code.InMetaBlock && (stopPosition is null || code.Position <= stopPosition)) is JobFileCode conditional)
+            {
+                throw new NotSupportedException($"I3 cannot tell whether DSF had to send line {conditional.LineNumber} \"{conditional.Text}\" (byte {conditional.Position}), it is inside a meta block before the stop");
+            }
+            HashSet<long> executed = [.. Firmware.GetExecutedCodes(CodeChannel.File)
+                .Where(code => !code.IsFromMacro && code.FilePosition is not null && code.ExecutedTimestamp > start.Timestamp)
+                .Select(code => code.FilePosition!.Value)];
+            JobFileCode[] missing = [.. fileCodes.Where(code => stopPosition is not null && code.Position <= stopPosition && !executed.Contains(code.Position))];
+            if (missing.Length > 0)
+            {
+                violations.Add(new JobInvariantViolation("I3", "RRF did not execute these codes before the stop: " +
+                    string.Join(", ", missing.Select(code => $"line {code.LineNumber} \"{code.Text}\" (byte {code.Position})"))));
+            }
+            FakeCode[] afterStop = [.. Firmware.GetReceivedCodes(CodeChannel.File)
+                .Where(code => !code.IsFromMacro && code.FilePosition is long position && (stopPosition is null || position > stopPosition))];
+            if (afterStop.Length > 0)
+            {
+                violations.Add(new JobInvariantViolation("I3", "Job codes after the stop reached RRF: " + string.Join(", ", afterStop.Select(code => $"\"{code.Text}\" (byte {code.FilePosition})"))));
+            }
+        }
+
+        violations.AddRange(CheckI4(true));
+        violations.AddRange(await CheckI5Async(false));
+        return violations;
+    }
+
+    /// <summary>
     /// Check I4 and I5 at the end of a test whose job stays paused
     /// </summary>
     /// <returns>Violations</returns>
@@ -332,7 +400,6 @@ public sealed class JobInvariants
     /// <param name="state">Description of RRF's state</param>
     /// <returns>Whether RRF is paused</returns>
     /// <exception cref="InvalidOperationException">RRF reports held or resuming and the fake firmware does not emulate printing</exception>
-    /// <exception cref="NotSupportedException">The pause state is cancelling, which the fake firmware does not emulate</exception>
     private bool IsRrfPaused(out string state)
     {
         if (Firmware.EmulatePrinting)
@@ -341,7 +408,7 @@ public sealed class JobInvariants
             state = $"pause state {pauseState}, status {RrfStatus}";
             return pauseState switch
             {
-                FakePauseState.NotPaused or FakePauseState.Pausing => false,
+                FakePauseState.NotPaused or FakePauseState.Pausing or FakePauseState.Cancelling => false,
                 FakePauseState.Paused or FakePauseState.Resuming => true,
                 _ => throw new NotSupportedException($"I2 does not cover the pause state {pauseState}")
             };

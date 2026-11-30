@@ -95,7 +95,7 @@ public class MfmRecoveryJobVirtual
     /// recovery (Z hop 0.1 by the G10 of pause.g).</item>
     /// </list>
     /// </summary>
-    private static JsonObject PrepareModel()
+    internal static JsonObject PrepareModel()
     {
         JsonObject model = ChxConfig.LabPrinterModel();
         JsonObject global = model["global"]!.AsObject();
