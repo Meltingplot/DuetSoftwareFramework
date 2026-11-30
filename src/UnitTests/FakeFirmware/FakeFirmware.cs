@@ -565,6 +565,20 @@ public sealed partial class FakeFirmware : ILinkAdapter
     }
 
     /// <summary>
+    /// Whether the replies to object model queries are held (<see cref="HoldObjectModelReplies"/>), whether or not a query has come in yet
+    /// </summary>
+    public bool IsHoldingObjectModelReplies
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _holdModelKey is not null;
+            }
+        }
+    }
+
+    /// <summary>
     /// Number of object model queries whose replies are held
     /// </summary>
     public int HeldObjectModelRequests
@@ -802,14 +816,72 @@ public sealed partial class FakeFirmware : ILinkAdapter
     /// </summary>
     /// <param name="channel">Code channel</param>
     /// <returns>Whether the channel is idle</returns>
-    public bool IsIdle(CodeChannel channel)
+    public bool IsIdle(CodeChannel channel) => GetBusyReasons(channel).Count == 0;
+
+    /// <summary>
+    /// Get what keeps a channel from being idle (<see cref="IsIdle"/>), one entry per condition
+    /// </summary>
+    /// <param name="channel">Code channel</param>
+    /// <returns>Reasons, empty if the channel is idle</returns>
+    public IReadOnlyList<string> GetBusyReasons(CodeChannel channel)
     {
         lock (_lock)
         {
             FakeGCodeBuffer gb = _gcodes[channel];
-            return !gb.IsDoingFile && !gb.IsWaitingForMacro && gb.PendingMacroCall is null && gb.CurrentCode is null &&
-                !gb.MachineState.WaitingForAcknowledgement && !gb.IsAbortRequested && gb.MachineState.Previous is null && gb.SbcCode is null &&
-                !gb.IsAbortRecorded && !_gcodes.HasQueuedSbcCode(channel) && gb.MachineState.State == FakeMachineState.MachineStateKind.Normal;
+            List<string> reasons = [];
+            if (gb.MachineState.DoingFile)
+            {
+                reasons.Add("doing a file");
+            }
+            if (gb.IsMacroRequestPending)
+            {
+                reasons.Add($"macro request {gb.RequestedMacroFile} pending");
+            }
+            if (gb.IsMacroFileClosed)
+            {
+                reasons.Add("macro file closed, MacroFileClosed not sent yet");
+            }
+            if (gb.IsWaitingForMacro)
+            {
+                reasons.Add("waiting for a macro");
+            }
+            if (gb.PendingMacroCall is not null)
+            {
+                reasons.Add("macro call pending");
+            }
+            if (gb.CurrentCode is not null)
+            {
+                reasons.Add($"executing {gb.CurrentCode}");
+            }
+            if (gb.MachineState.WaitingForAcknowledgement)
+            {
+                reasons.Add("waiting for acknowledgement");
+            }
+            if (gb.IsAbortRequested)
+            {
+                reasons.Add("file abort requested");
+            }
+            if (gb.MachineState.Previous is not null)
+            {
+                reasons.Add($"stack depth {GetStackDepth(channel)}");
+            }
+            if (gb.SbcCode is not null)
+            {
+                reasons.Add($"code {gb.SbcCode} executing on the SBC");
+            }
+            if (gb.IsAbortRecorded)
+            {
+                reasons.Add("channel abort recorded but not applied");
+            }
+            if (_gcodes.HasQueuedSbcCode(channel))
+            {
+                reasons.Add("code for the SBC queued");
+            }
+            if (gb.MachineState.State != FakeMachineState.MachineStateKind.Normal)
+            {
+                reasons.Add($"state {gb.MachineState.State}");
+            }
+            return reasons;
         }
     }
 
@@ -2121,7 +2193,11 @@ public sealed partial class FakeFirmware : ILinkAdapter
     /// Record that the main task started a code
     /// </summary>
     /// <param name="code">Code being executed</param>
-    internal void LogExecutedCode(FakeCode code) => _executedCodes.Add(code);
+    internal void LogExecutedCode(FakeCode code)
+    {
+        code.ExecutedTimestamp = Stopwatch.GetTimestamp();
+        _executedCodes.Add(code);
+    }
 
     /// <summary>
     /// Record something the fake does not emulate

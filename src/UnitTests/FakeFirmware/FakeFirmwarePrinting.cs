@@ -127,6 +127,20 @@ public sealed partial class FakeFirmware
     }
 
     /// <summary>
+    /// Whether the main task waits for the result of a file operation that it asked DSF for (CheckFileExists, DeleteFileOrDirectory)
+    /// </summary>
+    public bool FileOperationPending
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return IsFileOperationPending;
+            }
+        }
+    }
+
+    /// <summary>
     /// Number of queued events, including the one being processed
     /// </summary>
     public int QueuedEventCount
