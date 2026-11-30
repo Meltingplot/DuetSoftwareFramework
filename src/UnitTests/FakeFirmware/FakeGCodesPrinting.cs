@@ -365,6 +365,7 @@ internal sealed partial class FakeGCodes
         // PrintMonitor::StartedPrint (PrintMonitor.cpp:346-351) and FileGCode()->StartNewFile (GCodes.cpp:4080-4082). "Started printing file" is a
         // MessageF(LogWarn), which does not go to the SBC (GCodes.cpp:4083, Platform.cpp:3270-3282)
         IsPrinting = true;
+        _currentLayer = 0;
         _printStartTimestamp = Stopwatch.GetTimestamp();
         if (firmware.EmulateMachine)
         {

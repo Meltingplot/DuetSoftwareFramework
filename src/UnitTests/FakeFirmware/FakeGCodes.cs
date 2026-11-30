@@ -969,6 +969,7 @@ internal sealed partial class FakeGCodes(FakeFirmware firmware)
             {
                 case CodeType.Comment:
                     // Q0 is a whole-line comment and returns without a reply, see GCodes::HandleQcode
+                    ProcessWholeLineComment(code);
                     return ActResult.Finished;
 
                 case CodeType.GCode when code.MajorNumber is not null:

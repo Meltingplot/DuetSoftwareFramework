@@ -724,6 +724,43 @@ public class FakeFirmwareMachineTests
     }
 
     /// <summary>
+    /// DSF forwards the comments that contain a chunk of FirmwareComments (Settings.cs:266-278, Code.cs:205-206) as Q0, and RRF takes the layer from
+    /// them (GCodes3.cpp:1249-1370): "LAYER" counts from 0, "layer" from 1, "LAYER_CHANGE" counts up, a negative layer and a start string followed by a
+    /// letter are ignored. job.layer is reported while the print runs and the layer is not 0 (PrintMonitor.cpp:79), and a new print starts at layer 0
+    /// (PrintMonitor.cpp:346-351)
+    /// </summary>
+    [Test]
+    public async Task JobLayerFollowsTheLayerComments()
+    {
+        await StartAsync();
+        int released = 0;
+        Firmware.OnCode("G4", code => (code.Channel == CodeChannel.File && int.Parse(code.Text[4..]) > Volatile.Read(ref released)) ? FakeReply.NotFinished : null);
+        string job = Path.Combine(Host.BaseDirectory, "gcodes", "job.g");
+        System.IO.File.WriteAllText(job, ";LAYER:0\nG4 P1\n; layer 5, z = 1.000\nG4 P2\n;LAYER_CHANGE\n;LAYER:-1\n;LAYERS:9\nG4 P3\n");
+        await Host.ExecuteAsync("M32 \"job.g\"");
+        Assert.That(await WaitForAsync(() => Model.GetNumber("job.layer") == 1), Is.True, $"job.layer {Model.Get("job.layer")}");
+        Volatile.Write(ref released, 1);
+        Assert.That(await WaitForAsync(() => Model.GetNumber("job.layer") == 5), Is.True, $"job.layer {Model.Get("job.layer")}");
+        Volatile.Write(ref released, 2);
+        Assert.That(Firmware.WaitUntil(firmware => firmware.GetExecutedCodes(CodeChannel.File).Any(code => code.Text == "G4 P3"), FakeFirmwareHost.DefaultTimeout), Is.True);
+        Assert.That(Number("job.layer"), Is.EqualTo(6));
+        Volatile.Write(ref released, 3);
+        Assert.That(await WaitForAsync(() => !Jobs.IsFileSelected), Is.True, "DSF did not finish the job");
+        Assert.That(Firmware.WaitUntil(firmware => !firmware.IsPrinting, FakeFirmwareHost.DefaultTimeout), Is.True);
+        Assert.That(await WaitForAsync(() => !Model.HasValue("job.layer")), Is.True, "job.layer after the print");
+
+        System.IO.File.WriteAllText(job, "G4 P4\n");
+        Volatile.Write(ref released, 3);
+        await Host.ExecuteAsync("M32 \"job.g\"");
+        Assert.That(Firmware.WaitUntil(firmware => firmware.GetExecutedCodes(CodeChannel.File).Any(code => code.Text == "G4 P4"), FakeFirmwareHost.DefaultTimeout), Is.True);
+        Assert.That(Firmware.IsPrinting, Is.True);
+        Assert.That(Model.HasValue("job.layer"), Is.False, "The layer of the last print");
+        Volatile.Write(ref released, 4);
+        Assert.That(await WaitForAsync(() => !Jobs.IsFileSelected), Is.True, "DSF did not finish the job");
+        Assert.That(Firmware.GetUnemulated(), Is.Empty);
+    }
+
+    /// <summary>
     /// GetMaxStackDepth reports the most frames a channel had above its base frame (GCodeBuffer::GetStackDepth, GCodeBuffer.cpp:1128-1136): each M98
     /// pushes one (GCodeBuffer::PushState, GCodeBuffer.cpp:1139-1145)
     /// </summary>

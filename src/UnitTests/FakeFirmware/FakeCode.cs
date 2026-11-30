@@ -29,6 +29,7 @@ public sealed class FakeCode
         LineNumber = code.LineNumber;
         FilePosition = code.FilePosition;
         Parameters = [.. code.Parameters];
+        Comment = (code.Type == CodeType.Comment) ? SentComment(code.Comment) : null;
         Text = code.ToString();
 
         // Same length that the SPI adapter writes and that RRF stores in its code buffer
@@ -74,6 +75,30 @@ public sealed class FakeCode
     /// Parameters of the code
     /// </summary>
     public IReadOnlyList<CodeParameter> Parameters { get; }
+
+    /// <summary>
+    /// Text of a whole-line comment (Q0) as RRF receives it, null for other codes: the comment without its semicolon, trimmed and cut to
+    /// <see cref="Consts.MaxCommentLength"/> bytes on a UTF-8 character boundary (Writer.cs:141-165)
+    /// </summary>
+    public string? Comment { get; }
+
+    /// <summary>
+    /// Cut a comment as DSF does when it writes it as Q0 (Writer.cs:141-165)
+    /// </summary>
+    private static string SentComment(string? comment)
+    {
+        byte[] asUnicode = System.Text.Encoding.UTF8.GetBytes((comment ?? string.Empty).Trim());
+        int length = asUnicode.Length;
+        if (length > Consts.MaxCommentLength)
+        {
+            length = Consts.MaxCommentLength;
+            while (length > 0 && (asUnicode[length] & 0xC0) == 0x80)
+            {
+                length--;
+            }
+        }
+        return System.Text.Encoding.UTF8.GetString(asUnicode, 0, length);
+    }
 
     /// <summary>
     /// Text representation of the code when it was sent

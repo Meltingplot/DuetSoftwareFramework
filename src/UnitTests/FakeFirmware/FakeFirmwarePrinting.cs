@@ -48,8 +48,9 @@ public sealed partial class FakeFirmware
     #region Test API
     /// <summary>
     /// Emulate print files like RRF does in SBC mode: M0, M1, M2, M23, M24, M25, M26, M32, M37 P, M226 and M601, PrintStopped, the end of a print with
-    /// resurrect.g and stop.g, cancelling a paused or held print, simulating a file, and the print states of state.status. Without it these codes
-    /// succeed with an empty reply or the result of a test handler, as before. Events (M957 and <see cref="RaiseEvent"/>) are always emulated
+    /// resurrect.g and stop.g, cancelling a paused or held print, simulating a file, the print states of state.status and job.layer from the layer
+    /// comments that DSF forwards (FakeGCodesComments.cs). Without it these codes succeed with an empty reply or the result of a test handler, as
+    /// before. Events (M957 and <see cref="RaiseEvent"/>) are always emulated
     /// </summary>
     public bool EmulatePrinting
     {
