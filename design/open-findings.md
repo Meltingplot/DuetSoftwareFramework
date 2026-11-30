@@ -1366,6 +1366,10 @@ The fake firmware's evaluator now follows RRF's `ExpressionParser` at the RRF pi
 - **UT2 (low, test, not investigated). `RecordApplyWithDsf.NextCodeRunsAfterTheAbortOfABoxAtTheBaseLevel(RecordApply)` failed once in a full run.**
   - The test expects the late final reply of `M291` to arrive as the reply of the next code (Q37), so it depends on timing on purpose (`src/UnitTests/Link/RecordApplyWithDsf.cs:125-143`). In one full run on the U3 branch (rebased onto cd7076048) under load, `G4 P5` got its own reply, "reply of G4 P5".
   - 30 of 30 runs of the test alone passed, and the next full run passed. The U3 branch does not change the path of the test.
+- **UT3 (low, test or DSF, not investigated). The context matrix cell `M260_MacroM99_None` fails often when it runs alone.**
+  - The cell runs `M260 A5 R2 V"rx"` in a macro followed by `M99`. The Executed handler of M260/M261 V waits for the lock of the macro file with the code's cancellation token (`MCodeHandler.cs:1553-1563`, `Files/CodeFile.cs:64`). The token is cancelled while it waits, so the handler throws a `TaskCanceledException` (`DuetSharedLibrary/AsyncLock.cs:67`), and the cell fails with "The Executed handler threw" (`src/UnitTests/Codes/ExecutedContextMatrix.cs:661`). Which path cancels the token was not traced.
+  - With only the four `M260_MacroM99_*` cells selected, `None` failed in 11 of 25 runs on v3.7-dev 7288180d1 without any change and in 12 of 25 on `feature/chx-job-scenarios`. In runs of the whole matrix it failed once in 9.
+  - Whether the cell expects too much, or a cancelled M260 V should not throw from its Executed handler, is open.
 
 ## Found by the context matrix (U5, 2026-11-30)
 
