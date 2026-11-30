@@ -101,6 +101,11 @@ internal sealed partial class FakeGCodes
     private string? _deferredPauseCommandPending;
 
     /// <summary>
+    /// Whether a pause command waits for the print file to end its macro (GCodes::deferredPauseCommandPending is not null)
+    /// </summary>
+    public bool IsDeferredPausePending => _deferredPauseCommandPending is not null;
+
+    /// <summary>
     /// User positions of the visible axes when the print was paused, see the moveCoords of the pause restore point (GCodes.cpp:1196, :1326-1330)
     /// </summary>
     private readonly List<(char Letter, double Position)> _pauseCoordinates = [];

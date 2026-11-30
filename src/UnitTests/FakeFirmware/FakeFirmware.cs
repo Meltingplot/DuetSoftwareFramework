@@ -552,6 +552,39 @@ public sealed partial class FakeFirmware : ILinkAdapter
     }
 
     /// <summary>
+    /// Let the main task stop once it has closed the next macro file of a channel, and hold the transfers after the one that tells DSF of the close.
+    /// RRF pops a finished macro in one spin of its channel (GCodes.cpp:806-828 at RRF 00da63feb) and goes on with the state of the calling frame in
+    /// the next one (:656-659), e.g. the end of a pause sequence (GCodes4.cpp:584-599), and its SBC task can exchange data in between. The fake spins
+    /// until no channel can make progress (FakeGCodes.Spin), so it needs this to reach the order in which DSF learns of the close one transfer before
+    /// the outcome of that next step. The hold lets a test check what DSF does in between; <see cref="ReleaseTransfers"/> ends it
+    /// </summary>
+    /// <param name="channel">Channel whose next macro close stops the main task</param>
+    public void BreakAfterMacroFileClosed(CodeChannel channel)
+    {
+        lock (_lock)
+        {
+            _breakAfterMacroFileClosed = channel;
+        }
+    }
+    private CodeChannel? _breakAfterMacroFileClosed, _holdAfterMacroFileClosed;
+
+    /// <summary>
+    /// Check and clear whether the main task stops after it has closed a macro file of the channel (<see cref="BreakAfterMacroFileClosed"/>)
+    /// </summary>
+    /// <param name="channel">Channel whose macro file has been closed</param>
+    /// <returns>Whether the main task stops until the next transfer</returns>
+    internal bool TakeBreakAfterMacroFileClosed(CodeChannel channel)
+    {
+        if (_breakAfterMacroFileClosed == channel)
+        {
+            _breakAfterMacroFileClosed = null;
+            _holdAfterMacroFileClosed = channel;
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>
     /// Keep the replies to object model queries of the given key back until <see cref="ReleaseObjectModelReplies"/> is called, as if RRF took that
     /// long to answer them. LinkService sends only the query at the head of its queue and dequeues it when the reply arrives (LinkService.cs:496-506,
     /// :819-840), so this holds the update cycle of UpdateService that asked for the key, after it has read the live fields
@@ -1543,6 +1576,12 @@ public sealed partial class FakeFirmware : ILinkAdapter
             {
                 WritePacket(new FakePacket { Request = FirmwareRequest.MacroFileClosed, Channel = gb.Channel, Tag = ChannelTag(gb) });
                 gb.MacroFileClosedSent();
+                if (_holdAfterMacroFileClosed == gb.Channel)
+                {
+                    // The next transfer delivers the close, the one after it waits (BreakAfterMacroFileClosed)
+                    _holdAfterMacroFileClosed = null;
+                    _transfersAllowed = 1;
+                }
             }
 
             // Handle blocking macro requests

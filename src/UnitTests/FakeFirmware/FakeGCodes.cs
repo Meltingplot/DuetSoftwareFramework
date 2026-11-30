@@ -511,8 +511,16 @@ internal sealed partial class FakeGCodes(FakeFirmware firmware)
             {
                 break;
             }
+
+            // A test lets the SBC task exchange data before the next spin of a channel that has closed a macro (FakeFirmware.BreakAfterMacroFileClosed)
+            if (_spinBroken)
+            {
+                _spinBroken = false;
+                break;
+            }
         }
     }
+    private bool _spinBroken;
 
     /// <summary>
     /// Whether the trigger channel is busy, see GCodes::IsTriggerBusy (GCodes.cpp:423-433)
@@ -700,6 +708,7 @@ internal sealed partial class FakeGCodes(FakeFirmware firmware)
                     }
                     CheckForDeferredPause(gb);
                 }
+                _spinBroken |= firmware.TakeBreakAfterMacroFileClosed(gb.Channel);
                 return true;
             }
             return false;

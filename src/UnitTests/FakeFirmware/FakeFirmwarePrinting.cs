@@ -113,6 +113,21 @@ public sealed partial class FakeFirmware
     }
 
     /// <summary>
+    /// Whether a pause command waits for the print file to end its macro, see GCodes::deferredPauseCommandPending (GCodes2.cpp:1390-1397). An M25
+    /// from another channel waits for it in GCodeState::doingDeferredPause (GCodes4.cpp:551-556)
+    /// </summary>
+    public bool IsDeferredPausePending
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _gcodes.IsDeferredPausePending;
+            }
+        }
+    }
+
+    /// <summary>
     /// Whether a feed hold of M25.1 is active (Move::IsFeedHoldActive)
     /// </summary>
     public bool FeedHoldActive
