@@ -974,6 +974,10 @@ internal sealed partial class FakeGCodes(FakeFirmware firmware)
                         {
                             return HandleResult(gb, CodeResult.WaitingForAckSoIgnored, string.Empty);
                         }
+                        if (IsSkippedWhileSimulating(code))
+                        {
+                            return HandleResult(gb, CodeResult.Ok, string.Empty);
+                        }
                         return HandleCode(gb, code);
                     }
 

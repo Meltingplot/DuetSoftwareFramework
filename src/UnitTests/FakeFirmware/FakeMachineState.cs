@@ -108,6 +108,12 @@ internal sealed class FakeMachineState
         Stopped,
 
         /// <summary>
+        /// GCodeState::cancelling: cancel.g or stop.g of an M0/M1/M2 that cancelled a paused print has ended, the pause state goes back to notPaused
+        /// (GCodes4.cpp:755-760 at RRF 00da63feb)
+        /// </summary>
+        Cancelling,
+
+        /// <summary>
         /// GCodeState::processingEvent: the default action of an event pauses the print (GCodes4.cpp:1990-2003)
         /// </summary>
         ProcessingEvent,

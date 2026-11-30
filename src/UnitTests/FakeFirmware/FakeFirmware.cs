@@ -50,12 +50,14 @@ namespace UnitTests.FakeFirmware;
 /// <para>
 /// Also emulated, based on RRF 00da63feb (FakeGCodesPrinting.cs, FakeFirmwarePrinting.cs): events (M957, <see cref="RaiseEvent"/>) with their macros
 /// on the Autopause channel and their default actions, the CheckFileExists and DeleteFileOrDirectory requests that they and the end of a print need,
-/// and with <see cref="EmulatePrinting"/> the print codes M23, M24, M25, M25.1, M26, M32, M226 and M601: pause.g and resume.g only when all axes are
-/// homed, deferred pauses while the print file runs a macro, the pausing and resuming states, PrintPaused with the file positions and the reason,
-/// PrintStopped, the end of a print (resurrect.g, stop.g) and the print states of state.status.
+/// and with <see cref="EmulatePrinting"/> the print codes M0, M1, M2, M23, M24, M25, M25.1, M26, M32, M37 P, M226 and M601: pause.g and resume.g only
+/// when all axes are homed, deferred pauses while the print file runs a macro, the pausing and resuming states, PrintPaused with the file positions and
+/// the reason, PrintStopped, the end of a print (resurrect.g, stop.g), cancelling a paused print (cancel.g or stop.g), simulating a file and the print
+/// states of state.status.
 /// Not emulated: file requests other than those, motion and positions (the pause coordinates come from move.axes[].userPosition), heaters, M0/M1/M2
-/// cancelling a print, M600, the resume file (SaveResumeInfo), restartable macros, a forked File2 stream, simulation, the voltage monitor, timeouts,
-/// the binary protocol and its transfer buffer limits. Codes without a test handler succeed with an empty reply
+/// cancelling a print that a feed hold has stopped, M600, the resume file (SaveResumeInfo), restartable macros, a forked File2 stream, the simulation
+/// modes of M37 S, the voltage monitor, timeouts, the binary protocol and its transfer buffer limits. Codes without a test handler succeed with an empty
+/// reply
 /// </para>
 /// </summary>
 public sealed partial class FakeFirmware : ILinkAdapter
@@ -1145,7 +1147,7 @@ public sealed partial class FakeFirmware : ILinkAdapter
 
     /// <summary>
     /// Update state.status, see RepRap::GetStatusIndex (RepRap.cpp:1963-1989 at RRF 00da63feb). Flashing, off (voltage monitor), returning to a held
-    /// position, simulating and changingTool are not emulated. The print states need <see cref="EmulatePrinting"/> or <see cref="RaiseEvent"/>
+    /// position and changingTool are not emulated, simulating only for M37 P. The print states need <see cref="EmulatePrinting"/> or <see cref="RaiseEvent"/>
     /// </summary>
     private void UpdateStatus()
     {
@@ -1156,7 +1158,7 @@ public sealed partial class FakeFirmware : ILinkAdapter
             : (_gcodes.Pause == FakePauseState.Resuming) ? "resuming"
             : (_gcodes.Pause == FakePauseState.Paused) ? "paused"
             : _gcodes.IsCancellingPrint ? "cancelling"
-            : _gcodes.IsPrinting ? "processing"
+            : _gcodes.IsPrinting ? (_gcodes.IsSimulating ? "simulating" : "processing")
             : (_gcodes.DoingFileMacro || _gcodes.WaitingForAcknowledgement) ? "busy"
             : "idle";
         ObjectModel.SetComputedStatus(status);
@@ -1167,6 +1169,7 @@ public sealed partial class FakeFirmware : ILinkAdapter
         if (_emulatePrinting)
         {
             _gcodes.UpdateJobFileName();
+            _gcodes.UpdateLastDuration();
         }
     }
     #endregion
