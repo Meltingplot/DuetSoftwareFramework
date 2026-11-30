@@ -223,6 +223,27 @@ public sealed class FakeFirmwareHost : IAsyncDisposable
     }
 
     /// <summary>
+    /// Answerers started by <see cref="AnswerMessageBoxes"/>
+    /// </summary>
+    private readonly List<FakeMessageBoxAnswerer> _answerers = [];
+
+    /// <summary>
+    /// Answer message boxes like DWC does: watch state.messageBox in the object model of DSF and send M292 on the HTTP channel without waiting
+    /// for its reply, see <see cref="FakeMessageBoxAnswerer"/>. Without this, a blocking box waits until the test sends M292 itself
+    /// </summary>
+    /// <param name="policy">Answer to a box, or null to leave it open. The default is <see cref="FakeMessageBoxAnswerer.AcceptDefaults"/></param>
+    /// <returns>Answerer, which stops when it or the host is disposed</returns>
+    public FakeMessageBoxAnswerer AnswerMessageBoxes(Func<MessageBox, MessageBoxAnswer?>? policy = null)
+    {
+        FakeMessageBoxAnswerer answerer = new(this, policy ?? FakeMessageBoxAnswerer.AcceptDefaults);
+        lock (_answerers)
+        {
+            _answerers.Add(answerer);
+        }
+        return answerer;
+    }
+
+    /// <summary>
     /// Whether the host has been disposed
     /// </summary>
     private bool _disposed;
@@ -238,6 +259,17 @@ public sealed class FakeFirmwareHost : IAsyncDisposable
             return;
         }
         _disposed = true;
+
+        // Clients go first
+        FakeMessageBoxAnswerer[] answerers;
+        lock (_answerers)
+        {
+            answerers = [.. _answerers];
+        }
+        foreach (FakeMessageBoxAnswerer answerer in answerers)
+        {
+            await answerer.DisposeAsync();
+        }
 
         // Stop the services in reverse order like the generic host does
         _lifetime.StopApplication();

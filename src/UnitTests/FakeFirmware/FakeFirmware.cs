@@ -42,7 +42,7 @@ namespace UnitTests.FakeFirmware;
 /// </para>
 /// <para>
 /// Emulated: code buffer and buffer updates, code replies with RRF's flags, macro requests (M98, system macros), pending triggers and their
-/// macros (GCodes::CheckTriggers, see <see cref="FireTrigger"/>), macro completion and M99 aborts, message boxes (M291/M292), M409, the result variables of M260/M261, expression evaluation, local and global variables,
+/// macros (GCodes::CheckTriggers, see <see cref="FireTrigger"/>), macro completion and M99 aborts, message boxes (M291/M292 with their queue, state.messageBox and input, see FakeGCodesMessageBox.cs), M409, the result variables of M260/M261, expression evaluation, local and global variables,
 /// movement locks, channel invalidation, emergency stop, reset, resend requests, the mutex hand-over between RRF's SBC and main tasks
 /// while a code waits for a macro, text codes that RRF passes on to DSF (DoCode, see <see cref="PassCodeToSbc"/>), RRF's own abort of all files
 /// (see <see cref="AbortAllFiles"/>) and main firmware updates through the SBC IAP program (FakeFirmwareIap.cs).
@@ -941,6 +941,18 @@ public sealed partial class FakeFirmware : ILinkAdapter
     }
 
     /// <summary>
+    /// Open message boxes, the head of the queue first, which RRF reports as state.messageBox (FakeGCodesMessageBox.cs)
+    /// </summary>
+    /// <returns>Copy of the queue</returns>
+    public IReadOnlyList<FakeMessageBox> GetMessageBoxes()
+    {
+        lock (_lock)
+        {
+            return [.. _gcodes.MessageBoxes];
+        }
+    }
+
+    /// <summary>
     /// Wait until a condition is met. The condition is checked after every transfer with the firmware locked
     /// </summary>
     /// <param name="condition">Condition to check</param>
@@ -1821,7 +1833,7 @@ public sealed partial class FakeFirmware : ILinkAdapter
                 gb.MacroRequestSent();
                 gb.AbortFile(true, false);    // the V7 model is firmware without the clear of macroJustStarted (RRF 67e3c69f0)
                 gb.FileAbortSent();
-                gb.MessageAcknowledged(true, true, 0);
+                gb.MessageAcknowledged(true, true, 0, null);
             }
             else
             {

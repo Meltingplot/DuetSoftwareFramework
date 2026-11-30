@@ -108,7 +108,9 @@ internal class FakeExpressionContext
 /// </para>
 /// <para>
 /// <b>Not emulated</b>, with an error that starts with <see cref="FakeExpressionContext.GapPrefix"/>: datetime() and DateTime values,
-/// the named constant input, fileexists()/fileread() (see above) and object model objects stored in variables. <b>Known differences</b>:
+/// fileexists()/fileread() (see above) and object model objects stored in variables. The named constant input is the value of the last
+/// M292 that released the channel (:1884-1893, FakeGCodesMessageBox.cs), a test answers boxes with
+/// <see cref="FakeFirmwareHost.AnswerMessageBoxes"/>. <b>Known differences</b>:
 /// floats carry no digit count (ExpressionValue::param), so a float converted to a string gets the fewest decimals (at most 7) that keep its
 /// value instead of the count RRF tracks (GetFloatFormatString, RepRapFirmware.cpp:168-204), e.g. "2.0" for 6/3 where RRF prints
 /// "2.0000000"; object model arrays are plain arrays, so min()/max() with one object model array argument work where RRF reports
@@ -1728,7 +1730,7 @@ internal sealed class FakeExpressionEvaluator
     /// <summary>
     /// Convert a numeric value to float (ConvertToFloat, :1461-1490)
     /// </summary>
-    private static void ConvertToFloat(ref object? val, bool evaluate)
+    internal static void ConvertToFloat(ref object? val, bool evaluate)
     {
         val = Normalize(val) switch
         {
@@ -1747,9 +1749,39 @@ internal sealed class FakeExpressionEvaluator
     }
 
     /// <summary>
+    /// Convert a value to a signed integer (ConvertToInteger, :1492-1520), as ParseInteger does for a {...} parameter
+    /// that a code reads with GetIValue (:849-854, src/GCodes/GCodeBuffer/BinaryParser.cpp:313-319)
+    /// </summary>
+    internal static void ConvertToInteger(ref object? val, bool evaluate)
+    {
+        switch (val)
+        {
+            case int:
+                break;
+            case uint u when u <= int.MaxValue:
+                val = (int)u;
+                break;
+            case uint:
+                if (evaluate)
+                {
+                    throw new FakeExpressionException("unsigned integer too large");
+                }
+                val = 0;
+                break;
+            default:
+                if (evaluate)
+                {
+                    throw new FakeExpressionException("expected integer value");
+                }
+                val = 0;
+                break;
+        }
+    }
+
+    /// <summary>
     /// Convert a value to an unsigned integer (ConvertToUnsigned, :1522-1543)
     /// </summary>
-    private static void ConvertToUnsigned(ref object? val, bool evaluate)
+    internal static void ConvertToUnsigned(ref object? val, bool evaluate)
     {
         switch (val)
         {

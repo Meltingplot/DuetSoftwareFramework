@@ -45,6 +45,12 @@ internal sealed class FakeGCodeBuffer(CodeChannel channel)
     /// Result of the last code, see GCodeBuffer::SetLastResult
     /// </summary>
     public CodeResult LastResult { get; set; } = CodeResult.Ok;
+
+    /// <summary>
+    /// Value of the last M292 that released this buffer, the named constant input (GCodeBuffer::m291Result, GCodeBuffer.h:397, ExpressionParser.cpp:1884-1893
+    /// at RRF 00da63feb). Null until then and after a cancel, the default value after a box timed out
+    /// </summary>
+    public object? M291Result { get; private set; }
     #endregion
 
     #region SBC flags (see the HAS_SBC_INTERFACE members of GCodeBuffer)
@@ -710,12 +716,13 @@ internal sealed class FakeGCodeBuffer(CodeChannel channel)
     }
 
     /// <summary>
-    /// A message box has been acknowledged, see GCodeBuffer::MessageAcknowledged
+    /// A message box has been acknowledged, see GCodeBuffer::MessageAcknowledged (GCodeBuffer.cpp:1405-1424 at RRF 00da63feb)
     /// </summary>
     /// <param name="cancelled">Whether the message box was cancelled</param>
     /// <param name="shouldAbort">Whether the macro is supposed to be aborted on cancellation</param>
     /// <param name="seq">Sequence number of the message box or 0</param>
-    public void MessageAcknowledged(bool cancelled, bool shouldAbort, uint seq)
+    /// <param name="result">Value for the named constant input: R of M292, the default of a box that timed out, or null</param>
+    public void MessageAcknowledged(bool cancelled, bool shouldAbort, uint seq, object? result)
     {
         for (FakeMachineState? ms = MachineState; ms is not null; ms = ms.Previous)
         {
@@ -724,6 +731,7 @@ internal sealed class FakeGCodeBuffer(CodeChannel channel)
                 ms.WaitingForAcknowledgement = false;
                 ms.MessageAcknowledged = true;
                 ms.MessageShouldAbort = cancelled && shouldAbort;
+                M291Result = result;
                 if (cancelled)
                 {
                     LastResult = CodeResult.M291Cancelled;
@@ -743,6 +751,7 @@ internal sealed class FakeGCodeBuffer(CodeChannel channel)
         IsExecuting = false;
         PendingMacroCall = null;
         LastResult = CodeResult.Ok;
+        M291Result = null;
         IsWaitingForMacro = HasJustStartedMacro = MacroFileError = IsMacroEmpty = IsMacroFileClosed = false;
         IsAbortRequested = IsAbortAllRequested = IsMessagePromptPending = IsMessageAcknowledged = IsInvalidated = IsInvalidationPending = IsCodeReplySurplus = false;
         IsAbortRecorded = IsConnectionEndRecorded = false;

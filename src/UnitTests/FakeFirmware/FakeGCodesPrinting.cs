@@ -1084,7 +1084,7 @@ internal sealed partial class FakeGCodes
             return;
         }
 
-        MessageBoxes.Add(new MessageBox(++_lastMessageBoxSeq, 1, true, text, IsReallyPrinting ? "Printing paused" : "Event notification"));
+        SendAlert(text, IsReallyPrinting ? "Printing paused" : "Event notification", 1, 0F, 0, null);
         if (IsReallyPrinting)
         {
             gb.MachineState.State = FakeMachineState.MachineStateKind.ProcessingEvent;
