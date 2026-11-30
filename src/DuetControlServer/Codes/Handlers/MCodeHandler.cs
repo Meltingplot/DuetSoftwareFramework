@@ -1474,8 +1474,12 @@ public class MCodeHandler(
         switch (code.MajorNumber)
         {
             // Resume print
+            // Select file and start SD print
+            // Simulate file
             case 24:
-                // RRF has executed the M24, so the job must follow even if the macro that sent it is aborted right after it, e.g. by M99
+            case 32:
+            case 37:
+                // RRF has executed the code, so the job must follow even if the macro that sent it is aborted right after it, e.g. by M99
                 code.ResetCancellationToken();
                 cancellationToken = code.CancellationToken;
 
@@ -1487,7 +1491,8 @@ public class MCodeHandler(
 
                 if (jobPaused)
                 {
-                    // M24 only releases a feed hold while one is active, so RRF decides if the paused job has been resumed as well
+                    // M24 only releases a feed hold while one is active, and RRF may have paused the print that M32 or M37 started,
+                    // so RRF decides if the paused job has been resumed as well
                     await model.WaitForFullUpdateAsync(cancellationToken);
                     using (await model.AccessReadOnlyAsync(cancellationToken))
                     {
@@ -1501,12 +1506,8 @@ public class MCodeHandler(
 
             // Stop or Unconditional stop
             // Sleep or Conditional stop
-            // Select file and start SD print
-            // Simulate file
             case 0:
             case 1:
-            case 32:
-            case 37:
                 // RRF has executed the code, so the job must follow even if the macro that sent it is aborted right after it, e.g. by M99
                 code.ResetCancellationToken();
                 cancellationToken = code.CancellationToken;
