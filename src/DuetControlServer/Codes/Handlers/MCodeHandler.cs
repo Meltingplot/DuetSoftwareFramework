@@ -548,7 +548,8 @@ public class MCodeHandler(
             case 37:
                 if (await codeProcessor.FlushAsync(code, syncFileStreams: true, cancellationToken: cancellationToken))
                 {
-                    if (code.Channel != CodeChannel.File2 && code.HasParameter('P'))
+                    // A code from the job refers to a file being printed, and RRF refuses M37 P then (GCodes3.cpp:288-292)
+                    if (!code.IsFromFileChannel && code.HasParameter('P'))
                     {
                         string fileName = code.GetString('P');
                         string physicalFile = await filePathResolver.ToPhysicalAsync(fileName, FileDirectory.GCodes, cancellationToken);
@@ -560,12 +561,12 @@ public class MCodeHandler(
                         Task fileInfoSent;
                         using (await jobProcessor.LockAsync(cancellationToken))
                         {
-                            if (!code.IsFromFileChannel && (jobProcessor.IsProcessing || jobProcessor.IsPaused))
+                            if (jobProcessor.IsProcessing || jobProcessor.IsPaused)
                             {
                                 return new Message(MessageType.Error, "Cannot set file to simulate, because a file is already being printed");
                             }
 
-                            fileInfoSent = await jobProcessor.SelectFileAsync(fileName, physicalFile, true, code.IsFromFileChannel, cancellationToken);
+                            fileInfoSent = await jobProcessor.SelectFileAsync(fileName, physicalFile, true, cancellationToken: cancellationToken);
                             // F0 suppresses writing the simulated time back to the file; absent or F1 updates it, as in standalone mode
                             jobProcessor.UpdateSimulatedTime = code.GetInt('F', 1) == 1;
                             // Simulation is started when M37 has been processed by the firmware
