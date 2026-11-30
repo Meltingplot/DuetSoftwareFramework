@@ -1,0 +1,2189 @@
+{
+ "boards": [
+  {
+   "directDisplay": null,
+   "firmwareName": "RepRapFirmware for Duet 3 MB6HC",
+   "iapFileNameSBC": "Duet3_SBCiap32_MB6HC.bin",
+   "iapFileNameSD": "Duet3_SDiap32_MB6HC.bin",
+   "maxHeaters": 0,
+   "supportsDirectDisplay": false,
+   "wifiFirmwareFileName": "DuetWiFiModule_32S3.bin",
+   "canAddress": 0,
+   "drivers": [
+    {
+     "closedLoop": null,
+     "config": {
+      "direction": false,
+      "mode": 2
+     },
+     "status": 65536
+    },
+    {
+     "closedLoop": null,
+     "config": {
+      "direction": false,
+      "mode": 2
+     },
+     "status": 65536
+    },
+    {
+     "closedLoop": null,
+     "config": {
+      "direction": false,
+      "mode": 2
+     },
+     "status": 65536
+    },
+    {
+     "closedLoop": null,
+     "config": {
+      "direction": false,
+      "mode": 2
+     },
+     "status": 65536
+    },
+    {
+     "closedLoop": null,
+     "config": {
+      "direction": true,
+      "mode": 2
+     },
+     "status": 65536
+    },
+    {
+     "closedLoop": null,
+     "config": {
+      "direction": true,
+      "mode": 2
+     },
+     "status": 65536
+    }
+   ],
+   "firmwareDate": "2026-11-27 11:35",
+   "firmwareFileName": "Duet3Firmware_MB6HC.bin",
+   "firmwareVersion": "3.7.1-rc.1+mp.1",
+   "freeRam": 84740,
+   "maxMotors": 6,
+   "mcuTemp": {
+    "current": 33.1,
+    "min": 23.9,
+    "max": 33.9
+   },
+   "name": "Duet 3 MB6HC",
+   "shortName": "MB6HC",
+   "uniqueId": "LAB00-BOARD-00000-00000-00000-00000",
+   "v12": {
+    "current": 12.1,
+    "min": 0.2,
+    "max": 12.5
+   },
+   "vIn": {
+    "current": 24,
+    "min": 0.3,
+    "max": 24.2
+   }
+  },
+  {
+   "bootloaderVersion": "3",
+   "closedLoop": null,
+   "inductiveSensor": null,
+   "interface": 1,
+   "state": "running",
+   "timeout": 10,
+   "canAddress": 20,
+   "drivers": [
+    {
+     "closedLoop": null,
+     "config": {
+      "direction": true,
+      "mode": 2
+     },
+     "status": 65536
+    }
+   ],
+   "firmwareDate": "2026-11-27 11:37",
+   "firmwareFileName": "Duet3Firmware_TOOL1LC.bin",
+   "firmwareVersion": "3.7.1-rc.1+mp.1",
+   "freeRam": 7004,
+   "maxMotors": 1,
+   "mcuTemp": {
+    "current": 41.8,
+    "min": 38.6,
+    "max": 51.6
+   },
+   "name": "Duet 3 Expansion TOOL1LC",
+   "shortName": "TOOL1LC",
+   "uniqueId": "LAB00-BOARD-00001-00000-00000-00000",
+   "v12": null,
+   "vIn": {
+    "current": 24,
+    "min": 23,
+    "max": 24
+   }
+  },
+  {
+   "bootloaderVersion": "3",
+   "closedLoop": {
+    "points": 0,
+    "runs": 0
+   },
+   "inductiveSensor": null,
+   "interface": 1,
+   "state": "running",
+   "timeout": 10,
+   "canAddress": 50,
+   "drivers": [
+    {
+     "closedLoop": {
+      "currentFraction": {
+       "avg": 0.17,
+       "max": 0.22
+      },
+      "positionError": {
+       "max": 0.049,
+       "rms": 0.0084
+      }
+     },
+     "config": {
+      "direction": true,
+      "mode": 4
+     },
+     "status": 0
+    }
+   ],
+   "firmwareDate": "2026-11-27 11:37",
+   "firmwareFileName": "Duet3Firmware_EXP1HCL.bin",
+   "firmwareVersion": "3.7.1-rc.1+mp.1",
+   "freeRam": 50352,
+   "maxMotors": 1,
+   "mcuTemp": {
+    "current": 33.2,
+    "min": 26.1,
+    "max": 33.7
+   },
+   "name": "Duet 3 Expansion EXP1HCL",
+   "shortName": "EXP1HCL",
+   "uniqueId": "LAB00-BOARD-00002-00000-00000-00000",
+   "v12": {
+    "current": 12.1,
+    "min": 12.1,
+    "max": 12.1
+   },
+   "vIn": {
+    "current": 48.5,
+    "min": 48.5,
+    "max": 48.6
+   }
+  },
+  {
+   "bootloaderVersion": "3",
+   "closedLoop": {
+    "points": 0,
+    "runs": 0
+   },
+   "inductiveSensor": null,
+   "interface": 1,
+   "state": "running",
+   "timeout": 10,
+   "canAddress": 51,
+   "drivers": [
+    {
+     "closedLoop": {
+      "currentFraction": {
+       "avg": 0.62,
+       "max": 0.69
+      },
+      "positionError": {
+       "max": 0.55,
+       "rms": 0.49
+      }
+     },
+     "config": {
+      "direction": false,
+      "mode": 4
+     },
+     "status": 0
+    }
+   ],
+   "firmwareDate": "2026-11-27 11:37",
+   "firmwareFileName": "Duet3Firmware_EXP1HCL.bin",
+   "firmwareVersion": "3.7.1-rc.1+mp.1",
+   "freeRam": 50352,
+   "maxMotors": 1,
+   "mcuTemp": {
+    "current": 34.9,
+    "min": 28.4,
+    "max": 35.9
+   },
+   "name": "Duet 3 Expansion EXP1HCL",
+   "shortName": "EXP1HCL",
+   "uniqueId": "LAB00-BOARD-00003-00000-00000-00000",
+   "v12": {
+    "current": 12.2,
+    "min": 12.2,
+    "max": 12.2
+   },
+   "vIn": {
+    "current": 48.8,
+    "min": 48.6,
+    "max": 48.8
+   }
+  },
+  {
+   "bootloaderVersion": "3",
+   "closedLoop": {
+    "points": 0,
+    "runs": 0
+   },
+   "inductiveSensor": null,
+   "interface": 1,
+   "state": "running",
+   "timeout": 10,
+   "canAddress": 52,
+   "drivers": [
+    {
+     "closedLoop": {
+      "currentFraction": {
+       "avg": 0.32,
+       "max": 0.39
+      },
+      "positionError": {
+       "max": 0.061,
+       "rms": 0.012
+      }
+     },
+     "config": {
+      "direction": false,
+      "mode": 4
+     },
+     "status": 0
+    }
+   ],
+   "firmwareDate": "2026-11-27 11:37",
+   "firmwareFileName": "Duet3Firmware_EXP1HCL.bin",
+   "firmwareVersion": "3.7.1-rc.1+mp.1",
+   "freeRam": 50352,
+   "maxMotors": 1,
+   "mcuTemp": {
+    "current": 39.1,
+    "min": 34.8,
+    "max": 39.7
+   },
+   "name": "Duet 3 Expansion EXP1HCL",
+   "shortName": "EXP1HCL",
+   "uniqueId": "LAB00-BOARD-00004-00000-00000-00000",
+   "v12": {
+    "current": 12.1,
+    "min": 12,
+    "max": 12.1
+   },
+   "vIn": {
+    "current": 48.7,
+    "min": 48.6,
+    "max": 48.7
+   }
+  },
+  {
+   "bootloaderVersion": "3",
+   "closedLoop": {
+    "points": 0,
+    "runs": 0
+   },
+   "inductiveSensor": null,
+   "interface": 1,
+   "state": "running",
+   "timeout": 10,
+   "canAddress": 53,
+   "drivers": [
+    {
+     "closedLoop": {
+      "currentFraction": {
+       "avg": 0.052,
+       "max": 0.14
+      },
+      "positionError": {
+       "max": 0.061,
+       "rms": 0.012
+      }
+     },
+     "config": {
+      "direction": false,
+      "mode": 4
+     },
+     "status": 0
+    }
+   ],
+   "firmwareDate": "2026-11-27 11:37",
+   "firmwareFileName": "Duet3Firmware_EXP1HCL.bin",
+   "firmwareVersion": "3.7.1-rc.1+mp.1",
+   "freeRam": 50352,
+   "maxMotors": 1,
+   "mcuTemp": {
+    "current": 38.2,
+    "min": 31.2,
+    "max": 38.6
+   },
+   "name": "Duet 3 Expansion EXP1HCL",
+   "shortName": "EXP1HCL",
+   "uniqueId": "LAB00-BOARD-00005-00000-00000-00000",
+   "v12": {
+    "current": 12,
+    "min": 12,
+    "max": 12
+   },
+   "vIn": {
+    "current": 48.6,
+    "min": 48.6,
+    "max": 48.7
+   }
+  },
+  {
+   "bootloaderVersion": "3.0",
+   "closedLoop": null,
+   "inductiveSensor": {},
+   "interface": 1,
+   "state": "running",
+   "timeout": 10,
+   "canAddress": 60,
+   "drivers": null,
+   "firmwareDate": "2026-11-27 11:37",
+   "firmwareFileName": "Duet3Firmware_SZP.bin",
+   "firmwareVersion": "3.7.1-rc.1+mp.1",
+   "freeRam": 12456,
+   "maxMotors": 0,
+   "mcuTemp": {
+    "current": 33.3,
+    "min": 29.9,
+    "max": 33.6
+   },
+   "name": "Duet 3 Expansion SZP",
+   "shortName": "SZP",
+   "uniqueId": "LAB00-BOARD-00006-00000-00000-00000",
+   "v12": null,
+   "vIn": {
+    "current": 5,
+    "min": 4.9,
+    "max": 5.1
+   }
+  }
+ ],
+ "fans": [
+  {
+   "actualValue": 0,
+   "blip": 0.1,
+   "frequency": 250,
+   "max": 1,
+   "min": 0.1,
+   "name": "part cooling",
+   "requestedValue": 0,
+   "rpm": 0,
+   "tachoPpr": 2,
+   "thermostatic": {
+    "highTemperature": null,
+    "lowTemperature": null,
+    "sensors": []
+   }
+  },
+  {
+   "actualValue": 1,
+   "blip": 0.1,
+   "frequency": 250,
+   "max": 1,
+   "min": 1,
+   "name": "part cooling #2",
+   "requestedValue": 1,
+   "rpm": 0,
+   "tachoPpr": 2,
+   "thermostatic": {
+    "highTemperature": 10,
+    "lowTemperature": 10,
+    "sensors": [
+     2
+    ]
+   }
+  },
+  {
+   "actualValue": 0,
+   "blip": 0.1,
+   "frequency": 250,
+   "max": 1,
+   "min": 0.1,
+   "name": "aux",
+   "requestedValue": 0,
+   "rpm": -1,
+   "tachoPpr": 2,
+   "thermostatic": {
+    "highTemperature": null,
+    "lowTemperature": null,
+    "sensors": []
+   }
+  },
+  null,
+  {
+   "actualValue": 0,
+   "blip": 0.1,
+   "frequency": 450,
+   "max": 1,
+   "min": 1,
+   "name": "lower radiator",
+   "requestedValue": 0,
+   "rpm": 0,
+   "tachoPpr": 2,
+   "thermostatic": {
+    "highTemperature": 40,
+    "lowTemperature": 40,
+    "sensors": [
+     2
+    ]
+   }
+  },
+  {
+   "actualValue": 0,
+   "blip": 0.1,
+   "frequency": 450,
+   "max": 1,
+   "min": 1,
+   "name": "upper radiator",
+   "requestedValue": 0,
+   "rpm": 0,
+   "tachoPpr": 2,
+   "thermostatic": {
+    "highTemperature": 40,
+    "lowTemperature": 40,
+    "sensors": [
+     2
+    ]
+   }
+  },
+  {
+   "actualValue": 0,
+   "blip": 0.1,
+   "frequency": 250,
+   "max": 1,
+   "min": 0.75,
+   "name": "water pump",
+   "requestedValue": 0,
+   "rpm": 801,
+   "tachoPpr": 2,
+   "thermostatic": {
+    "highTemperature": 100,
+    "lowTemperature": 40,
+    "sensors": [
+     2
+    ]
+   }
+  }
+ ],
+ "global": {
+  "idle_heater_pause_hold": [
+   1431655765,
+   2863311530
+  ],
+  "idle_heater_timeout": [
+   3600,
+   1800
+  ],
+  "machine_is_hot": 2863311530,
+  "motion_extruder_delta": [
+   0,
+   0
+  ],
+  "motion_axis_delta": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "motion_extruder_time": [
+   2594.802,
+   0
+  ],
+  "motion_extruder_pos": [
+   50.9,
+   0
+  ],
+  "motion_axis_time": [
+   2621.721,
+   2621.721,
+   2621.721,
+   2593.237
+  ],
+  "motion_axis_pos": [
+   880.0,
+   0,
+   947.0,
+   422.0
+  ],
+  "potential_unsafe_state": 2863311530,
+  "door_right_switch_checked": 1431655765,
+  "door_left_switch_checked": 1431655765,
+  "door_right_open": 2863311530,
+  "door_left_open": 2863311530,
+  "machine_mode": "automatic",
+  "nozzle_type": [
+   "copper",
+   "unknown"
+  ],
+  "nozzle_diameter": [
+   0.4,
+   0.6
+  ],
+  "closed_loop_homing": 2863311530,
+  "sensorless_z_homing": 2863311530,
+  "z_lower_stop": 950.3,
+  "z_motor_stall_time_max": 5,
+  "z_motor_stall_complete": 2863311530,
+  "z_motor_stalled": [
+   2863311530,
+   2863311530,
+   2863311530,
+   2863311530
+  ],
+  "saved_tool_heater_states": [
+   "off",
+   "off"
+  ],
+  "saved_bed_heater_state": "off",
+  "idle_since": 144126,
+  "idle_heater_cutoff_done": [
+   1431655765,
+   1431655765
+  ],
+  "bed_surface": "pei",
+  "spool_report_pending": false,
+  "spool_track_time": 2616,
+  "spool_track_baseline": [
+   50.9,
+   0
+  ],
+  "spool_density": [
+   1.3,
+   0
+  ],
+  "spool_tare": [
+   981,
+   0
+  ],
+  "spool_remaining": [
+   5571.435,
+   0
+  ],
+  "spool_net_weight": [
+   10000,
+   0
+  ],
+  "spool_catalog": [
+   "Pappe",
+   500,
+   "PC",
+   350,
+   "PE",
+   450
+  ],
+  "filament_diameter": [
+   2.85,
+   2.85
+  ],
+  "filament_load_pending": [
+   false,
+   false
+  ],
+  "filament_load_failed": false,
+  "filament_profiles": [],
+  "material_spool_weights": [],
+  "material_density": 0,
+  "filament_exhaust_run_on": 0,
+  "preheat_bed_temp": 60,
+  "filament_temp_bed": 0,
+  "filament_temp_unload": 0,
+  "filament_temp_standby": 0,
+  "filament_temp_active": 0,
+  "last_filament_temp": 200.0,
+  "filament_max_flow_rate": 15,
+  "mfm_esteps_drift_avg": 0,
+  "mfm_esteps_drift_since": 0,
+  "mfm_esteps_detected": false,
+  "mfm_recovery_result": -1,
+  "mfm_recovery_requested": false,
+  "mfm_recovery_relapses": 0,
+  "mfm_recovery_resume_pos": 12.8,
+  "mfm_recovery_resume_time": 0,
+  "mfm_normal_since": 0,
+  "mfm_error_start_pos": null,
+  "mfm_sample_time": 2623.775,
+  "mfm_swing_window_start": 0,
+  "mfm_swing_count": 0,
+  "mfm_prev_percentage": null,
+  "mfm_ignore_events": false,
+  "mfm_error_time": 2472,
+  "mfm_error_count": 0,
+  "filament_broken_profile": "",
+  "filament_unload_skip": false,
+  "filament_unload_done": false,
+  "filament_load_dispatched": "",
+  "deferred_filament_load_t0": false,
+  "fan_stalled": [],
+  "fan_idle_timeout": 1800,
+  "fan_adjustable": [
+   0,
+   2
+  ],
+  "szp_warm_threshold": 40,
+  "szp_touch_z_offset": -0.043,
+  "timelapse_park_z": -1,
+  "timelapse_park_x": -1,
+  "pause_extruder_peak": 85.9,
+  "pause_extruder_pos": 73.2,
+  "pause_extruder": 0,
+  "mfm_feed_stall": -1,
+  "mfm_feed_min_ratio": 0.4,
+  "mfm_esteps_baseline": 0,
+  "mfm_esteps_suggested": 0,
+  "self_test_estop_state": 0,
+  "self_test_done": [
+   1929852,
+   1729922,
+   63806
+  ],
+  "self_test_block_jobs": true,
+  "self_test_interval": [
+   8,
+   40,
+   170
+  ],
+  "operating_time_saved": 159306,
+  "operating_time_base": 1785726,
+  "fan_exhaust_boot_run_on": 600,
+  "fan_exhaust_job_value": 0,
+  "fan_exhaust_run_on": [
+   0,
+   0
+  ],
+  "fan_idle_off_at": 161106,
+  "fan_idle_sum": 0,
+  "fan_stall_state": [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  "has_aux_fan": true,
+  "daemon_reload": false,
+  "daemon_cycle_time": 0.078125,
+  "led_colors": [
+   "white",
+   "blue",
+   "green",
+   "yellow",
+   "red",
+   "pulse_white",
+   "pulse_white"
+  ],
+  "led_color": 2,
+  "result": 0,
+  "debug": false,
+  "self_test_notified": true,
+  "self_test_found": "",
+  "self_test_quick_outcome": 1,
+  "ota_pending_until": 0,
+  "self_test_retry": [
+   0,
+   0,
+   0
+  ],
+  "self_test_update_running": false,
+  "self_test_weekly_ready": false,
+  "self_test_wake": 159366,
+  "self_test_can_start": true,
+  "self_test_wanted": false,
+  "self_test_due": [
+   false,
+   true,
+   true
+  ],
+  "self_test_failed": [
+   "",
+   "",
+   ""
+  ],
+  "z_motor_stall_deadline": 0,
+  "machine_mode_safe": 1431655765,
+  "mfm_suppress_until": 0,
+  "tick_time": 159306,
+  "fan_exhaust_until": 0,
+  "has_exhaust_fan": false
+ },
+ "heat": {
+  "bedHeaters": [
+   0,
+   -1,
+   -1,
+   -1,
+   -1,
+   -1,
+   -1,
+   -1,
+   -1,
+   -1,
+   -1,
+   -1
+  ],
+  "bedHeaterMapping": [
+   [
+    0
+   ]
+  ],
+  "chamberHeaters": [
+   -1,
+   -1,
+   -1,
+   -1,
+   -1,
+   -1,
+   -1,
+   -1
+  ],
+  "chamberHeaterMapping": [],
+  "coldExtrudeTemperature": 160,
+  "coldRetractTemperature": 90,
+  "heaters": [
+   {
+    "active": 0,
+    "avgPwm": 0,
+    "current": 17.33,
+    "extrPwmBoost": null,
+    "extrTempBoost": null,
+    "max": 120,
+    "min": -273.1,
+    "maxBadReadings": 3,
+    "maxHeatingFaultTime": 5,
+    "maxTempExcursion": 10,
+    "model": {
+     "coolingExp": 1.4,
+     "coolingRate": 0.1,
+     "deadTime": 3,
+     "enabled": true,
+     "fanCoolingRate": 0,
+     "heatingRate": 0.25,
+     "inverted": false,
+     "maxPwm": 1,
+     "pid": {
+      "d": 1.96,
+      "i": 0.06228,
+      "p": 0.93333,
+      "used": true
+     },
+     "standardVoltage": 0
+    },
+    "monitors": [
+     {
+      "action": 0,
+      "condition": "tooHigh",
+      "limit": 120,
+      "sensor": 0
+     },
+     {
+      "action": null,
+      "condition": "disabled",
+      "limit": null,
+      "sensor": -1
+     },
+     {
+      "action": null,
+      "condition": "disabled",
+      "limit": null,
+      "sensor": -1
+     }
+    ],
+    "sensor": 0,
+    "standby": 0,
+    "state": "off"
+   },
+   {
+    "active": 0,
+    "avgPwm": 0,
+    "current": 17.76,
+    "extrPwmBoost": 0,
+    "extrTempBoost": 0,
+    "max": 300,
+    "min": -273.1,
+    "maxBadReadings": 3,
+    "maxHeatingFaultTime": 10,
+    "maxTempExcursion": 15,
+    "model": {
+     "coolingExp": 1.4,
+     "coolingRate": 0.181,
+     "deadTime": 3.5,
+     "enabled": true,
+     "fanCoolingRate": 0.381,
+     "heatingRate": 3.23,
+     "inverted": false,
+     "maxPwm": 1,
+     "pid": {
+      "d": 0.152,
+      "i": 0.003925,
+      "p": 0.062275,
+      "used": true
+     },
+     "standardVoltage": 23.5
+    },
+    "monitors": [
+     {
+      "action": 0,
+      "condition": "tooHigh",
+      "limit": 300,
+      "sensor": 2
+     },
+     {
+      "action": null,
+      "condition": "disabled",
+      "limit": null,
+      "sensor": -1
+     },
+     {
+      "action": null,
+      "condition": "disabled",
+      "limit": null,
+      "sensor": -1
+     }
+    ],
+    "sensor": 2,
+    "standby": 0,
+    "state": "off"
+   }
+  ]
+ },
+ "inputs": [
+  {
+   "active": true,
+   "axesRelative": false,
+   "compatibility": "RepRapFirmware",
+   "currentFile": "",
+   "distanceUnit": "mm",
+   "drivesRelative": true,
+   "feedRate": 3000,
+   "inMacro": false,
+   "inverseTimeMode": false,
+   "lineNumber": 0,
+   "macroRestartable": false,
+   "motionSystem": 0,
+   "name": "HTTP",
+   "selectedPlane": 0,
+   "stackDepth": 0,
+   "state": "idle",
+   "volumetric": false
+  },
+  {
+   "active": true,
+   "axesRelative": false,
+   "compatibility": "Marlin",
+   "currentFile": "",
+   "distanceUnit": "mm",
+   "drivesRelative": true,
+   "feedRate": 3000,
+   "inMacro": false,
+   "inverseTimeMode": false,
+   "lineNumber": 0,
+   "macroRestartable": false,
+   "motionSystem": 0,
+   "name": "Telnet",
+   "selectedPlane": 0,
+   "stackDepth": 0,
+   "state": "unused",
+   "volumetric": false
+  },
+  {
+   "active": true,
+   "axesRelative": false,
+   "compatibility": "RepRapFirmware",
+   "currentFile": "",
+   "distanceUnit": "mm",
+   "drivesRelative": true,
+   "feedRate": 1800,
+   "inMacro": false,
+   "inverseTimeMode": false,
+   "lineNumber": 0,
+   "macroRestartable": false,
+   "motionSystem": 0,
+   "name": "File",
+   "selectedPlane": 0,
+   "stackDepth": 0,
+   "state": "idle",
+   "volumetric": false
+  },
+  {
+   "active": true,
+   "axesRelative": false,
+   "compatibility": "Marlin",
+   "currentFile": "",
+   "distanceUnit": "mm",
+   "drivesRelative": true,
+   "feedRate": 3000,
+   "inMacro": false,
+   "inverseTimeMode": false,
+   "lineNumber": 0,
+   "macroRestartable": false,
+   "motionSystem": 0,
+   "name": "USB",
+   "selectedPlane": 0,
+   "stackDepth": 0,
+   "state": "unused",
+   "volumetric": false
+  },
+  {
+   "active": true,
+   "axesRelative": false,
+   "compatibility": "RepRapFirmware",
+   "currentFile": "",
+   "distanceUnit": "mm",
+   "drivesRelative": true,
+   "feedRate": 3000,
+   "inMacro": false,
+   "inverseTimeMode": false,
+   "lineNumber": 0,
+   "macroRestartable": false,
+   "motionSystem": 0,
+   "name": "Aux",
+   "selectedPlane": 0,
+   "stackDepth": 0,
+   "state": "unused",
+   "volumetric": false
+  },
+  {
+   "active": true,
+   "axesRelative": false,
+   "compatibility": "RepRapFirmware",
+   "currentFile": "",
+   "distanceUnit": "mm",
+   "drivesRelative": true,
+   "feedRate": 3000,
+   "inMacro": false,
+   "inverseTimeMode": false,
+   "lineNumber": 0,
+   "macroRestartable": false,
+   "motionSystem": 0,
+   "name": "Trigger",
+   "selectedPlane": 0,
+   "stackDepth": 0,
+   "state": "idle",
+   "volumetric": false
+  },
+  {
+   "active": true,
+   "axesRelative": false,
+   "compatibility": "RepRapFirmware",
+   "currentFile": "",
+   "distanceUnit": "mm",
+   "drivesRelative": true,
+   "feedRate": 3000,
+   "inMacro": false,
+   "inverseTimeMode": false,
+   "lineNumber": 41,
+   "macroRestartable": false,
+   "motionSystem": 0,
+   "name": "Queue",
+   "selectedPlane": 0,
+   "stackDepth": 0,
+   "state": "idle",
+   "volumetric": false
+  },
+  {
+   "active": true,
+   "axesRelative": false,
+   "compatibility": "RepRapFirmware",
+   "currentFile": "",
+   "distanceUnit": "mm",
+   "drivesRelative": true,
+   "feedRate": 3000,
+   "inMacro": false,
+   "inverseTimeMode": false,
+   "lineNumber": 0,
+   "macroRestartable": false,
+   "motionSystem": 0,
+   "name": "LCD",
+   "selectedPlane": 0,
+   "stackDepth": 0,
+   "state": "unused",
+   "volumetric": false
+  },
+  {
+   "active": true,
+   "axesRelative": false,
+   "compatibility": "RepRapFirmware",
+   "currentFile": "",
+   "distanceUnit": "mm",
+   "drivesRelative": true,
+   "feedRate": 3000,
+   "inMacro": false,
+   "inverseTimeMode": false,
+   "lineNumber": 0,
+   "macroRestartable": false,
+   "motionSystem": 0,
+   "name": "SBC",
+   "selectedPlane": 0,
+   "stackDepth": 0,
+   "state": "idle",
+   "volumetric": false
+  },
+  {
+   "active": true,
+   "axesRelative": false,
+   "compatibility": "RepRapFirmware",
+   "currentFile": "daemon.g",
+   "distanceUnit": "mm",
+   "drivesRelative": true,
+   "feedRate": 3000,
+   "inMacro": true,
+   "inverseTimeMode": false,
+   "lineNumber": 416,
+   "macroRestartable": false,
+   "motionSystem": 0,
+   "name": "Daemon",
+   "selectedPlane": 0,
+   "stackDepth": 1,
+   "state": "idle",
+   "volumetric": false
+  },
+  {
+   "active": true,
+   "axesRelative": false,
+   "compatibility": "RepRapFirmware",
+   "currentFile": "",
+   "distanceUnit": "mm",
+   "drivesRelative": true,
+   "feedRate": 3000,
+   "inMacro": false,
+   "inverseTimeMode": false,
+   "lineNumber": 0,
+   "macroRestartable": false,
+   "motionSystem": 0,
+   "name": "Aux2",
+   "selectedPlane": 0,
+   "stackDepth": 0,
+   "state": "unused",
+   "volumetric": false
+  },
+  {
+   "active": true,
+   "axesRelative": false,
+   "compatibility": "RepRapFirmware",
+   "currentFile": "",
+   "distanceUnit": "mm",
+   "drivesRelative": true,
+   "feedRate": 3000,
+   "inMacro": false,
+   "inverseTimeMode": false,
+   "lineNumber": 0,
+   "macroRestartable": false,
+   "motionSystem": 0,
+   "name": "Autopause",
+   "selectedPlane": 0,
+   "stackDepth": 0,
+   "state": "idle",
+   "volumetric": false
+  },
+  {
+   "active": true,
+   "axesRelative": false,
+   "compatibility": "RepRapFirmware",
+   "currentFile": "",
+   "distanceUnit": "mm",
+   "drivesRelative": true,
+   "feedRate": 3000,
+   "inMacro": false,
+   "inverseTimeMode": false,
+   "lineNumber": 0,
+   "macroRestartable": false,
+   "motionSystem": 0,
+   "name": "File2",
+   "selectedPlane": 0,
+   "stackDepth": 0,
+   "state": "unused",
+   "volumetric": false
+  },
+  {
+   "active": true,
+   "axesRelative": false,
+   "compatibility": "RepRapFirmware",
+   "currentFile": "",
+   "distanceUnit": "mm",
+   "drivesRelative": true,
+   "feedRate": 3000,
+   "inMacro": false,
+   "inverseTimeMode": false,
+   "lineNumber": 0,
+   "macroRestartable": false,
+   "motionSystem": 1,
+   "name": "Queue2",
+   "selectedPlane": 0,
+   "stackDepth": 0,
+   "state": "unused",
+   "volumetric": false
+  },
+  {
+   "active": true,
+   "axesRelative": false,
+   "compatibility": "Marlin",
+   "currentFile": "",
+   "distanceUnit": "mm",
+   "drivesRelative": true,
+   "feedRate": 3000,
+   "inMacro": false,
+   "inverseTimeMode": false,
+   "lineNumber": 0,
+   "macroRestartable": false,
+   "motionSystem": 0,
+   "name": "USB2",
+   "selectedPlane": 0,
+   "stackDepth": 0,
+   "state": "unused",
+   "volumetric": false
+  }
+ ],
+ "job": {
+  "build": null,
+  "duration": null,
+  "file": {
+   "customInfo": {},
+   "filament": [],
+   "fileName": "",
+   "generatedBy": null,
+   "height": 0,
+   "lastModified": "2026-11-28T14:32:17",
+   "layerHeight": 0,
+   "numLayers": 0,
+   "printTime": null,
+   "simulatedTime": null,
+   "size": 5888,
+   "thumbnails": []
+  },
+  "filePosition": 0,
+  "lastDuration": 271,
+  "lastFileName": "0:/gcodes/lab_mfm-auto-recovery-test_Z150.gcode",
+  "lastFileAborted": false,
+  "lastFileCancelled": false,
+  "lastFileSimulated": false,
+  "lastWarmUpDuration": 81,
+  "layer": null,
+  "layers": [],
+  "layerTime": null,
+  "pauseDuration": null,
+  "rawExtrusion": null,
+  "timesLeft": {
+   "filament": null,
+   "file": null,
+   "slicer": null,
+   "toPause": null
+  },
+  "warmUpDuration": null
+ },
+ "ledStrips": [
+  {
+   "board": 0,
+   "colorOrder": 5,
+   "maxLeds": 60,
+   "pin": "led",
+   "stopMovement": false,
+   "type": "NeoPixel_RGB"
+  }
+ ],
+ "limits": {
+  "axes": 30,
+  "axesPlusExtruders": 32,
+  "bedHeaters": 12,
+  "boards": 21,
+  "chamberHeaters": 8,
+  "drivers": 36,
+  "driversPerAxis": 8,
+  "extruders": 20,
+  "extrudersPerTool": 12,
+  "fans": 32,
+  "gpInPorts": 56,
+  "gpOutPorts": 64,
+  "heaters": 32,
+  "heatersPerTool": 20,
+  "ledStrips": 5,
+  "monitorsPerHeater": 3,
+  "portsPerHeater": 3,
+  "reportedAxes": 5,
+  "restorePoints": 6,
+  "sensors": 56,
+  "spindles": 4,
+  "tools": 50,
+  "trackedObjects": 64,
+  "triggers": 32,
+  "volumes": 2,
+  "workplaces": 9,
+  "zProbeProgramBytes": 8,
+  "zProbes": 8
+ },
+ "move": {
+  "accelerationTime": 0,
+  "axes": [
+   {
+    "acceleration": 6000,
+    "babystep": 0,
+    "backlash": 0,
+    "current": 2500,
+    "drivers": [
+     "50.0",
+     "51.0"
+    ],
+    "homed": true,
+    "jerk": 720,
+    "letter": "X",
+    "machinePosition": 880,
+    "max": 880,
+    "maxProbed": false,
+    "microstepping": {
+     "interpolated": false,
+     "value": 64
+    },
+    "min": 0,
+    "minProbed": false,
+    "percentCurrent": 86,
+    "percentStstCurrent": 70,
+    "phaseStep": false,
+    "printingJerk": 720,
+    "reducedAcceleration": 500,
+    "speed": 50000,
+    "state": "idle",
+    "stepsPerMm": 320,
+    "stepPos": 281600,
+    "userPosition": 880,
+    "visible": true,
+    "workplaceOffsets": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "acceleration": 6000,
+    "babystep": 0,
+    "backlash": 0,
+    "current": 2500,
+    "drivers": [
+     "52.0"
+    ],
+    "homed": true,
+    "jerk": 720,
+    "letter": "Y",
+    "machinePosition": 0,
+    "max": 422,
+    "maxProbed": false,
+    "microstepping": {
+     "interpolated": false,
+     "value": 64
+    },
+    "min": 0,
+    "minProbed": false,
+    "percentCurrent": 100,
+    "percentStstCurrent": 70,
+    "phaseStep": false,
+    "printingJerk": 720,
+    "reducedAcceleration": 500,
+    "speed": 60000,
+    "state": "idle",
+    "stepsPerMm": 320,
+    "stepPos": 281600,
+    "userPosition": 0,
+    "visible": true,
+    "workplaceOffsets": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "acceleration": 400,
+    "babystep": 0,
+    "backlash": 0,
+    "current": 1500,
+    "drivers": [
+     "0.0",
+     "0.1",
+     "0.2",
+     "0.3"
+    ],
+    "homed": true,
+    "jerk": 72,
+    "letter": "Z",
+    "machinePosition": 947,
+    "max": 948,
+    "maxProbed": true,
+    "microstepping": {
+     "interpolated": true,
+     "value": 32
+    },
+    "min": 0,
+    "minProbed": false,
+    "percentCurrent": 100,
+    "percentStstCurrent": 70,
+    "phaseStep": false,
+    "printingJerk": 72,
+    "reducedAcceleration": 100,
+    "speed": 1800,
+    "state": "idle",
+    "stepsPerMm": 1600,
+    "stepPos": 1515200,
+    "userPosition": 947,
+    "visible": true,
+    "workplaceOffsets": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   {
+    "acceleration": 6000,
+    "babystep": 0,
+    "backlash": 0,
+    "current": 2500,
+    "drivers": [
+     "53.0"
+    ],
+    "homed": true,
+    "jerk": 720,
+    "letter": "U",
+    "machinePosition": 422,
+    "max": 422,
+    "maxProbed": false,
+    "microstepping": {
+     "interpolated": false,
+     "value": 64
+    },
+    "min": 0,
+    "minProbed": false,
+    "percentCurrent": 100,
+    "percentStstCurrent": 70,
+    "phaseStep": false,
+    "printingJerk": 720,
+    "reducedAcceleration": 500,
+    "speed": 60000,
+    "state": "idle",
+    "stepsPerMm": 320,
+    "stepPos": -146560,
+    "userPosition": 422,
+    "visible": true,
+    "workplaceOffsets": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   }
+  ],
+  "backlashFactor": 10,
+  "calibration": {
+   "final": {
+    "deviation": 0,
+    "mean": 0
+   },
+   "initial": {
+    "deviation": 0,
+    "mean": 0
+   },
+   "numFactors": 0
+  },
+  "compensation": {
+   "fadeHeight": 5,
+   "file": null,
+   "liveGrid": null,
+   "meshDeviation": null,
+   "probeGrid": {
+    "axes": [
+     "X",
+     "Y"
+    ],
+    "maxs": [
+     856.8,
+     409.7
+    ],
+    "mins": [
+     23.2,
+     12.3
+    ],
+    "radius": -1,
+    "spacings": [
+     21.4,
+     19.9
+    ]
+   },
+   "skew": {
+    "compensateXY": true,
+    "tanXY": 0,
+    "tanXZ": 0,
+    "tanYZ": 0
+   },
+   "type": "none"
+  },
+  "currentMove": {
+   "acceleration": 0,
+   "deceleration": 0,
+   "distance": 0,
+   "duration": 0,
+   "extrusionRate": 0,
+   "filePosition": null,
+   "laserPwm": null,
+   "requestedSpeed": 0,
+   "topSpeed": 0
+  },
+  "extruders": [
+   {
+    "acceleration": 3000,
+    "current": 1400,
+    "driver": "20.0",
+    "printingJerk": 1800,
+    "filament": "PLA NX2 matt",
+    "filamentDiameter": 2.85,
+    "factor": 1,
+    "jerk": 1800,
+    "microstepping": {
+     "interpolated": true,
+     "value": 16
+    },
+    "nonlinear": {
+     "a": -0.0007284,
+     "b": 0.00225,
+     "upperLimit": 0.2
+    },
+    "percentCurrent": 100,
+    "percentStstCurrent": 70,
+    "phaseStep": false,
+    "position": 50.9,
+    "pressAdv": {
+     "d": null,
+     "k0": 0.05,
+     "k1": 0.05
+    },
+    "pressureAdvance": 0.05,
+    "rawPosition": 125.2,
+    "speed": 2400,
+    "state": "idle",
+    "stepsPerMm": 801
+   }
+  ],
+  "idle": {
+   "factor": 0.3,
+   "timeout": 30
+  },
+  "keepout": [],
+  "kinematics": {
+   "forwardMatrix": [
+    [
+     1,
+     -1,
+     0,
+     1
+    ],
+    [
+     0,
+     1,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     1,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     1
+    ]
+   ],
+   "inverseMatrix": [
+    [
+     1,
+     1,
+     0,
+     -1
+    ],
+    [
+     0,
+     1,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     1,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     1
+    ]
+   ],
+   "tiltCorrection": {
+    "correctionFactor": 1,
+    "lastCorrections": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "maxCorrection": 5,
+    "screwPitch": 0.5,
+    "screwX": [
+     -99.6,
+     -99.6,
+     940.4,
+     940.4
+    ],
+    "screwY": [
+     58.8,
+     388.5,
+     388.5,
+     58.8
+    ]
+   },
+   "name": "coreXYU",
+   "segmentation": {
+    "segmentsPerSec": 10,
+    "minSegLength": 0.1
+   }
+  },
+  "limitAxes": true,
+  "minSpeed": 30,
+  "noMovesBeforeHoming": true,
+  "motionSystems": [
+   {
+    "currentMove": {
+     "acceleration": 0,
+     "deceleration": 0,
+     "distance": 0,
+     "duration": 0,
+     "extrusionRate": 0,
+     "filePosition": null,
+     "requestedSpeed": 0,
+     "topSpeed": 0
+    },
+    "currentObject": null,
+    "currentTool": -1,
+    "nextTool": -1,
+    "previousTool": 0,
+    "printingAcceleration": 4000,
+    "restorePoints": [
+     {
+      "coords": [
+       0,
+       0,
+       0,
+       0
+      ],
+      "extruderPos": 0,
+      "fanPwm": 0,
+      "feedRate": 3000,
+      "gCommandNumber": -1,
+      "ioBits": 0,
+      "laserPwm": null,
+      "toolNumber": -1
+     },
+     {
+      "coords": [
+       806.153,
+       20,
+       150,
+       422
+      ],
+      "extruderPos": 82,
+      "fanPwm": 0.5,
+      "feedRate": 1800,
+      "gCommandNumber": 1,
+      "ioBits": 0,
+      "laserPwm": null,
+      "toolNumber": 0
+     },
+     {
+      "coords": [
+       800,
+       20,
+       150,
+       422
+      ],
+      "extruderPos": 120.4,
+      "fanPwm": 0,
+      "feedRate": 1800,
+      "gCommandNumber": -1,
+      "ioBits": 0,
+      "laserPwm": null,
+      "toolNumber": 0
+     },
+     {
+      "coords": [
+       0,
+       0,
+       0,
+       0
+      ],
+      "extruderPos": 0,
+      "fanPwm": 0,
+      "feedRate": 3000,
+      "gCommandNumber": -1,
+      "ioBits": 0,
+      "laserPwm": null,
+      "toolNumber": -1
+     },
+     {
+      "coords": [
+       0,
+       0,
+       0,
+       0
+      ],
+      "extruderPos": 0,
+      "fanPwm": 0,
+      "feedRate": 3000,
+      "gCommandNumber": -1,
+      "ioBits": 0,
+      "laserPwm": null,
+      "toolNumber": -1
+     },
+     {
+      "coords": [
+       0,
+       0,
+       0,
+       0
+      ],
+      "extruderPos": 0,
+      "fanPwm": 0,
+      "feedRate": 3000,
+      "gCommandNumber": -1,
+      "ioBits": 0,
+      "laserPwm": null,
+      "toolNumber": -1
+     }
+    ],
+    "rotation": {
+     "angle": 0,
+     "centre": [
+      0,
+      0
+     ]
+    },
+    "speedFactor": 1,
+    "travelAcceleration": 6000,
+    "userPosition": [
+     880,
+     0,
+     947,
+     422
+    ],
+    "virtualEPos": 120.3999,
+    "workplaceNumber": 0
+   }
+  ],
+  "printingAcceleration": 4000,
+  "queue": [
+   {
+    "gracePeriod": 0.01,
+    "length": 60
+   },
+   {
+    "gracePeriod": 0.01,
+    "length": 60
+   }
+  ],
+  "rotation": {
+   "angle": 0,
+   "centre": [
+    0,
+    0
+   ]
+  },
+  "shaping": {
+   "amplitudes": [
+    0.308,
+    0.494,
+    0.198
+   ],
+   "damping": 0.07,
+   "delays": [
+    0,
+    0.014741,
+    0.029484
+   ],
+   "frequency": 34,
+   "type": "zvd"
+  },
+  "speedFactor": 1,
+  "travelAcceleration": 6000,
+  "usingSCurve": false,
+  "virtualEPos": 120.3999,
+  "workplaceNumber": 0
+ },
+ "sensors": {
+  "accelerometers": [
+   {
+    "orientation": 5,
+    "points": 0,
+    "port": "20.i2c.lis",
+    "resolution": 10,
+    "runs": 0,
+    "samplingRate": 1344
+   },
+   {
+    "orientation": 25,
+    "points": 0,
+    "port": "60.i2c.lis",
+    "resolution": 14,
+    "runs": 0,
+    "samplingRate": 800
+   }
+  ],
+  "analog": [
+   {
+    "beta": 4598,
+    "c": 8.68e-08,
+    "highReading": null,
+    "lastReading": 17.33,
+    "lowReading": null,
+    "name": "bed",
+    "offsetAdj": 0,
+    "port": "temp0",
+    "r25": 100000,
+    "rRef": 2200,
+    "slopeAdj": 0,
+    "state": "ok",
+    "type": "thermistor"
+   },
+   null,
+   {
+    "beta": null,
+    "c": null,
+    "highReading": null,
+    "lastReading": 17.76,
+    "lowReading": null,
+    "name": "left",
+    "offsetAdj": 0,
+    "port": null,
+    "r25": null,
+    "rRef": null,
+    "slopeAdj": 0,
+    "state": "ok",
+    "type": "remote"
+   },
+   null,
+   {
+    "beta": null,
+    "c": null,
+    "highReading": null,
+    "lastReading": 21.4,
+    "lowReading": null,
+    "name": "SZP coil",
+    "offsetAdj": 0,
+    "port": null,
+    "r25": null,
+    "rRef": null,
+    "slopeAdj": 0,
+    "state": "ok",
+    "type": "remote"
+   }
+  ],
+  "endstops": [
+   {
+    "highEnd": true,
+    "probe": null,
+    "triggered": false,
+    "type": "motorStallEncoder"
+   },
+   {
+    "highEnd": false,
+    "probe": null,
+    "triggered": false,
+    "type": "motorStallEncoder"
+   },
+   {
+    "highEnd": true,
+    "probe": null,
+    "triggered": false,
+    "type": "motorStallIndividual"
+   },
+   {
+    "highEnd": true,
+    "probe": null,
+    "triggered": false,
+    "type": "motorStallEncoder"
+   }
+  ],
+  "filamentMonitors": [
+   {
+    "agc": 85,
+    "calibrated": null,
+    "configured": {
+     "allMoves": false,
+     "mmPerRev": 25.3,
+     "percentMax": 180,
+     "percentMin": 60,
+     "sampleDistance": 5
+    },
+    "avgPercentage": null,
+    "lastPercentage": null,
+    "maxPercentage": null,
+    "minPercentage": null,
+    "position": 779,
+    "totalExtrusion": 35,
+    "enabled": true,
+    "enableMode": 1,
+    "filamentPresent": null,
+    "status": "ok",
+    "type": "rotatingMagnet"
+   }
+  ],
+  "gpIn": [
+   {
+    "value": 1
+   },
+   {
+    "value": 1
+   },
+   {
+    "value": 1
+   },
+   {
+    "value": 1
+   },
+   {
+    "value": 1
+   }
+  ],
+  "probes": [
+   {
+    "calibrationTemperature": 25,
+    "deployedByUser": false,
+    "disablesHeaters": false,
+    "diveHeight": 6,
+    "diveHeights": [
+     6,
+     6
+    ],
+    "isCalibrated": false,
+    "lastStopHeight": 0,
+    "loadCell": null,
+    "maxProbeCount": 1,
+    "measuredHeight": null,
+    "offsets": [
+     23.2,
+     12.3,
+     -3,
+     0
+    ],
+    "recoveryTime": 0.5,
+    "scanCoefficients": [
+     -2.8735182e-16,
+     -2.8735182e-16,
+     -2.8735182e-16,
+     -2.8735182e-16
+    ],
+    "speeds": [
+     6000,
+     200,
+     18000
+    ],
+    "temperatureCoefficients": [
+     0,
+     0
+    ],
+    "threshold": 9000,
+    "tolerance": 0.03,
+    "touchMode": {
+     "active": false,
+     "speed": 200,
+     "threshold": 0.5,
+     "triggerHeight": -0.1
+    },
+    "travelSpeed": 60000,
+    "triggerHeight": 3,
+    "type": 11,
+    "value": [
+     8468
+    ]
+   }
+  ]
+ },
+ "spindles": [
+  {
+   "active": null,
+   "canReverse": null,
+   "current": null,
+   "frequency": null,
+   "idlePwm": null,
+   "max": null,
+   "maxPwm": null,
+   "min": null,
+   "minPwm": null,
+   "state": "unconfigured",
+   "type": null
+  },
+  {
+   "active": null,
+   "canReverse": null,
+   "current": null,
+   "frequency": null,
+   "idlePwm": null,
+   "max": null,
+   "maxPwm": null,
+   "min": null,
+   "minPwm": null,
+   "state": "unconfigured",
+   "type": null
+  },
+  {
+   "active": null,
+   "canReverse": null,
+   "current": null,
+   "frequency": null,
+   "idlePwm": null,
+   "max": null,
+   "maxPwm": null,
+   "min": null,
+   "minPwm": null,
+   "state": "unconfigured",
+   "type": null
+  },
+  {
+   "active": null,
+   "canReverse": null,
+   "current": null,
+   "frequency": null,
+   "idlePwm": null,
+   "max": null,
+   "maxPwm": null,
+   "min": null,
+   "minPwm": null,
+   "state": "unconfigured",
+   "type": null
+  }
+ ],
+ "state": {
+  "atxPower": true,
+  "atxPowerPort": "out0",
+  "beep": null,
+  "currentTool": -1,
+  "deferredPowerDown": false,
+  "displayMessage": "",
+  "gpOut": [
+   null,
+   null,
+   null,
+   {
+    "freq": 500,
+    "pwm": 1
+   },
+   null,
+   null,
+   {
+    "freq": 50,
+    "pwm": 0
+   }
+  ],
+  "laserPwm": null,
+  "logFile": "0:/sys/eventlog.log",
+  "logLevel": "info",
+  "messageBox": null,
+  "machineMode": "FFF",
+  "macroRestarted": false,
+  "msUpTime": 802,
+  "nextTool": -1,
+  "pluginsStarted": true,
+  "powerFailScript": "",
+  "previousTool": 0,
+  "restorePoints": [
+   {
+    "coords": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "extruderPos": 0,
+    "fanPwm": 0,
+    "feedRate": 3000,
+    "gCommandNumber": -1,
+    "ioBits": 0,
+    "laserPwm": null,
+    "toolNumber": -1
+   },
+   {
+    "coords": [
+     806.153,
+     20,
+     150,
+     422
+    ],
+    "extruderPos": 82,
+    "fanPwm": 0.5,
+    "feedRate": 1800,
+    "gCommandNumber": 1,
+    "ioBits": 0,
+    "laserPwm": null,
+    "toolNumber": 0
+   },
+   {
+    "coords": [
+     800,
+     20,
+     150,
+     422
+    ],
+    "extruderPos": 120.4,
+    "fanPwm": 0,
+    "feedRate": 1800,
+    "gCommandNumber": -1,
+    "ioBits": 0,
+    "laserPwm": null,
+    "toolNumber": 0
+   },
+   {
+    "coords": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "extruderPos": 0,
+    "fanPwm": 0,
+    "feedRate": 3000,
+    "gCommandNumber": -1,
+    "ioBits": 0,
+    "laserPwm": null,
+    "toolNumber": -1
+   },
+   {
+    "coords": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "extruderPos": 0,
+    "fanPwm": 0,
+    "feedRate": 3000,
+    "gCommandNumber": -1,
+    "ioBits": 0,
+    "laserPwm": null,
+    "toolNumber": -1
+   },
+   {
+    "coords": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "extruderPos": 0,
+    "fanPwm": 0,
+    "feedRate": 3000,
+    "gCommandNumber": -1,
+    "ioBits": 0,
+    "laserPwm": null,
+    "toolNumber": -1
+   }
+  ],
+  "startupError": null,
+  "status": "idle",
+  "thisActive": null,
+  "thisInput": null,
+  "time": "2026-11-30T10:16:11",
+  "upTime": 159314
+ },
+ "tools": [
+  {
+   "active": [
+    0
+   ],
+   "axes": [
+    [
+     0
+    ],
+    [
+     1
+    ],
+    [
+     2
+    ]
+   ],
+   "extruders": [
+    0
+   ],
+   "fans": [
+    0
+   ],
+   "feedForward": [
+    0.03
+   ],
+   "feedForwardAdvance": 0,
+   "feedForwardPwm": [
+    0.03
+   ],
+   "feedForwardTemp": [
+    0
+   ],
+   "filamentExtruder": 0,
+   "heaters": [
+    1
+   ],
+   "isRetracted": true,
+   "mix": [
+    1
+   ],
+   "name": "",
+   "number": 0,
+   "offsets": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "offsetsProbed": 15,
+   "retraction": {
+    "extraRestart": 0,
+    "length": 0.1,
+    "speed": 18.3,
+    "unretractSpeed": 14,
+    "zHop": 0.1
+   },
+   "spindle": -1,
+   "spindleRpm": 0,
+   "standby": [
+    0
+   ],
+   "state": "standby"
+  }
+ ]
+}
