@@ -114,6 +114,7 @@ internal sealed partial class FakeGCodes
 
         _clockMs = _motionEndMs = (long)(Model.GetNumber("state.upTime") ?? 0) * 1000 + (long)(Model.GetNumber("state.msUpTime") ?? 0);
         _actualZHops.Clear();
+        ResetFollowedMonitors();
         _newToolNumber = CurrentToolNumber;
         _toolChangeParam = DefaultToolChangeParam;
     }
@@ -195,6 +196,16 @@ internal sealed partial class FakeGCodes
         [.. Enumerable.Range(0, Model.GetCount($"tools[{tool}].{field}")).Select(i => (int)(Model.GetNumber($"tools[{tool}].{field}[{i}]") ?? 0))];
 
     /// <summary>
+    /// Axes that a tool maps X (0) or Y (1) to, tools[].axes (Tool.cpp:110) as Tool::GetXAxes and GetYAxes return them (Tool.cpp:345-353). A model
+    /// without the mapping gets the default of X and Y (DefaultXAxisMapping, RepRapFirmware.h:621)
+    /// </summary>
+    private int[] ToolAxes(int tool, int letter, int defaultAxis)
+    {
+        int count = Model.GetCount($"tools[{tool}].axes[{letter}]");
+        return (count == 0) ? [defaultAxis] : [.. Enumerable.Range(0, count).Select(i => (int)(Model.GetNumber($"tools[{tool}].axes[{letter}][{i}]") ?? defaultAxis))];
+    }
+
+    /// <summary>
     /// Retraction setting of a tool, see tools[].retraction (Tool.cpp:131-136)
     /// </summary>
     private double GetRetraction(int tool, string field) => Model.GetNumber($"tools[{tool}].retraction.{field}") ?? 0.0;
@@ -209,14 +220,19 @@ internal sealed partial class FakeGCodes
     }
 
     /// <summary>
-    /// Move an extruder, see move.extruders[].position (Move.cpp:305), which RRF reads from the position of the drive
+    /// Move an extruder, see move.extruders[].position (Move.cpp:305), which RRF reads from the position of the drive. A filament monitor that follows
+    /// the feed measures the move (<see cref="FeedFilamentMonitor"/>)
     /// </summary>
-    private void MoveExtruder(int extruder, double amount)
+    /// <param name="extruder">Extruder</param>
+    /// <param name="amount">Extrusion in mm</param>
+    /// <param name="printingMove">Whether the move is a printing move, which moves X or Y and extrudes forward (DDA.cpp:491)</param>
+    private void MoveExtruder(int extruder, double amount, bool printingMove = false)
     {
         if (Model.HasValue($"move.extruders[{extruder}]"))
         {
             double position = Model.GetNumber($"move.extruders[{extruder}].position") ?? 0.0;
             Model.SetLive($"move.extruders[{extruder}].position", ToModelNumber(position + amount));
+            FeedFilamentMonitor(extruder, amount, printingMove);
         }
     }
 
@@ -237,6 +253,15 @@ internal sealed partial class FakeGCodes
             int or uint or long or double => Convert.ToDouble(value, CultureInfo.InvariantCulture),
             _ => throw new FakeExpressionException($"{FakeExpressionContext.GapPrefix}parameter '{letter}' of type {value?.GetType().Name ?? "null"} where a number is expected is not emulated")
         };
+    }
+
+    /// <summary>
+    /// Get a float parameter that must be greater than zero, see GCodeBuffer::GetPositiveFValue (GCodeBuffer.cpp:601-611)
+    /// </summary>
+    private double GetPositiveFloat(FakeGCodeBuffer gb, FakeCode code, char letter)
+    {
+        double value = GetFloat(gb, code, letter);
+        return (value > 0.0) ? value : throw new FakeExpressionException("value must be greater than zero");
     }
 
     /// <summary>
@@ -370,12 +395,29 @@ internal sealed partial class FakeGCodes
                         result = HandleResult(gb, CodeResult.Ok, string.Empty);
                         return true;
 
+                    case 92:
+                        result = SetStepsPerMm(gb, code);
+                        return true;
+
                     case 116:
                         result = WaitForTemperatures(gb, code);
                         return true;
 
                     case 207:
                         result = SetFirmwareRetraction(gb, code);
+                        return true;
+
+                    case 220:
+                        result = SetSpeedFactor(gb, code);
+                        return true;
+
+                    case 221:
+                        result = SetExtrusionFactor(gb, code);
+                        return true;
+
+                    case 309:
+                        // GCodes2.cpp:3168-3173
+                        result = SetFeedForward(gb, code);
                         return true;
 
                     case 400:
@@ -385,6 +427,26 @@ internal sealed partial class FakeGCodes
 
                     case 568:
                         result = SetToolHeaters(gb, code);
+                        return true;
+
+                    case 572:
+                        // GCodes2.cpp:4075-4077
+                        result = ConfigurePressureAdvance(gb, code);
+                        return true;
+
+                    case 591:
+                        // GCodes2.cpp:4168-4174
+                        result = ConfigureFilamentMonitor(gb, code);
+                        return true;
+
+                    case 701:
+                        // GCodes2.cpp:4521-4523
+                        result = LoadFilament(gb, code);
+                        return true;
+
+                    case 702:
+                        // GCodes2.cpp:4525-4527
+                        result = UnloadFilament(gb, code);
                         return true;
 
                     case 703:
@@ -407,7 +469,8 @@ internal sealed partial class FakeGCodes
     /// not emulated. Axes that the code does not name keep their position, also with R (GCodes.cpp:2608-2614). A move of an axis that is not homed fails
     /// with "insufficient axes homed" after F has been taken (GCodes.cpp:2634-2684), as with M564 H1, the default; M564 and the kinematics that need
     /// fewer axes homed are not emulated. Not emulated either: the special move types H2 to H4 (H1 is the homing move, see <see cref="HandleCode"/>),
-    /// axis limits (M208, M564), M220/M221, volumetric extrusion, cold extrusion and the warning about extruding without a tool
+    /// axis limits (M208, M564), volumetric extrusion, cold extrusion and the warning about extruding without a tool. M220 and M221 apply as in RRF, see
+    /// <see cref="SetSpeedFactor"/> and <see cref="SetExtrusionFactor"/>
     /// </summary>
     private ActResult DoStraightMove(FakeGCodeBuffer gb, FakeCode code)
     {
@@ -469,6 +532,9 @@ internal sealed partial class FakeGCodes
             throw new FakeExpressionException("insufficient axes homed");
         }
 
+        // M220 and M221 apply to a move that names an axis, unless a system macro runs it (applyM220M221, GCodes.cpp:2166)
+        bool applyM220M221 = axesMentioned && !ms.RunningSystemMacro;
+
         // GCodes.cpp:2204-2303: one E value is shared by the drives of the current tool in the ratio of its mix. Without a tool there is no extrusion
         double extrusion = 0.0;
         if (code.HasParameter('E'))
@@ -497,13 +563,18 @@ internal sealed partial class FakeGCodes
                     VirtualExtruderPosition = moveArg;
                 }
 
+                // A printing move moves an X or Y axis of the tool and extrudes forward (DDA.cpp:331-337, :491). It matters only to the filament monitors
+                int[] xyAxes = [.. ToolAxes(tool, 0, 0), .. ToolAxes(tool, 1, 1)];
+                bool xyMoving = xyAxes.Any(axis => axis < numAxes && target[axis] != GetUserPosition(axis));
                 int[] drives = GetToolInts(tool, "extruders");
                 for (int i = 0; i < drives.Length; i++)
                 {
                     double mix = Model.GetNumber($"tools[{tool}].mix[{i}]") ?? 0.0;
                     if (mix != 0.0)
                     {
-                        MoveExtruder(drives[i], requested * mix);
+                        // The cooked amount takes the extrusion factor of M221 (GCodes.cpp:2288-2290)
+                        double cooked = requested * mix * (applyM220M221 ? ExtrusionFactor(drives[i]) : 1.0);
+                        MoveExtruder(drives[i], cooked, xyMoving && cooked > 0.0);
                     }
                 }
                 extrusion = Math.Abs(requested);
@@ -518,11 +589,13 @@ internal sealed partial class FakeGCodes
             }
         }
 
-        // An extruder-only move runs at the feed rate of the filament (GCodes.cpp:2299-2303 with a mix of 1)
+        // An extruder-only move runs at the feed rate of the filament (GCodes.cpp:2299-2303 with a mix of 1). The speed factor of M220 scales the feed
+        // rate (GCodes.cpp:2184-2188)
         double length = axesMentioned ? Math.Sqrt(squaredDistance) : extrusion;
-        if (ms.FeedRate > 0.0)
+        double feedRate = ms.FeedRate * (applyM220M221 ? Model.GetNumber("move.speedFactor") ?? 1.0 : 1.0);
+        if (feedRate > 0.0)
         {
-            QueueMotion(length / (ms.FeedRate / 60.0));
+            QueueMotion(length / (feedRate / 60.0));
         }
         return HandleResult(gb, CodeResult.Ok, string.Empty);
     }
@@ -1045,6 +1118,7 @@ internal sealed partial class FakeGCodes
         _newToolNumber = -1;
         _toolChangeParam = DefaultToolChangeParam;
         _motionEndMs = _clockMs;
+        ResetFollowedMonitors();
     }
 
     /// <summary>

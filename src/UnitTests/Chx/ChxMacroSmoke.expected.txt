@@ -11,7 +11,7 @@ macros/meltingplot/calibration/magnetic-table | Passed
 macros/meltingplot/calibration/nle | Passed
 macros/meltingplot/calibration/pressure-advance | Passed
 macros/meltingplot/calibration/z-height | FakeGap | G1 H2 Z-5 F600 (special move type) | G1 H2 Z5 F600 (special move type)
-macros/meltingplot/maintenance/change-filament | FakeGap | M702 (filament load and unload macros, GCodes.cpp:4890-4955)
+macros/meltingplot/maintenance/change-filament | ChxWaits | waits in sys/meltingplot/filament/load-procedure.g:97 on HTTP in the loop of line 81 (while true)
 macros/meltingplot/maintenance/create-filament-profile | Passed
 macros/meltingplot/maintenance/drive-cleaner | Passed
 macros/meltingplot/maintenance/edit-spool-catalog | Passed
@@ -71,7 +71,7 @@ sys/meltingplot/filament-profile/find-calibration-file.g | Passed
 sys/meltingplot/filament-profile/read-index.g | Passed
 sys/meltingplot/filament-profile/regenerate.g | Passed
 sys/meltingplot/filament-profile/store-index.g | Passed
-sys/meltingplot/filament/end-mfm-calibration.g | Passed
+sys/meltingplot/filament/end-mfm-calibration.g | Passed | first error: in file 0:/sys/meltingplot/filament/end-mfm-calibration.g line 25: M591: unknown parameter 'D'
 sys/meltingplot/filament/load-procedure.g | Passed
 sys/meltingplot/filament/mfm-flow-bias.g | Passed
 sys/meltingplot/filament/mfm-recovery.g | FakeGap | G1 E-15 F120 (extrusion without a tool, displayNoToolWarning) | G1 E40 F60 (extrusion without a tool, displayNoToolWarning)

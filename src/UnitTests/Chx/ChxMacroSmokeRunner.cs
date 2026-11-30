@@ -194,8 +194,7 @@ public sealed class ChxSmokeRun
 /// The fake firmware emulates printing and the machine (<see cref="FakeFirmware.FakeFirmware.EmulatePrinting"/>,
 /// <see cref="FakeFirmware.FakeFirmware.EmulateMachine"/>). The runner adds what RRF does for the codes that run macros and that the fake has no
 /// emulation of: G28 homes with the homing files (<see cref="FakeReply.Home"/>), G29 without S runs mesh.g (GCodes2.cpp:447), G32 runs bed.g
-/// (GCodes2.cpp:547), M240 runs M240.g (TryMacroFile, GCodes2.cpp:4934-4940). M701 and M702 (filaments/&lt;name&gt;/load.g and unload.g,
-/// GCodes.cpp:4890-4955) are noted as gaps.
+/// (GCodes2.cpp:547), M240 runs M240.g (TryMacroFile, GCodes2.cpp:4934-4940). M701 and M702 are emulated by the fake (FakeGCodesFilament.cs).
 /// </para>
 /// <para>
 /// Classes, the first that applies:
@@ -410,19 +409,6 @@ public static class ChxMacroSmokeRunner
 
         // M240 is no RRF code, so TryMacroFile runs M240.g (GCodes2.cpp:4934-4940, :4955-4973)
         firmware.OnCode("M240", _ => FakeReply.CallMacro("M240.g"));
-
-        // M701 and M702 run the load.g and unload.g of a filament (GCodes.cpp:4890-4955), which the fake does not emulate
-        foreach (string command in new[] { "M701", "M702" })
-        {
-            firmware.OnCode(command, code =>
-            {
-                lock (run.Gaps)
-                {
-                    run.Gaps.Add($"{command} (filament load and unload macros, GCodes.cpp:4890-4955)");
-                }
-                return null;
-            });
-        }
     }
 
     /// <summary>

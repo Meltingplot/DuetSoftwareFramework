@@ -402,4 +402,281 @@ public class FakeFirmwareMachineTests
         Assert.That(Model.GetBool("tools[0].isRetracted"), Is.False);
         Assert.That(Number("move.extruders[0].position"), Is.EqualTo(-1), "The stop unretracted");
     }
+
+    /// <summary>
+    /// Write a macro of a filament profile, 0:/filaments/name/file
+    /// </summary>
+    private void WriteFilamentMacro(string filament, string fileName, string content)
+    {
+        Directory.CreateDirectory(Path.Combine(Host.BaseDirectory, "filaments", filament));
+        System.IO.File.WriteAllText(Path.Combine(Host.BaseDirectory, "filaments", filament, fileName), content);
+    }
+
+    /// <summary>
+    /// M701 and M702 (GCodes.cpp:4861-4952) need a tool, report the loaded filament without S, refuse another filament while one is loaded and do nothing
+    /// for the loaded one. The filament changes when the state machine takes the step after load.g or unload.g (GCodes4.cpp:1862-1886), so unload.g still
+    /// sees the old filament and load.g none. P0 leaves the macro out (GCodeBuffer::TryGetBValue), M702 without a filament does nothing
+    /// </summary>
+    [Test]
+    public async Task M701AndM702ChangeTheFilamentAfterTheirMacros()
+    {
+        await StartAsync();
+        Assert.That(await Host.ExecuteAsync("M701 S\"PETG\""), Does.Contain("No tool selected"));
+        await Host.ExecuteAsync("T0 P0");
+        Assert.That(await Host.ExecuteAsync("M701"), Does.Contain("Loaded filament in the selected tool: PLA"));
+        Assert.That(await Host.ExecuteAsync("M701 S\"PETG\""), Does.Contain("Unload the current filament before you attempt to load another one"));
+        await Host.ExecuteAsync("M701 S\"pla\"");
+        Assert.That(MacroRequests(CodeChannel.HTTP), Is.Empty, "M701 of the loaded filament ran load.g");
+
+        // Each macro records in the retraction settings whether it saw the filament it changes
+        WriteFilamentMacro("PLA", "unload.g", "M207 S{move.extruders[0].filament == \"PLA\" ? 1 : 2}\n");
+        WriteFilamentMacro("PETG", "load.g", "M207 R{move.extruders[0].filament == \"\" ? 1 : 2}\n");
+        await Host.ExecuteAsync("M702");
+        Assert.That(MacroRequests(CodeChannel.HTTP), Is.EqualTo(new[] { "0:/filaments/PLA/unload.g" }));
+        Assert.That(Model.GetString("move.extruders[0].filament"), Is.Empty);
+        Assert.That(Number("tools[0].retraction.length"), Is.EqualTo(1), "unload.g did not see the filament it unloads");
+        await Host.ExecuteAsync("M702");
+        Assert.That(MacroRequests(CodeChannel.HTTP), Has.Length.EqualTo(1), "M702 without a filament ran a macro");
+        Assert.That(await Host.ExecuteAsync("M701"), Does.Contain("No filament loaded in the selected tool"));
+
+        Assert.That(await Host.ExecuteAsync("M701 S\"PE,TG\""), Does.Contain("Filament names must not contain commas"));
+        await Host.ExecuteAsync("M701 S\"PETG\"");
+        Assert.That(MacroRequests(CodeChannel.HTTP), Is.EqualTo(new[] { "0:/filaments/PLA/unload.g", "0:/filaments/PETG/load.g" }));
+        Assert.That(Model.GetString("move.extruders[0].filament"), Is.EqualTo("PETG"));
+        Assert.That(Number("tools[0].retraction.extraRestart"), Is.EqualTo(1), "load.g saw a filament");
+
+        await Host.ExecuteAsync("M702 P0");
+        Assert.That(Model.GetString("move.extruders[0].filament"), Is.Empty);
+        await Host.ExecuteAsync("M701 S\"ABS\" P0");
+        Assert.That(Model.GetString("move.extruders[0].filament"), Is.EqualTo("ABS"));
+        Assert.That(MacroRequests(CodeChannel.HTTP), Has.Length.EqualTo(2), "P0 ran a macro");
+        Assert.That(Firmware.GetUnemulated(), Is.Empty);
+    }
+
+    /// <summary>
+    /// M92 E (GCodes2.cpp:1739-1758): one value for every extruder (GCodeBuffer::GetFloatArray with doPad), S converts from that microstepping to the
+    /// current one (Move2.cpp:162-178), the value is at least MinimumStepsPerMm (Configuration.h:45). AdjustEndpoint (GCodes.cpp:351-362) leaves the
+    /// extruder position at 0
+    /// </summary>
+    [Test]
+    public async Task M92ESetsTheStepsPerMmAndZeroesTheExtruderPosition()
+    {
+        await StartAsync(model =>
+        {
+            model.Set("move.extruders[0].stepsPerMm", 420);
+            model.Set("move.extruders[0].microstepping", JsonNode.Parse("""{ "interpolated": true, "value": 16 }"""));
+        });
+        await Host.ExecuteAsync("T0 P0");
+        await Host.ExecuteAsync("M83");
+        await Host.ExecuteAsync("G1 E5 F600");
+        Assert.That(Number("move.extruders[0].position"), Is.EqualTo(5));
+
+        await Host.ExecuteAsync("M92 E831");
+        Assert.That(Number("move.extruders[0].stepsPerMm"), Is.EqualTo(831));
+        Assert.That(Number("move.extruders[0].position"), Is.Zero);
+        await Host.ExecuteAsync("M92 E415 S8");
+        Assert.That(Number("move.extruders[0].stepsPerMm"), Is.EqualTo(830));
+        await Host.ExecuteAsync("M92 E0");
+        Assert.That(Number("move.extruders[0].stepsPerMm"), Is.EqualTo(0.01));
+        Assert.That(Firmware.GetUnemulated(), Is.Empty);
+    }
+
+    /// <summary>
+    /// M220 (GCodes2.cpp:2883-2910) and M221 (GCodes2.cpp:2912-2950) set move.speedFactor and move.extruders[].factor (Move.cpp:196, :292). They apply to
+    /// moves that name an axis outside system macros (GCodes.cpp:2166): the feed rate (GCodes.cpp:2184-2188) and the extrusion (GCodes.cpp:2288-2290).
+    /// An extruder-only move and a move of a tool change macro (GCodes.cpp:3848-3866) keep their values
+    /// </summary>
+    [Test]
+    public async Task M220AndM221ScaleTheMovesWithAxesOutsideSystemMacros()
+    {
+        await StartAsync();
+        Assert.That(await Host.ExecuteAsync("M221 S95"), Does.Contain("No tool selected"));
+        Assert.That(await Host.ExecuteAsync("M220 S0.5"), Does.Contain("Invalid speed factor"));
+        Assert.That(await Host.ExecuteAsync("M220 S-1"), Does.Contain("value must be greater than zero"));
+        await Host.ExecuteAsync("M221 D0 S250");
+        Assert.That(Number("move.extruders[0].factor"), Is.EqualTo(2));
+        Host.WriteMacro("tpost0.g", "G1 X10 E2 F600\n");
+        await Host.ExecuteAsync("M220 S50");
+        await Host.ExecuteAsync("M221 D0 S50");
+        Assert.That(Number("move.speedFactor"), Is.EqualTo(0.5));
+        Assert.That(Number("move.extruders[0].factor"), Is.EqualTo(0.5));
+        await Host.ExecuteAsync("M83");
+        await Host.ExecuteAsync("T0");
+        Assert.That(Number("move.extruders[0].position"), Is.EqualTo(2), "tpost0.g took the extrusion factor");
+
+        await Host.ExecuteAsync("M400");
+        long start = Firmware.MachineClockMilliseconds;
+        await Host.ExecuteAsync("G1 X40 E2 F600");
+        await Host.ExecuteAsync("M400");
+        Assert.That(Number("move.extruders[0].position"), Is.EqualTo(3));
+        Assert.That(Firmware.MachineClockMilliseconds - start, Is.EqualTo(6000), "30 mm at half of 600 mm/min");
+        await Host.ExecuteAsync("G1 E2");
+        Assert.That(Number("move.extruders[0].position"), Is.EqualTo(5), "An extruder-only move took the extrusion factor");
+
+        await Host.ExecuteAsync("M221 S80");
+        Assert.That(Number("move.extruders[0].factor"), Is.EqualTo(0.8));
+        Assert.That(Firmware.GetUnemulated(), Is.Empty);
+    }
+
+    /// <summary>
+    /// M572 with one value (Move2.cpp:262-358): no negative value, the extruders of D or of the current tool, k0 = k1 and an infinite d, which the object
+    /// model shows as null (ExtruderShaper.cpp:22-24, ObjectModel.cpp:1662-1665), and the obsolete pressureAdvance (Move.cpp:307)
+    /// </summary>
+    [Test]
+    public async Task M572SetsThePressureAdvanceOfTheToolOrOfD()
+    {
+        await StartAsync();
+        Assert.That(await Host.ExecuteAsync("M572 S-0.1"), Does.Contain("pressure advance values must be non-negative"));
+        Assert.That(await Host.ExecuteAsync("M572 S0.05"), Does.Contain("No tool selected"));
+        await Host.ExecuteAsync("T0 P0");
+        await Host.ExecuteAsync("M572 S0.05");
+        Assert.That(Number("move.extruders[0].pressAdv.k0"), Is.EqualTo(0.05));
+        Assert.That(Number("move.extruders[0].pressAdv.k1"), Is.EqualTo(0.05));
+        Assert.That(Model.Get("move.extruders[0].pressAdv.d"), Is.Null);
+        Assert.That(Number("move.extruders[0].pressureAdvance"), Is.EqualTo(0.05));
+        Assert.That(await Host.ExecuteAsync("M572 D1 S0.1"), Does.Contain("Invalid extruder number '1'"));
+        await Host.ExecuteAsync("M572 D0 S0.02");
+        Assert.That(Number("move.extruders[0].pressureAdvance"), Is.EqualTo(0.02));
+        Assert.That(Firmware.GetUnemulated(), Is.Empty);
+    }
+
+    /// <summary>
+    /// M309 (GCodes2.cpp:3168-3173, Tool.cpp:950-986): the tool of P or the current one (GCodes.cpp:4136-4158), S and T padded to the heaters of the tool,
+    /// A in ms, reported as tools[].feedForwardPwm, the obsolete feedForward, feedForwardTemp and feedForwardAdvance (Tool.cpp:113-116)
+    /// </summary>
+    [Test]
+    public async Task M309SetsTheFeedForwardOfATool()
+    {
+        await StartAsync();
+        Assert.That(await Host.ExecuteAsync("M309 S0.1"), Does.Contain("No tool number given and no current tool"));
+        Assert.That(await Host.ExecuteAsync("M309 P1 S0.1"), Does.Contain("Invalid tool number"));
+        await Host.ExecuteAsync("M309 P0 S0.04 T30 A120");
+        Assert.That(Number("tools[0].feedForwardPwm[0]"), Is.EqualTo(0.04));
+        Assert.That(Number("tools[0].feedForward[0]"), Is.EqualTo(0.04));
+        Assert.That(Number("tools[0].feedForwardTemp[0]"), Is.EqualTo(30));
+        Assert.That(Number("tools[0].feedForwardAdvance"), Is.EqualTo(120));
+        await Host.ExecuteAsync("T0 P0");
+        await Host.ExecuteAsync("M309 S0.02");
+        Assert.That(Number("tools[0].feedForwardPwm[0]"), Is.EqualTo(0.02));
+        Assert.That(Number("tools[0].feedForwardTemp[0]"), Is.EqualTo(30), "S changed T");
+        Assert.That(Firmware.GetUnemulated(), Is.Empty);
+    }
+
+    /// <summary>
+    /// M591 for a rotating magnet monitor (GCodes2.cpp:4168-4173, FilamentMonitor.cpp:205-275, RotatingMagnetFilamentMonitor.cpp:129-174): D first, C only
+    /// with P, P0 deletes the monitor, P3 without C deletes it and fails (FilamentMonitor.cpp:225-230, :283), P3 with C creates one with the defaults
+    /// (RotatingMagnetFilamentMonitor.h:39-42), and an extruder without a monitor reports that
+    /// </summary>
+    [Test]
+    public async Task M591ConfiguresARotatingMagnetMonitor()
+    {
+        await StartAsync(model => model.Set("sensors", JsonNode.Parse("""{ "filamentMonitors": [ null ] }""")));
+        Assert.That(await Host.ExecuteAsync("M591 C\"20.io0.in\""), Does.Contain("missing parameter 'D'"));
+        Assert.That(await Host.ExecuteAsync("M591 D0 C\"20.io0.in\""), Does.Contain("missing parameter 'P'"));
+        Assert.That(await Host.ExecuteAsync("M591 D1 S1"), Does.Contain("parameter 'D' too high"));
+        Assert.That(await Host.ExecuteAsync("M591 D0 S1"), Does.Contain("Extruder 0 has no filament sensor"));
+
+        await Host.ExecuteAsync("M591 D0 P3 C\"20.io0.in\" S1");
+        Assert.That(Model.GetString("sensors.filamentMonitors[0].type"), Is.EqualTo("rotatingMagnet"));
+        Assert.That(Number("sensors.filamentMonitors[0].enableMode"), Is.EqualTo(1));
+        Assert.That(Model.GetBool("sensors.filamentMonitors[0].enabled"), Is.True);
+        Assert.That(Number("sensors.filamentMonitors[0].configured.mmPerRev"), Is.EqualTo(25.1));
+        Assert.That(Number("sensors.filamentMonitors[0].configured.percentMin"), Is.EqualTo(60));
+        Assert.That(Number("sensors.filamentMonitors[0].configured.percentMax"), Is.EqualTo(160));
+        Assert.That(Number("sensors.filamentMonitors[0].configured.sampleDistance"), Is.EqualTo(3));
+        Assert.That(Model.GetBool("sensors.filamentMonitors[0].configured.allMoves"), Is.False);
+
+        await Host.ExecuteAsync("M591 D0 L25.3 E5 R70:180 A1 S2");
+        Assert.That(Number("sensors.filamentMonitors[0].enableMode"), Is.EqualTo(2));
+        Assert.That(Number("sensors.filamentMonitors[0].configured.mmPerRev"), Is.EqualTo(25.3));
+        Assert.That(Number("sensors.filamentMonitors[0].configured.sampleDistance"), Is.EqualTo(5));
+        Assert.That(Number("sensors.filamentMonitors[0].configured.percentMin"), Is.EqualTo(70));
+        Assert.That(Number("sensors.filamentMonitors[0].configured.percentMax"), Is.EqualTo(180));
+        Assert.That(Model.GetBool("sensors.filamentMonitors[0].configured.allMoves"), Is.True);
+        await Host.ExecuteAsync("M591 D0 S0");
+        Assert.That(Model.GetBool("sensors.filamentMonitors[0].enabled"), Is.False);
+
+        await Host.ExecuteAsync("M591 D0 P0");
+        Assert.That(Model.Get("sensors.filamentMonitors[0]"), Is.Null);
+        await Host.ExecuteAsync("M591 D0 P3 C\"20.io0.in\"");
+        Assert.That(Model.Get("sensors.filamentMonitors[0]"), Is.Not.Null);
+        Assert.That(await Host.ExecuteAsync("M591 D0 P3"), Does.Contain("missing parameter 'C'"));
+        Assert.That(Model.Get("sensors.filamentMonitors[0]"), Is.Null, "P3 without C kept the old monitor");
+        Assert.That(Firmware.GetUnemulated(), Is.Empty);
+    }
+
+    /// <summary>
+    /// A monitor that follows the feed (FakeFirmware.FollowFilamentFeed) measures like the toolboard (Duet3Expansion 42e230588,
+    /// RotatingMagnetFilamentMonitor.cpp:484-584 and :628-651): the wheel turns with every extrusion and by hand (position in 1024 counts per revolution
+    /// of L), only printing moves count with A0 (DDA.cpp:491), the first 10 mm calibrate without live data, then avgPercentage is the ratio over all
+    /// segments and lastPercentage that of the last one. S resets the measurement, and a monitor that is not set to S2 measures only while printing
+    /// (FilamentMonitor.cpp:318-326 there)
+    /// </summary>
+    [Test]
+    public async Task FilamentMonitorFollowsTheFeed()
+    {
+        await StartAsync(model => model.Set("sensors", JsonNode.Parse("""
+            {
+                "filamentMonitors": [
+                    {
+                        "configured": { "allMoves": false, "mmPerRev": 25.1, "percentMax": 160, "percentMin": 60, "sampleDistance": 3 },
+                        "enableMode": 0, "enabled": false, "position": 100, "type": "rotatingMagnet"
+                    }
+                ]
+            }
+            """)));
+        Firmware.FollowFilamentFeed(0, 0.75);
+        await Host.ExecuteAsync("T0 P0");
+        await Host.ExecuteAsync("M83");
+        await Host.ExecuteAsync("M591 D0 S2 L32 E5");
+
+        // 7.5 mm of filament at 32 mm per revolution are 240 counts. An extruder-only move turns the wheel but is no printing move
+        await Host.ExecuteAsync("G1 E10 F600");
+        Assert.That(Number("sensors.filamentMonitors[0].position"), Is.EqualTo(340));
+        Assert.That(Model.Get("sensors.filamentMonitors[0].avgPercentage"), Is.Null);
+
+        await Host.ExecuteAsync("G1 X10 E5");
+        Assert.That(Model.Get("sensors.filamentMonitors[0].avgPercentage"), Is.Null, "Live data while calibrating");
+        await Host.ExecuteAsync("G1 X20 E5");
+        Assert.That(Number("sensors.filamentMonitors[0].position"), Is.EqualTo(580));
+        Assert.That(Number("sensors.filamentMonitors[0].avgPercentage"), Is.EqualTo(75));
+        Assert.That(Number("sensors.filamentMonitors[0].lastPercentage"), Is.EqualTo(75));
+
+        Firmware.FollowFilamentFeed(0, 0.5);
+        await Host.ExecuteAsync("G1 X30 E5");
+        Assert.That(Number("sensors.filamentMonitors[0].avgPercentage"), Is.EqualTo(67));
+        Assert.That(Number("sensors.filamentMonitors[0].lastPercentage"), Is.EqualTo(50));
+        Assert.That(Number("sensors.filamentMonitors[0].minPercentage"), Is.EqualTo(50));
+        Assert.That(Number("sensors.filamentMonitors[0].maxPercentage"), Is.EqualTo(75));
+
+        Firmware.FeedFilamentByHand(0, 16);
+        Assert.That(Number("sensors.filamentMonitors[0].position"), Is.EqualTo((660 + 512) % 1024));
+        await Host.ExecuteAsync("M591 D0 A1");
+        Assert.That(Number("sensors.filamentMonitors[0].avgPercentage"), Is.EqualTo(67), "A reset the measurement");
+
+        await Host.ExecuteAsync("M591 D0 S1");
+        Assert.That(Model.Get("sensors.filamentMonitors[0].avgPercentage"), Is.Null);
+        await Host.ExecuteAsync("G1 X40 E10");
+        await Host.ExecuteAsync("G1 X50 E10");
+        Assert.That(Model.Get("sensors.filamentMonitors[0].avgPercentage"), Is.Null, "S1 measured without a print");
+        Assert.That(Number("sensors.filamentMonitors[0].position"), Is.EqualTo((148 + 320) % 1024));
+        Assert.That(Firmware.GetUnemulated(), Is.Empty);
+    }
+
+    /// <summary>
+    /// GetMaxStackDepth reports the most frames a channel had above its base frame (GCodeBuffer::GetStackDepth, GCodeBuffer.cpp:1128-1136): each M98
+    /// pushes one (GCodeBuffer::PushState, GCodeBuffer.cpp:1139-1145)
+    /// </summary>
+    [Test]
+    public async Task MaxStackDepthCountsTheNestedMacros()
+    {
+        await StartAsync();
+        Host.WriteMacro("one.g", "M98 P\"two.g\"\n");
+        Host.WriteMacro("two.g", "M98 P\"three.g\"\n");
+        Host.WriteMacro("three.g", "G4 P0\n");
+        Assert.That(Firmware.GetMaxStackDepth(CodeChannel.HTTP), Is.Zero);
+        await Host.ExecuteAsync("M98 P\"one.g\"");
+        Assert.That(Firmware.GetMaxStackDepth(CodeChannel.HTTP), Is.EqualTo(3));
+        Assert.That(Firmware.GetMaxStackDepth(CodeChannel.Telnet), Is.Zero);
+    }
 }
