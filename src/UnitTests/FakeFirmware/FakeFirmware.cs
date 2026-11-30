@@ -811,6 +811,20 @@ public sealed partial class FakeFirmware : ILinkAdapter
     }
 
     /// <summary>
+    /// Get the largest stack depth a channel has had since the start of the firmware, see <see cref="FakeGCodeBuffer.MaxStackDepthReached"/>. RRF refuses
+    /// a push at 10 frames above the base frame (MaxStackDepth, Configuration.h:243; GCodeBuffer::PushState, GCodeBuffer.cpp:1139-1145)
+    /// </summary>
+    /// <param name="channel">Code channel</param>
+    /// <returns>Most frames above the base frame</returns>
+    public int GetMaxStackDepth(CodeChannel channel)
+    {
+        lock (_lock)
+        {
+            return _gcodes[channel].MaxStackDepthReached;
+        }
+    }
+
+    /// <summary>
     /// Whether a channel has nothing to do: no file on its stack, no macro request, no code being executed, no state machine step, no message box and
     /// no file abort that DSF has yet to be told about. For the trigger channel this means that the next pending trigger macro can be requested
     /// (GCodes::IsTriggerBusy, GCodes.cpp:423-433)
@@ -1169,6 +1183,10 @@ public sealed partial class FakeFirmware : ILinkAdapter
         {
             _gcodes.UpdateJobFileName();
             _gcodes.UpdateLastDuration();
+        }
+        if (_emulateMachine)
+        {
+            _gcodes.SpinFilamentMonitors();
         }
     }
     #endregion

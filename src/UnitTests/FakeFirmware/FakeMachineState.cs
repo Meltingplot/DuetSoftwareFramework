@@ -121,7 +121,17 @@ internal sealed class FakeMachineState
         /// <summary>
         /// GCodeState::finishedProcessingEvent: the event is removed from the queue (GCodes4.cpp:2006-2010)
         /// </summary>
-        FinishedProcessingEvent
+        FinishedProcessingEvent,
+
+        /// <summary>
+        /// GCodeState::loadingFilament: load.g of M701 has ended, the current tool takes the filament (GCodes4.cpp:1862-1873)
+        /// </summary>
+        LoadingFilament,
+
+        /// <summary>
+        /// GCodeState::unloadingFilament: unload.g of M702 has ended, the current tool has no filament any more (GCodes4.cpp:1875-1886)
+        /// </summary>
+        UnloadingFilament
     }
 
     /// <summary>
@@ -150,6 +160,7 @@ internal sealed class FakeMachineState
         FeedRate = previous.FeedRate;
         DrivesRelative = previous.DrivesRelative;
         AxesRelative = previous.AxesRelative;
+        RunningSystemMacro = previous.RunningSystemMacro;
     }
 
     /// <summary>
@@ -255,6 +266,13 @@ internal sealed class FakeMachineState
     /// Only used with <see cref="FakeFirmware.EmulateMachine"/>
     /// </summary>
     public bool AxesRelative { get; set; }
+
+    /// <summary>
+    /// Whether this frame runs a system macro or a macro that one calls (runningSystemMacro, GCodeMachineState.h:267): set for the macros of a tool
+    /// change, the system helper and async system macros, G29, G32, M501 and M502 (GCodes.cpp:3848-3866 at RRF 00da63feb) and copied by a push
+    /// (GCodeMachineState.cpp:55). M220 and M221 do not apply to its moves (GCodes.cpp:2166)
+    /// </summary>
+    public bool RunningSystemMacro { get; set; }
 
     /// <summary>
     /// Code that pushed this frame, used to attribute the final macro reply in the packet log

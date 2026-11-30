@@ -838,6 +838,14 @@ internal sealed partial class FakeGCodes(FakeFirmware firmware)
                 RunStateMacro(gb, ms, ms.ToolChangeMacros[2], ToolChangeMacroCode, _ => (CodeResult.Ok, string.Empty));
                 return true;
 
+            case FakeMachineState.MachineStateKind.LoadingFilament:
+            case FakeMachineState.MachineStateKind.UnloadingFilament:
+                // load.g or unload.g has ended (GCodes4.cpp:1862-1886)
+                FinishFilamentChange(ms.State == FakeMachineState.MachineStateKind.LoadingFilament);
+                ms.State = FakeMachineState.MachineStateKind.Normal;
+                EndStateMachineStep(gb, ms, CodeResult.Ok, string.Empty);
+                return true;
+
             case FakeMachineState.MachineStateKind.ToolChangeComplete:
                 // tpost has ended, the T-code ends (GCodes4.cpp:524-542)
                 if (!LockAllMovementSystemsAndWaitForStandstill(gb))
@@ -1351,6 +1359,11 @@ internal sealed partial class FakeGCodes(FakeFirmware firmware)
         }
         gb.MachineState.DoingFileMacro = true;
         gb.MachineState.State = FakeMachineState.MachineStateKind.Normal;
+        if (call.CodeRunning is SystemHelperMacroCode or AsyncSystemMacroCode or ToolChangeMacroCode or 29 or 32 or 501 or 502)
+        {
+            // GCodes.cpp:3848-3866
+            gb.MachineState.RunningSystemMacro = true;
+        }
         return true;
     }
 

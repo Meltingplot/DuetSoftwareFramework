@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using DuetAPI;
 using DuetControlServer.Link.Protocol.Shared;
@@ -533,6 +534,12 @@ internal sealed class FakeGCodeBuffer(CodeChannel channel)
     }
 
     /// <summary>
+    /// Largest stack depth this buffer has had, i.e. the most frames above the base frame after a push (GCodeBuffer::GetStackDepth, GCodeBuffer.cpp:1128-1136
+    /// at RRF 00da63feb). RRF does not record it; tests read it to see how close a macro chain came to <see cref="MaxStackDepth"/>
+    /// </summary>
+    public int MaxStackDepthReached { get; private set; }
+
+    /// <summary>
     /// Push a new frame, see GCodeBuffer::PushState
     /// </summary>
     /// <param name="withinSameFile">Whether this is a local push</param>
@@ -549,6 +556,7 @@ internal sealed class FakeGCodeBuffer(CodeChannel channel)
             return false;
         }
 
+        MaxStackDepthReached = Math.Max(MaxStackDepthReached, depth + 1);
         MachineState = new FakeMachineState(MachineState, withinSameFile);
         if (!withinSameFile)
         {

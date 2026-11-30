@@ -23,7 +23,11 @@ public sealed partial class FakeFirmware
     /// <item>G0/G1 with axes, R (restore point), F and E (one value, shared by the drives of the current tool), relative and absolute (G90/G91, M82/M83),
     /// G4, M400, firmware retraction (G10/G11 without parameters, M207) with the Z hop of the tool;</item>
     /// <item>T-codes with the tool change states, the macros that P allows, the tool change restore point and state.previousTool;</item>
-    /// <item>tool heaters with M568 (R, S, A) and M116 (P, H, none), where a heater reaches its set temperature at once, and M703;</item>
+    /// <item>tool heaters with M568 (R, S, A) and M116 (P, H, none), where a heater reaches its set temperature at once;</item>
+    /// <item>filaments: M701 and M702 with load.g and unload.g, M703, M92 E (which zeroes the extruder position), M572 with one value, M309 and the
+    /// speed and extrusion factors of M220 and M221, which apply to moves with axes outside system macros (FakeGCodesFilament.cs);</item>
+    /// <item>M591 for a rotating magnet filament monitor (P3, P4) and a monitor that follows the feed (<see cref="FollowFilamentFeed"/>,
+    /// <see cref="FeedFilamentByHand"/>); otherwise the monitors keep the values that <see cref="SetFilamentMonitorPercentages"/> sets;</item>
     /// <item>the pause restore point with the user position, the virtual extruder position, the feed rate and the tool, the restore of the position on
     /// resume (all axes but Z, then Z) and the end of the Z hop when a print stops;</item>
     /// <item>job.file.fileName while a print runs (with <see cref="EmulatePrinting"/>);</item>
@@ -35,9 +39,9 @@ public sealed partial class FakeFirmware
     /// on. Load the object model of a printer before or with <see cref="LoadObjectModel"/>.
     /// <para>
     /// Not emulated: real motion and its timing (accelerations, M203 limits, moves that a pause skips), axis limits (M208) and M564 (a move of an axis that
-    /// is not homed always fails, as with the default H1), tool and workplace offsets (G10 L/P, G92, G53 differences), M92, M220/M221, volumetric and cold
-    /// extrusion, several E values, arcs, G1 H2 to H4, the fallbacks tfree.g, tpre.g and tpost.g, M591 and the filament monitors (set their values with
-    /// <see cref="SetFilamentMonitorPercentages"/>), heater dynamics and faults, M116 C, the last tool that put a heater on
+    /// is not homed always fails, as with the default H1), tool and workplace offsets (G10 L/P, G92, G53 differences), M92 for axes,
+    /// volumetric and cold extrusion, several E values, arcs, G1 H2 to H4, the fallbacks tfree.g, tpre.g and tpost.g, M143, M592, the other filament
+    /// monitor types, the status and the filament_error events of a monitor, heater dynamics and faults, M116 C, the last tool that put a heater on
     /// standby, the spindle and the updates of inputs[]. Message boxes and their answers do not depend on this switch (FakeGCodesMessageBox.cs,
     /// <see cref="FakeFirmwareHost.AnswerMessageBoxes"/>)
     /// </para>
@@ -95,6 +99,38 @@ public sealed partial class FakeFirmware
         {
             ObjectModel.SetLive($"sensors.filamentMonitors[{monitor}].avgPercentage", (avgPercentage is int avg) ? JsonValue.Create(avg) : null);
             ObjectModel.SetLive($"sensors.filamentMonitors[{monitor}].lastPercentage", (lastPercentage is int last) ? JsonValue.Create(last) : null);
+        }
+    }
+
+    /// <summary>
+    /// Let the Duet3D rotating magnet filament monitor of an extruder (sensors.filamentMonitors[extruder]) follow the feed: from now on its wheel turns
+    /// with every extrusion of the extruder by <paramref name="ratio"/> mm per commanded mm, and the monitor measures it as the toolboard firmware does
+    /// (FakeGCodesFilament.cs): position, avgPercentage, lastPercentage, minPercentage and maxPercentage follow, M591 resets the measurement. Call it
+    /// again to change the ratio, e.g. 0 when the filament has run out. Without this call a monitor keeps the values that
+    /// <see cref="SetFilamentMonitorPercentages"/> sets. The monitor raises no filament error itself, use <see cref="RaiseEvent"/>
+    /// </summary>
+    /// <param name="extruder">Extruder, which is also the index of its monitor (FilamentMonitor::filamentSensors, FilamentMonitor.cpp:33)</param>
+    /// <param name="ratio">Filament movement the wheel measures per commanded mm, 1 = 100 %, 0 = the filament does not move</param>
+    public void FollowFilamentFeed(int extruder, double ratio)
+    {
+        lock (_lock)
+        {
+            _gcodes.FollowFilamentFeed(extruder, ratio);
+        }
+    }
+
+    /// <summary>
+    /// Push or pull filament through the monitor of an extruder by hand, without commanded extrusion: its wheel turns (sensors.filamentMonitors[].position),
+    /// and a monitor that checks all moves (A1) adds the movement to the segment it measures. The monitor must follow the feed
+    /// (<see cref="FollowFilamentFeed"/>)
+    /// </summary>
+    /// <param name="extruder">Extruder</param>
+    /// <param name="millimetres">Filament moved, positive towards the nozzle</param>
+    public void FeedFilamentByHand(int extruder, double millimetres)
+    {
+        lock (_lock)
+        {
+            _gcodes.FeedFilamentByHand(extruder, millimetres);
         }
     }
 
