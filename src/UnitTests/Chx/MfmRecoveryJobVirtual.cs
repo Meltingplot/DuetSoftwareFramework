@@ -95,7 +95,7 @@ public class MfmRecoveryJobVirtual
     /// recovery (Z hop 0.1 by the G10 of pause.g).</item>
     /// </list>
     /// </summary>
-    private static JsonObject PrepareModel()
+    internal static JsonObject PrepareModel()
     {
         JsonObject model = ChxConfig.LabPrinterModel();
         JsonObject global = model["global"]!.AsObject();
@@ -218,8 +218,11 @@ public class MfmRecoveryJobVirtual
             await invariants.AssertStepAsync($"resumed after filament error {error}");
         }
 
+        // A status change counts the packets written for the next transfer too (FakeFirmware.UpdateStatus), so the trace has the final idle only once
+        // DSF has read them
         bool ended = await WaitForAsync(() => !Jobs.IsFileSelected, TimeSpan.FromSeconds(60)) &&
-            firmware.WaitUntil(f => !f.IsPrinting && f.ObjectModel.GetString("state.status") == "idle", FakeFirmwareHost.DefaultTimeout);
+            firmware.WaitUntil(f => !f.IsPrinting && f.ObjectModel.GetString("state.status") == "idle", FakeFirmwareHost.DefaultTimeout) &&
+            firmware.WaitUntil(f => f.GetStatusHistory()[^1].PacketIndex <= f.GetSentPackets().Count, FakeFirmwareHost.DefaultTimeout);
 
         IpcLog.Entry[] entries = [.. log.Entries];
         IReadOnlyList<FakePacket> packets = firmware.GetSentPackets();

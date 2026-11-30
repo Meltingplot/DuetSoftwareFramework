@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using DuetAPI;
 using DuetControlServer.Files;
+using DuetControlServer.Link;
 using DuetControlServer.Link.Protocol.FirmwareRequests;
 using DuetControlServer.Link.Protocol.Shared;
 using Microsoft.Extensions.DependencyInjection;
@@ -483,6 +484,74 @@ public class FakeFirmwarePrintingTests
         Assert.That(SentPackets(Request.DeleteFileOrDirectory), Is.Empty, "RRF deleted resurrect.g for a cancelled print");
         Assert.That(await WaitForAsync(() => !Jobs.IsFileSelected), Is.True, "DSF did not end the cancelled job");
         Assert.That(ExecutedCodes(CodeChannel.File), Is.EqualTo(new[] { "G1 X1", "G4 P10" }));
+        Assert.That(Host.Model.Job.LastFileCancelled, Is.True);
+        Assert.That(Firmware.GetUnemulated(), Is.Empty);
+        await Invariants.AssertEndAsync();
+    }
+
+    /// <summary>
+    /// M0 from HTTP cancels a paused print: "Cancelled printing file", cancel.g on HTTP while the status is cancelling, and the M0 gets its reply once
+    /// cancel.g has ended (GCodes2.cpp:835-858, GCodes.cpp:5105-5111, :5122-5125, GCodes4.cpp:755-760, RepRap.cpp:1979-1980 with GCodes::IsCancellingPrint).
+    /// DSF cancels the job (MCodeHandler.cs:107-131, JobProcessor.cs:1022-1036)
+    /// </summary>
+    [Test]
+    public async Task M0FromHttpCancelsAPausedPrint()
+    {
+        await StartAsync();
+        Host.WriteMacro("pause.g", "M118 S\"pause\"\n");
+        Host.WriteMacro("cancel.g", "M42 P0 S1\n");
+        ManualResetEventSlim releaseMacro = new();
+        Firmware.OnCode("M42", _ => releaseMacro.IsSet ? FakeReply.Ok() : FakeReply.NotFinished);
+        HoldCode("G4");
+        await StartJobAsync("G1 X1\nG4 P10\nG1 X2\n");
+        Assert.That(WaitForExecuted(CodeChannel.File, "G4 P10"), Is.True);
+        await Host.ExecuteAsync("M25");
+        Assert.That(await WaitForAsync(() => Jobs.IsPaused), Is.True);
+
+        Task<string> m0 = Host.StartCode("M0");
+        Assert.That(WaitForExecuted(CodeChannel.HTTP, "M42 P0 S1"), Is.True, "cancel.g did not run");
+        Assert.That(Firmware.PauseState, Is.EqualTo(FakePauseState.Cancelling));
+        Assert.That(Firmware.IsPrinting, Is.False);
+        Assert.That(WaitForFirmware(firmware => firmware.ObjectModel.Get("state.status")?.GetValue<string>() == "cancelling"), Is.True);
+        Assert.That(m0.IsCompleted, Is.False, "M0 completed before cancel.g had ended");
+
+        releaseMacro.Set();
+        Assert.That(await m0.WaitAsync(FakeFirmwareHost.DefaultTimeout), Is.EqualTo("\n"));
+        Assert.That(await WaitForAsync(() => !Jobs.IsFileSelected), Is.True, "DSF did not end the job");
+        Assert.That(WaitForFirmware(firmware => firmware.PauseState == FakePauseState.NotPaused && firmware.ObjectModel.Get("state.status")?.GetValue<string>() == "idle"), Is.True);
+        Assert.That(MacroRequests(CodeChannel.HTTP), Is.EqualTo(new[] { "pause.g", "cancel.g" }));
+        Assert.That(MacroRequests(CodeChannel.File), Is.EqualTo(new[] { "start.g" }));
+        Assert.That(SentPackets(Request.Message).Select(packet => packet.Text), Has.Some.Match(@"^Cancelled printing file 0:/gcodes/job\.g"));
+        Assert.That(ExecutedCodes(CodeChannel.File), Does.Not.Contain("G1 X2"));
+        Assert.That(Host.Model.Job.LastFileCancelled, Is.True);
+        await Invariants.AssertEndAsync();
+        releaseMacro.Dispose();
+    }
+
+    /// <summary>
+    /// M0 from HTTP cancels a print that a feed hold has stopped (RRF fork 3.7.1, wiki Gcodes.md "M0 in RepRapFirmware 3.5 and later"): the hold ends, the
+    /// job channels drop what they have read and the print counts as paused while it is cancelled (GCodes2.cpp:835-843, GCodes3.cpp:1393-1431). DSF
+    /// invalidates the job channels first because a feed hold has not resolved them (MCodeHandler.cs:111-127)
+    /// </summary>
+    [Test]
+    public async Task M0FromHttpCancelsAHeldPrint()
+    {
+        await StartAsync();
+        Host.WriteMacro("cancel.g", "M118 S\"cancel\"\n");
+        HoldCode("G4");
+        await StartJobAsync("G1 X1\nG4 P10\nG1 X2\n");
+        Assert.That(WaitForExecuted(CodeChannel.File, "G4 P10"), Is.True);
+        await Host.ExecuteAsync("M25.1");
+        Assert.That(WaitForFirmware(firmware => firmware.ObjectModel.Get("state.status")?.GetValue<string>() == "held"), Is.True);
+
+        Assert.That(await Host.ExecuteAsync("M0"), Is.EqualTo("\n"));
+        Assert.That(Firmware.FeedHoldActive, Is.False);
+        Assert.That(await WaitForAsync(() => !Jobs.IsFileSelected), Is.True, "DSF did not end the job");
+        Assert.That(WaitForFirmware(firmware => firmware.PauseState == FakePauseState.NotPaused && !firmware.IsPrinting), Is.True);
+        Assert.That(MacroRequests(CodeChannel.HTTP), Is.EqualTo(new[] { "cancel.g" }));
+        Assert.That(ExecutedCodes(CodeChannel.File), Does.Not.Contain("G1 X2"));
+        Assert.That(SentPackets(Request.PrintPaused), Is.Empty);
+        Assert.That(Host.Model.Job.LastFileCancelled, Is.True);
         Assert.That(Firmware.GetUnemulated(), Is.Empty);
         await Invariants.AssertEndAsync();
     }
@@ -502,20 +571,93 @@ public class FakeFirmwarePrintingTests
     }
 
     /// <summary>
-    /// M2 in the print file stops the print as completed: RRF closes the file, deletes resurrect.g and runs stop.g on File (GCodes2.cpp:819-834,
-    /// GCodes.cpp:5113-5120, GCodes4.cpp:836-857). DSF closes the job file before it sends the M2 (JobProcessor.Cancel) and ends the job normally
+    /// M0, M1 or M2 in the job file at standstill stops the print as completed: "Finished printing file", resurrect.g deleted through DSF, and stop.g on
+    /// File as an asynchronous system macro, because the code is not executing yet when its first call stops the print (GCodes2.cpp:819-834, DoSync with
+    /// GCodes.cpp:6017-6021 and :2028-2043, GCodes.cpp:5105-5121, GCodes4.cpp:836-857, GCodeBuffer.cpp:1043-1057). The code gets its reply once stop.g
+    /// has ended (GCodes2.cpp:5218-5223, GCodes4.cpp:851-857, :2018-2030). The codes after it never reach RRF. DSF closes the job file before it sends
+    /// the code (MCodeHandler.cs:94-139) and ends the job normally. It has suspended the stop code when it pushed stop.g and sends it again afterwards
+    /// (JP1, Processor.cs:321-350, :1199-1206), so only the first three executed codes are checked here
     /// </summary>
-    [Test]
-    public async Task M2InThePrintFileStopsThePrint()
+    [TestCase("M0")]
+    [TestCase("M1")]
+    [TestCase("M2")]
+    public async Task StopCodeInTheJobFileEndsThePrint(string stopCode)
     {
         await StartAsync();
         Host.WriteMacro("stop.g", "M118 S\"stop\"\n");
-        await StartJobAsync("G1 X1\nM2\nG1 X2\n");
-        Assert.That(await WaitForAsync(() => !Jobs.IsFileSelected), Is.True, "DSF did not end the job");
-        Assert.That(WaitForFirmware(firmware => !firmware.IsPrinting), Is.True, "RRF did not stop the print");
+        await StartJobAsync($"G1 X1\n{stopCode}\nG1 X2\n");
+        await WaitForEndOfPrintAsync();
+
         Assert.That(MacroRequests(CodeChannel.File), Is.EqualTo(new[] { "start.g", "stop.g" }));
+        Assert.That(SentPackets(Request.ExecuteMacro).Single(packet => packet.Text == "stop.g").IsFromCode, Is.False);
         Assert.That(SentPackets(Request.DeleteFileOrDirectory).Select(packet => packet.Text), Is.EqualTo(new[] { "0:/sys/resurrect.g" }));
-        Assert.That(ExecutedCodes(CodeChannel.File), Is.EqualTo(new[] { "G1 X1", "M2", "M118 S\"stop\"" }));
+        Assert.That(SentPackets(Request.Message).Select(packet => packet.Text), Has.Some.Match(@"^Finished printing file 0:/gcodes/job\.g, print time was 0h 0m\n$"));
+        Assert.That(ExecutedCodes(CodeChannel.File).Take(3), Is.EqualTo(new[] { "G1 X1", stopCode, "M118 S\"stop\"" }));
+        Assert.That(ExecutedCodes(CodeChannel.File), Does.Not.Contain("G1 X2"));
+        Assert.That(Firmware.PauseState, Is.EqualTo(FakePauseState.NotPaused));
+        Assert.That(WaitForFirmware(firmware => firmware.ObjectModel.Get("state.status")?.GetValue<string>() == "idle"), Is.True);
+        Assert.That(Firmware.GetUnemulated(), Is.Empty);
+    }
+
+    /// <summary>
+    /// M0 or M2 in the job file that has to wait for the end of the queued moves first is executing when it stops the print, so stop.g runs as a macro
+    /// of the code (stoppingFromCode, GCodes.cpp:5118, GCodes4.cpp:836-849) and DSF runs the code once. The handler holds the code in its first call like
+    /// DoSync does while moves are queued (GCodes2.cpp:823-826, GCodes.cpp:6017-6021, :2028-2043)
+    /// </summary>
+    [TestCase("M0")]
+    [TestCase("M2")]
+    public async Task StopCodeThatWaitsForMovesRunsStopGAsItsMacro(string stopCode)
+    {
+        await StartAsync();
+        Host.WriteMacro("stop.g", "M118 S\"stop\"\n");
+        bool held = false;
+        Firmware.OnCode(stopCode, _ =>
+        {
+            if (held)
+            {
+                return null;
+            }
+            held = true;
+            return FakeReply.NotFinished;
+        });
+        await StartJobAsync($"G1 X1\n{stopCode}\nG1 X2\n");
+        await WaitForEndOfPrintAsync();
+
+        Assert.That(MacroRequests(CodeChannel.File), Is.EqualTo(new[] { "start.g", "stop.g" }));
+        Assert.That(SentPackets(Request.ExecuteMacro).Single(packet => packet.Text == "stop.g").IsFromCode, Is.True);
+        Assert.That(SentPackets(Request.DeleteFileOrDirectory).Select(packet => packet.Text), Is.EqualTo(new[] { "0:/sys/resurrect.g" }));
+        Assert.That(SentPackets(Request.Message).Select(packet => packet.Text), Has.Some.Match(@"^Finished printing file 0:/gcodes/job\.g, print time was 0h 0m\n$"));
+        Assert.That(ExecutedCodes(CodeChannel.File), Is.EqualTo(new[] { "G1 X1", stopCode, "M118 S\"stop\"" }));
+        Assert.That(WaitForFirmware(firmware => firmware.ObjectModel.Get("state.status")?.GetValue<string>() == "idle"), Is.True);
+        Assert.That(Firmware.GetUnemulated(), Is.Empty);
+    }
+
+    /// <summary>
+    /// M0 in the job file while another channel holds the movement lock (here a lock request of DSF on SBC, LinkInterface.cs:460-465) waits in DoSync
+    /// (GCodes.cpp:6017-6021, :2028-2043), so it is executing when it stops the print and runs stop.g as its macro (GCodes.cpp:5118, GCodes4.cpp:836-849)
+    /// and DSF runs it once. The lock is taken while start.g runs, because M32 itself waits for it (GCodes2.cpp:1169-1173 with DoSync, GCodes.cpp:6109-6115)
+    /// </summary>
+    [Test]
+    public async Task StopCodeInTheJobFileWaitsForTheMovementLock()
+    {
+        await StartAsync();
+        Host.WriteMacro("start.g", "G4 P1\n");
+        Host.WriteMacro("stop.g", "M118 S\"stop\"\n");
+        HoldCode("G4");
+        await StartJobAsync("M0\nG1 X2\n");
+        Assert.That(WaitForExecuted(CodeChannel.File, "G4 P1"), Is.True, "start.g did not run");
+        LinkInterface link = Host.Services.GetRequiredService<LinkInterface>();
+        IAsyncDisposable movementLock = await link.LockAllMovementSystemsAndWaitForStandstill(CodeChannel.SBC).WaitAsync(FakeFirmwareHost.DefaultTimeout);
+        Assert.That(Firmware.MovementLockOwner, Is.EqualTo(CodeChannel.SBC));
+        Release();
+
+        Assert.That(WaitForFirmware(firmware => firmware.GetCurrentCode(CodeChannel.File)?.Text == "M0"), Is.True, "M0 did not start");
+        Assert.That(Firmware.IsPrinting, Is.True, "M0 stopped the print although another channel holds the movement lock");
+        await movementLock.DisposeAsync();
+        await WaitForEndOfPrintAsync();
+
+        Assert.That(SentPackets(Request.ExecuteMacro).Single(packet => packet.Text == "stop.g").IsFromCode, Is.True);
+        Assert.That(ExecutedCodes(CodeChannel.File), Is.EqualTo(new[] { "G4 P1", "M0", "M118 S\"stop\"" }));
         Assert.That(Firmware.GetUnemulated(), Is.Empty);
     }
 

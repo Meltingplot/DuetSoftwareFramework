@@ -176,10 +176,13 @@ internal sealed partial class FakeGCodes
     public bool AllAxesAreHomed => GetVisibleAxes().All(axis => AxesHomed.Contains(axis.Letter));
 
     /// <summary>
-    /// Wait for the other print file channel or for all motion systems, see GCodes::DoSync (GCodes.cpp:6109-6115). The fake does not fork the print file,
-    /// so a file channel has nothing to wait for (SyncWith is not emulated)
+    /// Wait for the other print file channel or for all motion systems, see GCodes::DoSync (GCodes.cpp:6109-6115). A print file channel syncs with the
+    /// other one through SyncWith, which locks all motion systems and waits for standstill while the channel executes the commands of all motion systems
+    /// (GCodes.cpp:6017-6021). The fake does not fork the print file (M606 is not emulated), so that is always the case: the print file starts so
+    /// (GCodes.cpp:4043), a macro inherits it from its caller (GCodeMachineState.cpp:67), and only the fork clears it (GCodeMachineState.cpp:125, :141).
+    /// Every channel therefore locks all motion systems and waits for standstill
     /// </summary>
-    private bool DoSync(FakeGCodeBuffer gb) => gb.IsFileChannel || LockAllMovementSystemsAndWaitForStandstill(gb);
+    private bool DoSync(FakeGCodeBuffer gb) => LockAllMovementSystemsAndWaitForStandstill(gb);
 
     /// <summary>
     /// Whether no frame of a buffer runs a macro, see GCodeMachineState::CanRestartMacro (GCodeMachineState.cpp:178-190). Restartable macros (M98 R1) are
@@ -301,13 +304,6 @@ internal sealed partial class FakeGCodes
             case 0:
             case 1:
             case 2:
-                if (!gb.IsFileChannel && Pause != FakePauseState.Paused && FeedHoldActive && IsPrinting)
-                {
-                    // Cancelling a print that a feed hold has stopped drops the held moves and the read-ahead of the job channels (GCodes2.cpp:835-843,
-                    // GCodes3.cpp:1395-1430), which is not emulated. The code succeeds without a reply as before
-                    firmware.LogUnemulated($"{code} during a feed hold with EmulatePrinting");
-                    return false;
-                }
                 result = StopOrCancelPrint(gb, code);
                 return true;
 
@@ -420,69 +416,126 @@ internal sealed partial class FakeGCodes
         number is not (0 or 1 or 82 or 83 or 98 or 99 or 111 or 112 or 120 or 121 or 200 or 204 or 205 or 207 or 572 or 593 or 997 or 999);
 
     /// <summary>
-    /// M0, M1 and M2: stop the print from a code of the print file, or cancel a paused print from another channel, see GCodes2.cpp:816-870. A code of the
-    /// print file stops it as completed, and File runs stop.g in its state machine (GCodes.cpp:5113-5120). A paused print is stopped as cancelled, and
-    /// the code runs cancel.g, or stop.g if there is no cancel.g, then ends in the cancelling state (GCodes4.cpp:755-760), unless the print was simulated
-    /// (GCodes2.cpp:848-850). Heaters are not emulated, so a missing stop.g does nothing more (GCodes2.cpp:859-862). Cancelling
-    /// a print that a feed hold has stopped is left to <see cref="TryHandlePrintCode"/>
+    /// M0, M1 and M2: stop the print from within the print file, or cancel a print that is paused or that a feed hold has brought to a stop, see
+    /// GCodes2.cpp:816-870. A code of the print file, also in a macro of it, stops the print as completed, and File runs stop.g in its state machine
+    /// (GCodes.cpp:5113-5121). A cancelled print runs cancel.g, or stop.g if there is no cancel.g, then ends in the cancelling state
+    /// (GCodes4.cpp:755-760), unless the print was simulated (GCodes2.cpp:848-850). Heaters are not emulated, so a cancel that finds neither cancel.g
+    /// nor stop.g does nothing more (:859-862)
     /// </summary>
     private ActResult StopOrCancelPrint(FakeGCodeBuffer gb, FakeCode code)
     {
+        void finishCode() => gb.SetFinished(HandleResult(gb, CodeResult.Ok, string.Empty) == ActResult.Finished);
+
         if (gb.IsFileChannel)
         {
-            // GCodes2.cpp:819-834
+            // :819-834: StopPrint with normalCompletion, also from a macro of the print file. It waits for DSF to delete resurrect.g, then the print file
+            // channel runs stop.g in its state machine and the code ends without a reply, which the state machine sends once stop.g has ended
+            // (GCodes.cpp:5113-5121, GCodes4.cpp:836-857, the end of HandleResult in GCodes2.cpp:5218-5223)
             if (!DoSync(gb))
             {
                 return ActResult.NotFinished;
             }
-            StopPrint(gb, PrintStoppedReason.NormalCompletion);
+            if (StopPrint(gb, PrintStoppedReason.NormalCompletion, () =>
+            {
+                SetStopCode(code);
+                finishCode();
+            }))
+            {
+                return ActResult.Blocked;
+            }
+            SetStopCode(code);
             return HandleResult(gb, CodeResult.Ok, string.Empty);
         }
-        if (Pause != FakePauseState.Paused)
+
+        if (Pause == FakePauseState.Paused || (FeedHoldActive && IsPrinting))
         {
-            // GCodes2.cpp:865-869
-            return HandleResult(gb, CodeResult.Error, "Pause the print before attempting to cancel it");
+            if (FeedHoldActive)
+            {
+                // :838-843: DiscardQueuedMotion ends the hold (GCodes3.cpp:1393-1407), DiscardJobReadAhead drops what the job channels have read
+                FeedHoldActive = false;
+                DiscardJobReadAhead();
+                Pause = FakePauseState.Paused;
+            }
+            if (!LockAllMovementSystemsAndWaitForStandstill(gb))
+            {
+                return ActResult.NotFinished;
+            }
+
+            bool wasSimulating = IsSimulating;
+            StopPrint(null, PrintStoppedReason.UserCancelled);
+            if (wasSimulating)
+            {
+                // :848-850: no macros after a simulation
+                return HandleResult(gb, CodeResult.Ok, string.Empty);
+            }
+
+            // :853-862: cancel.g if it exists, else stop.g. The code ends without a reply, the cancelling state sends it once the macro has ended
+            gb.MachineState.State = FakeMachineState.MachineStateKind.Cancelling;
+            gb.MachineState.StateCode = code;
+            bool? cancelFound = DoFileMacro(gb, "cancel.g", false, SystemHelperMacroCode, [], null, found =>
+            {
+                if (CancelMacroDone(gb, found, finishCode))
+                {
+                    finishCode();
+                }
+            });
+            if (cancelFound is null)
+            {
+                return ActResult.Blocked;
+            }
+            return CancelMacroDone(gb, cancelFound.Value, finishCode) ? HandleResult(gb, CodeResult.Ok, string.Empty) : ActResult.Blocked;
         }
 
-        // GCodes2.cpp:844-858
-        if (!LockAllMovementSystemsAndWaitForStandstill(gb))
-        {
-            return ActResult.NotFinished;
-        }
-        bool wasSimulating = IsSimulating;
-        StopPrint(null, PrintStoppedReason.UserCancelled);
-        if (wasSimulating)
-        {
-            // GCodes2.cpp:848-850: no macros after a simulation
-            return HandleResult(gb, CodeResult.Ok, string.Empty);
-        }
-        gb.MachineState.State = FakeMachineState.MachineStateKind.Cancelling;
-        gb.MachineState.StateCode = code;
+        // :865-869
+        return HandleResult(gb, CodeResult.Error, "Pause the print before attempting to cancel it");
+    }
 
-        // DoFileMacro returns null while the request waits for DSF and calls the continuation once DSF has answered, the code ends there then
-        void finish(bool _) => gb.SetFinished(HandleResult(gb, CodeResult.Ok, string.Empty) == ActResult.Finished);
-        bool? runStopMacro(bool cancelMacroFound)
+    /// <summary>
+    /// Rest of the cancel of a print once DSF has answered the request of cancel.g, see GCodes2.cpp:854-862: the print is cancelling while cancel.g runs,
+    /// without cancel.g stop.g runs instead
+    /// </summary>
+    /// <param name="gb">G-code buffer of the code that cancels the print</param>
+    /// <param name="found">Whether cancel.g has been found</param>
+    /// <param name="finishCode">Rest of the code once DSF has answered the request of stop.g</param>
+    /// <returns>Whether the cancel is done, false if it waits for DSF to answer the request of stop.g</returns>
+    private bool CancelMacroDone(FakeGCodeBuffer gb, bool found, Action finishCode)
+    {
+        if (found)
         {
-            if (cancelMacroFound)
-            {
-                // GCodes2.cpp:854-858
-                Pause = FakePauseState.Cancelling;
-                return true;
-            }
-            return DoFileMacro(gb, "stop.g", false, SystemHelperMacroCode, [], null, finish);
+            Pause = FakePauseState.Cancelling;
+            return true;
         }
-        bool? cancelMacroStarted = DoFileMacro(gb, "cancel.g", false, SystemHelperMacroCode, [], null, found =>
+        return DoFileMacro(gb, "stop.g", false, SystemHelperMacroCode, [], null, _ => finishCode()) is not null;
+    }
+
+    /// <summary>
+    /// Make the stop code of the print file the code whose reply the stopping state sends, see the end of GCodes::RunStateMachine (GCodes4.cpp:2018-2030)
+    /// </summary>
+    private void SetStopCode(FakeCode code)
+    {
+        FakeMachineState ms = this[CodeChannel.File].MachineState;
+        if (ms.State is FakeMachineState.MachineStateKind.Stopping or FakeMachineState.MachineStateKind.StoppingFromCode)
         {
-            if (runStopMacro(found) is not null)
-            {
-                finish(true);
-            }
-        });
-        if (cancelMacroStarted is null || runStopMacro(cancelMacroStarted.Value) is null)
-        {
-            return ActResult.Blocked;
+            ms.StateCode = code;
         }
-        return HandleResult(gb, CodeResult.Ok, string.Empty);
+    }
+
+    /// <summary>
+    /// Drop what the print file channels have read beyond the moves that a feed hold held, see GCodes::DiscardJobReadAhead (GCodes3.cpp:1409-1431): the
+    /// macros they run, their current code and, in SBC mode, the codes that DSF has sent for them
+    /// </summary>
+    private void DiscardJobReadAhead()
+    {
+        foreach (FakeGCodeBuffer fgb in new[] { this[CodeChannel.File], this[CodeChannel.File2] })
+        {
+            while (fgb.MachineState.DoingFileMacro && fgb.MachineState.Previous is not null)
+            {
+                fgb.PopState(false);
+            }
+            fgb.IsInvalidated = true;
+            fgb.Init();
+            UnlockAll(fgb);
+        }
     }
 
     /// <summary>
@@ -747,12 +800,14 @@ internal sealed partial class FakeGCodes
 
     /// <summary>
     /// Stop the print, see GCodes::StopPrint (GCodes.cpp:4966-5125). On a normal completion RRF deletes resurrect.g through the SBC and waits for the
-    /// result, then File runs stop.g in its state machine. Simulation, heaters, spindles and the Marlin messages are not emulated, and the print time
-    /// includes the pauses
+    /// result, then File runs stop.g in its state machine. Heaters, spindles and the Marlin messages are not emulated, a simulation takes 0 s, and the
+    /// print time includes the pauses
     /// </summary>
-    /// <param name="gbp">Print file channel whose file has finished, or null to stop both</param>
+    /// <param name="gbp">Print file channel whose file has finished or that runs the code which stops the print, or null to stop both</param>
     /// <param name="reason">Reason</param>
-    private void StopPrint(FakeGCodeBuffer? gbp, PrintStoppedReason reason)
+    /// <param name="then">Rest of the caller once DSF has answered the deletion of resurrect.g, if StopPrint waits for it</param>
+    /// <returns>Whether StopPrint waits for DSF to delete resurrect.g, <paramref name="then"/> follows the answer</returns>
+    private bool StopPrint(FakeGCodeBuffer? gbp, PrintStoppedReason reason, Action? then = null)
     {
         _deferredPauseCommandPending = null;
         Pause = FakePauseState.NotPaused;
@@ -762,7 +817,7 @@ internal sealed partial class FakeGCodes
             UnlockAll(gbp);
             if (gbp.Channel != CodeChannel.File)
             {
-                return;         // a forked input stream just exits (GCodes.cpp:4977-4984)
+                return false;   // a forked input stream just exits (GCodes.cpp:4977-4984)
             }
         }
         else
@@ -789,12 +844,12 @@ internal sealed partial class FakeGCodes
             MessageF(MessageTypeFlags.LoggedGenericMessage, (reason == PrintStoppedReason.NormalCompletion)
                 ? $"File {_fileNameBeingPrinted ?? "(unknown)"} will print in 0h 0m plus heating time\n"
                 : $"Cancelled simulating file {_fileNameBeingPrinted ?? "(unknown)"} after 0h 0m simulated time\n");
-            return;
+            return false;
         }
 
         if (!IsPrinting)
         {
-            return;
+            return false;
         }
 
         uint printSeconds = (uint)Math.Round(Stopwatch.GetElapsedTime(_printStartTimestamp).TotalSeconds);
@@ -804,19 +859,28 @@ internal sealed partial class FakeGCodes
             (reason == PrintStoppedReason.NormalCompletion) ? "Finished" : "Cancelled", _fileNameBeingPrinted ?? "(unknown)", printMinutes / 60, printMinutes % 60));
         if (reason == PrintStoppedReason.NormalCompletion)
         {
+            // RRF reads the state of File after the deletion (GCodes.cpp:5115-5120), but its main task waits in between without touching the buffer. The
+            // fake has already marked a code that waits as executing then, so the state is read here: a code of File that stops the print in its first
+            // call, e.g. M0 at standstill, is not executing yet and leads to stopping (GCodeBuffer.cpp:1043-1057)
             FakeGCodeBuffer fileGb = this[CodeChannel.File];
+            bool executing = fileGb.IsExecuting, waiting = false;
             DeleteSysFile(gbp ?? fileGb, "resurrect.g", () =>
             {
                 if (fileGb.MachineState.State == FakeMachineState.MachineStateKind.Normal)
                 {
-                    fileGb.MachineState.State = fileGb.IsExecuting ? FakeMachineState.MachineStateKind.StoppingFromCode : FakeMachineState.MachineStateKind.Stopping;
+                    fileGb.MachineState.State = executing ? FakeMachineState.MachineStateKind.StoppingFromCode : FakeMachineState.MachineStateKind.Stopping;
+                }
+                if (waiting)
+                {
+                    then?.Invoke();
                 }
             });
+            waiting = IsWaitingForFileOperation;
+            return waiting;
         }
-        else
-        {
-            StoppedPrint();
-        }
+
+        StoppedPrint();
+        return false;
     }
 
     /// <summary>
