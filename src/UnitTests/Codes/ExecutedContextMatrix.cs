@@ -174,10 +174,6 @@ public class ExecutedContextMatrix
         {
             return "TK4: M37 P in a job file is cancelled by DSF before it reaches RRF, so its Executed handler never runs (JobProcessor.cs:333)";
         }
-        if (code == "M32" && origin == Origin.JobFile && nesting == Nesting.PauseReported)
-        {
-            return "CM2: a pause before the Executed handler of an M32 that chains to another file leaves the job paused for good (JobProcessor.cs:995-1000)";
-        }
         if (code is "M260" or "M261" && HasM99(origin))
         {
             return "TK3: the M99 right after M260/M261 V cancels the macro token while the Executed handler waits for the lock of the macro file, so the variable is not recorded (MCodeHandler.cs:1553-1563); the cell fails at random, depending on who holds the lock";
