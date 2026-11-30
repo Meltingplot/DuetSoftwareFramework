@@ -41,7 +41,7 @@ namespace UnitTests.Chx.JobPatterns;
 /// </para>
 /// <para>
 /// Not checked: the spool booking of the change (unload-procedure.g:69-70, spool/confirm.g), because its baseline comes from the samples of daemon.g and
-/// trigger8.g, which the fake does not run (daemon.g: FakeGCodes.cs:603; a trigger macro runs only when a test makes it pending, FakeGCodes.cs:195-204);
+/// trigger8.g, which this scenario does not run (EmulateDaemon and EmulateExpressionTriggers of the fake firmware are off);
 /// the heater limit of the new profile (M143 H1 S350 in its config-override.g), because the fake does not emulate M143
 /// (<see cref="FakeFirmware.FakeFirmware.EmulateMachine"/>); the NLE calibration, which load-procedure.g:165-169 leaves out while a job is loaded;
 /// global.filament_max_flow_rate, which the new profile does not set (no nozzle file, none in its config-override.g), so the old profile's 35 stays,

@@ -31,7 +31,7 @@ namespace UnitTests.Chx.JobPatterns;
 /// channel, the lowest pending one first (GCodes.cpp:1017-1123).
 /// </para>
 /// <para>
-/// The fake firmware does not run daemon.g (FakeGCodes.cs:603) and evaluates no expression triggers. So an operator who opens a door is modelled with
+/// This scenario runs no daemon.g and no expression triggers (both are off in the fake firmware). So an operator who opens a door is modelled with
 /// the machine's macros, one step after the other: the test sets the input, fires trigger 4 (<see cref="FakeFirmware.FakeFirmware.FireTrigger"/>) and
 /// lets trigger4.g run, then runs one pass of the daemon's interlock lines as daemon.g on the Daemon channel (<see cref="WriteDaemonPass"/>,
 /// <see cref="FakeFirmware.FakeFirmware.RequestMacro"/> as RRF requests it at GCodes.cpp:726), and fires trigger 3 when that pass has set

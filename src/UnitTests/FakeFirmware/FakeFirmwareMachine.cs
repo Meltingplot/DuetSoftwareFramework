@@ -70,6 +70,56 @@ public sealed partial class FakeFirmware
     private bool _emulateMachine;
 
     /// <summary>
+    /// Run daemon.g on the Daemon channel as RRF does (GCodes.cpp:710-728 at RRF 00da63feb, FakeGCodesDaemon.cs): 1 s after the start, and 10 s after
+    /// daemon.g has ended, the clock moving on by the wait. While daemon.g runs, it paces the clock of <see cref="EmulateMachine"/>: G4 waits for
+    /// standstill only after motion of its own channel (GCodes.cpp:4100-4109), so the dwells of daemon.g move the clock on, and a move waits while 2 s of
+    /// motion are queued (DDARing.cpp:166-184). The job then moves on with the time daemon.g sees, as on the machine. Codes that DSF sends on the Daemon
+    /// channel outside daemon.g are not taken, as in RRF. Off by default
+    /// </summary>
+    public bool EmulateDaemon
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _emulateDaemon;
+            }
+        }
+        set
+        {
+            lock (_lock)
+            {
+                _emulateDaemon = value;
+            }
+        }
+    }
+    private bool _emulateDaemon;
+
+    /// <summary>
+    /// Emulate the expression triggers of M581.1 (FakeGCodesDaemon.cs, TriggerItem.cpp at RRF 00da63feb): the main task evaluates them in every spin
+    /// and marks a trigger pending when its expression changes from false to true, so that triggerN.g runs on the Trigger channel. The time of D is
+    /// taken from the clock of <see cref="EmulateMachine"/>. Off by default
+    /// </summary>
+    public bool EmulateExpressionTriggers
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _emulateExpressionTriggers;
+            }
+        }
+        set
+        {
+            lock (_lock)
+            {
+                _emulateExpressionTriggers = value;
+            }
+        }
+    }
+    private bool _emulateExpressionTriggers;
+
+    /// <summary>
     /// Replace the object model by a copy of another one, e.g. the model of the lab printer, see <see cref="FakeObjectModel.Load"/>. With
     /// <see cref="EmulateMachine"/> the machine state is read from it again
     /// </summary>

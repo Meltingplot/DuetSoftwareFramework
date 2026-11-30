@@ -359,6 +359,8 @@ internal sealed partial class FakeGCodes(FakeFirmware firmware)
         _sbcCodes.Clear();
         _abortAllFiles.Clear();
         TriggersPending = 0;
+        _expressionTriggers.Clear();
+        _daemonRunning = _daemonMissing = false;
         ResetPrinting();
         ResetMachine();
     }
@@ -543,6 +545,7 @@ internal sealed partial class FakeGCodes(FakeFirmware firmware)
     /// <returns>Whether a trigger macro has been started</returns>
     private bool CheckTriggers()
     {
+        CheckExpressionTriggers();
         if (TriggersPending == 0)
         {
             return false;
@@ -608,7 +611,7 @@ internal sealed partial class FakeGCodes(FakeFirmware firmware)
     /// <returns>Whether the state of the channel has changed</returns>
     private bool StartNextGCode(FakeGCodeBuffer gb)
     {
-        // A print file channel does nothing while the print is paused or pausing, see GCodes.cpp:681-693 at RRF 00da63feb. daemon.g is not emulated
+        // A print file channel does nothing while the print is paused or pausing, see GCodes.cpp:681-693 at RRF 00da63feb
         if (IsFileChannelHeld(gb))
         {
             UnlockAll(gb);
@@ -631,6 +634,12 @@ internal sealed partial class FakeGCodes(FakeFirmware firmware)
         {
             ProcessEvent(gb);
             return true;
+        }
+
+        // The Daemon channel only starts daemon.g at its base level (GCodes.cpp:710-728 at RRF 00da63feb)
+        if (gb.Channel == CodeChannel.Daemon && firmware.EmulateDaemon)
+        {
+            return StartDaemon(gb);
         }
 
         if (gb.SbcCode is not null)
@@ -1075,6 +1084,11 @@ internal sealed partial class FakeGCodes(FakeFirmware firmware)
             return HandleResult(gb, CodeResult.Ok, string.Empty);
         }
 
+        if (code.Type == CodeType.MCode && code.MajorNumber == 581 && code.MinorNumber == 1 && firmware.EmulateExpressionTriggers)
+        {
+            return ConfigureExpressionTrigger(gb, code);
+        }
+
         if (code.Type == CodeType.MCode && TryHandlePrintCode(gb, code, out ActResult printResult))
         {
             return printResult;
@@ -1434,6 +1448,7 @@ internal sealed partial class FakeGCodes(FakeFirmware firmware)
             return false;
         }
         WaitForStandstill();
+        gb.MotionCommanded = false;
         return true;
     }
 

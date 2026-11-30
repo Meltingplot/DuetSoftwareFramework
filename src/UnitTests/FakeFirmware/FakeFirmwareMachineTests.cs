@@ -761,6 +761,76 @@ public class FakeFirmwareMachineTests
     }
 
     /// <summary>
+    /// With EmulateDaemon the fake runs daemon.g on the Daemon channel 1 s after the start as an asynchronous system macro (GCodes.cpp:710-728), and
+    /// daemon.g paces the clock: its G4 waits for no motion because daemon.g commanded none (GCodes.cpp:4100-4109), and a move waits while 2 s of motion
+    /// are queued (DDARing.cpp:166-184). A G4 after a move of its own channel waits for standstill
+    /// </summary>
+    [Test]
+    public async Task DaemonPacesTheClock()
+    {
+        await StartAsync();
+        Host.WriteMacro("daemon.g", "while true\n  set global.ticks = global.ticks + 1\n  G4 P100\n");
+        await Host.ExecuteAsync("global ticks = 0");
+        long start = Firmware.MachineClockMilliseconds;
+        Firmware.EmulateDaemon = true;
+        Assert.That(await WaitForAsync(() => Model.GetNumber("global.ticks") >= 3), Is.True, "daemon.g does not run");
+        Assert.That(MacroRequests(CodeChannel.Daemon), Is.EqualTo(new[] { "daemon.g" }));
+        Assert.That(Firmware.WaitUntil(firmware =>
+        {
+            long ticks = (long)(firmware.ObjectModel.GetNumber("global.ticks") ?? 0);
+            long elapsed = firmware.MachineClockMilliseconds - start - 1000;
+            return elapsed == 100 * ticks || elapsed == 100 * (ticks - 1);
+        }, FakeFirmwareHost.DefaultTimeout), Is.True, "Each pass of daemon.g did not move the clock on by its G4 P100");
+
+        // 10 s of motion: the second move waits until the clock has run 8 s of the first one
+        await Host.ExecuteAsync("G1 X100 F600");
+        long queued = Firmware.MachineClockMilliseconds;
+        await Host.ExecuteAsync("G1 X0");
+        Assert.That(Firmware.MachineClockMilliseconds - queued, Is.InRange(8000, 8200), "The second move did not wait for room in the queue");
+        await Host.ExecuteAsync("G4 P0");
+        Assert.That(Firmware.MachineClockMilliseconds - queued, Is.GreaterThanOrEqualTo(20000), "G4 after a move did not wait for standstill");
+        Assert.That(Firmware.GetUnemulated(), Is.Empty);
+    }
+
+    /// <summary>
+    /// With EmulateExpressionTriggers, M581.1 configures a trigger on an expression (TriggerItem.cpp:196-420) that fires when the expression changes from
+    /// false to true, checked in every spin of the main task (GCodes.cpp:1017-1025, TriggerItem.cpp:149-193), and R1 lets it fire only while printing
+    /// </summary>
+    [Test]
+    public async Task ExpressionTriggerFiresOnTheRisingEdge()
+    {
+        await StartAsync();
+        Firmware.EmulateExpressionTriggers = true;
+        Host.WriteMacro("trigger7.g", "set global.fired = global.fired + 1\n");
+        await Host.ExecuteAsync("global fired = 0");
+        await Host.ExecuteAsync("global until = 0");
+        Assert.That(await Host.ExecuteAsync("M581.1 T7 P\"global.until > 0 && state.upTime >= global.until\" R0"), Is.EqualTo("\n"));
+
+        await Host.ExecuteAsync("set global.until = state.upTime + 2");
+        await Host.ExecuteAsync("G4 S1");
+        Assert.That(Number("global.fired"), Is.Zero, "The trigger fired early");
+        await Host.ExecuteAsync("G4 S2");
+        Assert.That(await WaitForAsync(() => Number("global.fired") == 1), Is.True, "The trigger did not fire");
+        await Host.ExecuteAsync("G4 S1");
+        Assert.That(Number("global.fired"), Is.EqualTo(1), "The trigger fired again without a new edge");
+
+        await Host.ExecuteAsync("set global.until = 0");
+        await Host.ExecuteAsync("G4 P10");
+        await Host.ExecuteAsync("set global.until = 1");
+        Assert.That(await WaitForAsync(() => Number("global.fired") == 2), Is.True, "The trigger did not fire on the second edge");
+
+        // R1: only while printing
+        await Host.ExecuteAsync("M581.1 T7 R1");
+        await Host.ExecuteAsync("set global.until = 0");
+        await Host.ExecuteAsync("G4 P10");
+        await Host.ExecuteAsync("set global.until = 1");
+        await Host.ExecuteAsync("G4 P10");
+        Assert.That(Firmware.TriggersPending, Is.Zero);
+        Assert.That(Number("global.fired"), Is.EqualTo(2), "R1 fired without a print");
+        Assert.That(Firmware.GetUnemulated(), Is.Empty);
+    }
+
+    /// <summary>
     /// GetMaxStackDepth reports the most frames a channel had above its base frame (GCodeBuffer::GetStackDepth, GCodeBuffer.cpp:1128-1136): each M98
     /// pushes one (GCodeBuffer::PushState, GCodeBuffer.cpp:1139-1145)
     /// </summary>
