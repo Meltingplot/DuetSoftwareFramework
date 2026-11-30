@@ -441,6 +441,40 @@ public class FakeFirmwareEpoch
         Assert.That(_firmware.AxesHomed, Is.EquivalentTo(new[] { 'X', 'Y' }));
     }
 
+    [Test]
+    public void HomingAllVisibleAxesRunsHomeall()
+    {
+        // G28 without axes homes all visible axes (GCodes.cpp:3941-3945 at RRF 00da63feb), and GetHomingFileName gives homeall.g when every visible axis
+        // is to be homed (Kinematics.cpp:176-183). The default model has X, Y and Z, so G28 runs homeall.g once, which homes all of them
+        _firmware.OnCode("G28", _ => FakeReply.Home('X', 'Y', 'Z'));
+        KnowEpoch(CodeChannel.HTTP, 1);
+        Assert.That(_firmware.WriteCode(MakeCode(CodeChannel.HTTP, "G28"), T(1)), Is.True);
+        TransferUntil(() => Delivered(Request.ExecuteMacro, CodeChannel.HTTP).Length == 1, "G28 did not request homeall.g");
+        Assert.That(Delivered(Request.ExecuteMacro, CodeChannel.HTTP)[0].Text, Is.EqualTo("homeall.g"));
+        Assert.That(_firmware.WriteMacroStarted(CodeChannel.HTTP, T(1)), Is.True);
+        Assert.That(_firmware.WriteCode(MakeCode(CodeChannel.HTTP, "G1 H1 X-300 Y-300 Z-300"), T(1)), Is.True);
+        Transfers(2);
+        Assert.That(_firmware.WriteMacroCompleted(CodeChannel.HTTP, false, T(1)), Is.True);
+        TransferUntil(() => _firmware.IsIdle(CodeChannel.HTTP), "G28 did not end");
+        Transfers(2);
+        Assert.That(_delivered.Where(packet => packet.IsCodeReply && packet.Text.Length > 0), Is.Empty, "G28 failed");
+        Assert.That(Delivered(Request.ExecuteMacro, CodeChannel.HTTP), Has.Length.EqualTo(1), "G28 asked for another homing file");
+        Assert.That(_firmware.AxesHomed, Is.EquivalentTo(new[] { 'X', 'Y', 'Z' }));
+    }
+
+    [Test]
+    public void HomingAllAxesButAHiddenOneRunsHomeall()
+    {
+        // Only the visible axes count (Kinematics.cpp:178-179, the lowest numVisibleAxes, M584 P in Gcodes.md:7392). Z is the last axis of the default
+        // model, so hiding it (move.axes[].visible, Move.cpp:285) is what M584 P2 does, and G28 X Y runs homeall.g
+        _firmware.ObjectModel.Set("move.axes[2].visible", System.Text.Json.Nodes.JsonValue.Create(false));
+        _firmware.OnCode("G28", _ => FakeReply.Home('X', 'Y'));
+        KnowEpoch(CodeChannel.HTTP, 1);
+        Assert.That(_firmware.WriteCode(MakeCode(CodeChannel.HTTP, "G28 X Y"), T(1)), Is.True);
+        TransferUntil(() => Delivered(Request.ExecuteMacro, CodeChannel.HTTP).Length == 1, "G28 did not request homeall.g");
+        Assert.That(Delivered(Request.ExecuteMacro, CodeChannel.HTTP)[0].Text, Is.EqualTo("homeall.g"));
+    }
+
     [TestCase(true)]
     [TestCase(false)]
     public void SurvivingCodeAfterALostConnection(bool marker)
