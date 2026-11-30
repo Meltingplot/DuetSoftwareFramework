@@ -59,6 +59,7 @@ Regeln für jeden Lauf:
 |---|---|
 | PR im Link-, Code- oder Trigger-Pfad | Block 0, E, RG mit `--side-load`, dazu die betroffenen A- und F-Prüfungen |
 | Neues DSF-Release oder Image | Block 0, E, RG ohne Side-Load, F-1, F-2, mit Tim vor Ort RG-20 bis RG-22 |
+| Jedes DSF-Tag, auch reine DSF-rcs (R1 bis R3 von `design/job-path-regression-plan.md`, Tim 2026-11-30) | Vor dem Tag `src/LabPrinterTests/release-gate.py` auf dem Kandidaten. Hat sich ausgelieferter Code seit dem letzten bestandenen Release-Smoke geändert: Block 0, E, RG mit `--side-load` des Kandidaten (R2). Hat sich der Jobpfad seit dem letzten bestandenen M-5 geändert: M-5 mit Tim vor Ort (R3), dazu muss dieselbe Sequenz gegen die Fake-Firmware in den Unit-Tests bestehen (U11, noch nicht gebaut). Ohne Lauf nur mit einer Ausnahme in Abschnitt 14 (Abschnitt 11) |
 | Neues RRF-Release | Wie neues Release, dazu `PortMatchesRealFirmware` durch die RRF-Sitzung (`LinkRecovery.cs:838`) |
 | Änderung am Warten auf TfrRdy in DSF (`Link/Adapter/SPI.cs`), Feldbericht eines Verbindungsverlusts im Leerlauf | RG-17 |
 | Änderung an `Heap`, String- oder Array-Handles oder am Schließen von Makros, Feldbericht eines Resets in `Heap::DeleteSlot` | RG-18 |
@@ -407,6 +408,8 @@ Ablage in der PR-Beschreibung, bei Prüfungen eines Release-Stands in [Abschnitt
 Datum, Zeit (UTC):
 Anlass, PR, Commit:
 DSF: Version, Side-Load ja/nein, Commit:
+DSF-Baum (R2): <Baum aus der Auswertung des Runners, nur bei bestandenem Release-Smoke>
+DSF-Baum (R3): <Baum des geprüften DSF, nur bei bestandenem M-5>
 RRF: Version:
 Stufen und Freigabe durch:
 IDs: bestanden / fehlgeschlagen / übersprungen / nicht injiziert:
@@ -418,6 +421,10 @@ Journalbefunde mit Uhrzeit:
 Abweichungen und Folgeaufgabe:
 Rückbau geprüft:
 ```
+
+Die Zeilen `DSF-Baum (R2)` und `DSF-Baum (R3)` liest `src/LabPrinterTests/release-gate.py`: Die letzte Zeile ihrer Art in Abschnitt 14 ist die Basis für das nächste Tag (R1 von `design/job-path-regression-plan.md`). Sie stehen nur in bestandenen Läufen, `DSF-Baum (R2)` nur mit mindestens Block 0, E und RG. Ein Lauf mit nicht eingecheckten Änderungen am ausgelieferten Code hat keinen gültigen Baum, die Auswertung des Runners sagt das. Den Baum eines Image-Laufs nimmt der Runner vom Tag der DSF-Version des Images.
+
+Ausnahme vom Lauf vor einem Tag: ein eigener Eintrag in Abschnitt 14 mit der Zeile `Ausnahme (R1): <Baum des Kandidaten>` (aus der Ausgabe von `release-gate.py`), der offenen Prüfung und dem Risiko im Klartext, z. B. "M24-Pfad geändert, M-5 nicht gelaufen". Die Ausnahme entscheidet Tim.
 
 ## 12. Nicht abgedeckt
 
@@ -441,6 +448,8 @@ Rückbau geprüft:
 | 1 | Wann ist der Termin für die Stufe-4-Prüfungen? | Nach Block 1 bis 3 |
 
 Entschieden (Tim, 2026-11-06): Alle Stufe-3-Tests werden gebaut (A-8, A-9, A-11, A-12, A-13).
+
+Entschieden (Tim, 2026-11-30, D2 und D3 von `design/job-path-regression-plan.md`): Jedes DSF-Tag, auch eine reine DSF-rc, braucht den Release-Smoke (R2) auf dem Kandidaten, wenn sich ausgelieferter Code seit dem letzten bestandenen geändert hat. Ist der Jobpfad geändert, läuft vor dem Tag M-5 (R3), und "die prüfung muss auch virtuell laufen als virtuelle sequenze mit der fake firmware" (U11). Eine Ausnahme gibt es nur mit Eintrag in Abschnitt 14. Anlass: 3.7.1-rc.1+mp.1 bis mp.3 wurden ohne Lauf auf dem getaggten Baum veröffentlicht, so kam ST1 ins Release (`design/job-path-regression-plan.md`, Abschnitt 1).
 
 Entschieden (Tim, 2026-11-27): Ein Lab-Test fährt Achsen, mit normalen G-Codes und aus einer Jobdatei. Anlass: Upstream 187840328 behebt eingereihte Codes im SBC-Modus, die seit dem RRF-Sync #117 fehlschlugen. Der Lauf vom 2026-11-26 konnte das nicht zeigen, weil kein Test fuhr. Umgesetzt als RG-20 bis RG-22 (Stufe 4) und für DSF- und RRF-Releases in den Umfang aufgenommen.
 
@@ -1025,6 +1034,7 @@ Entscheidungen Tim, 2026-11-27, nach der Kurzmessung:
 Datum, Zeit (UTC): 2026-11-27, 12:14:36 bis 12:22:33 Gegenprobe RG-20 und RG-21 auf mp.12, ohne Ergebnis (Testfehler, siehe unten), 12:25:07 bis 12:26:11 Gegenprobe, um 12:27 Firmware-Side-Load D3E (Kopie 12:26:49), um 12:28 Firmware-Side-Load RRF (Kopie 12:28:22), 12:29:44 bis 12:30:44 TOOL1LC-Auslesung, 12:31:10 bis 12:37:44 Bewegungslauf ohne Ergebnis (DCS startete nicht, siehe unten), 12:41:30 bis 12:48:27 Bewegungslauf, darin 12:43 bis 12:45 DWC-Prüfung, 12:50:54 bis 13:14:16 Standardlauf, 13:14:19 bis 13:17:09 F-1, 13:17:11 bis 13:52:10 F-2, 13:52:45 bis 13:54:46 TOOL1LC-Auslesung
 Anlass, PR, Commit: Release 3.7.1-rc.1+mp.1 von DSF (#264, gemerged als f7d80a7df), RRF (Meltingplot/RepRapFirmware#122, gemerged als 68fa67b8a), Duet3Expansion (Meltingplot/Duet3Expansion#40, f6b3ce51f) und DWC (Meltingplot/DuetWebControl#31, 8cb63e0d). Umfang "Neues RRF-Release", mit RG-20 bis RG-22 (Entscheidung Tim, 2026-11-27)
 DSF: 3.7.0+mp.15 im Image. Side-Load von DCS und DWS aus 3b49f2f7c (v3.7-dev f7d80a7df plus zwei Commits nur in src/LabPrinterTests), 37 Dateien: die 5 DLLs von DSF und die 32 `.dll` und `.so`, die sich vom Image unterscheiden. Für F-1 und F-2 mit Fehlerinjektion. Die Gegenprobe lief ohne Side-Load
+DSF-Baum (R2): 206c25027b340d9cde966c8dfff4699a45f8eca7 (Nachtrag vom 2026-11-30 für release-gate.py: Baum von 3b49f2f7c, dem Side-Load des Standardlaufs)
 RRF: Gegenprobe auf 3.7.0+1.mp.12 (nicht getaggt, Build vom 2026-11-26 aus Baum aba5ca711, sha256 e479fe28f84f0896...). Danach 3.7.1-rc.1+mp.1, Release-Build von 764b171b1 (Kopf von Meltingplot/RepRapFirmware#122, Baum gleich dem Merge 68fa67b8a), sha256 645e51955312913e..., Firmware-Side-Load
 Erweiterungen: 3.7.1-rc.1+mp.1, Release-Build von f6b3ce51f (TOOL1LC sha256 04ef1261c31b4c47..., EXP1HCL 480443f851f241ec..., SZP 3de922a905602826...), Firmware-Side-Load, zuerst D3E, dann RRF, beide mit firmware/sideload/fw-sideload.sh
 DWC: 3.7.1-rc.1+mp.1 (8cb63e0d), Produktions-Build lokal mit vite preview, /machine über den Tunnel des Runners an den Drucker, im Browser alle Schreibzugriffe auf /machine gesperrt
@@ -1070,6 +1080,7 @@ Entscheidungen Tim, 2026-11-27:
 Datum, Zeit (UTC): 2026-11-28, 14:37:30 Job ausgewählt und gestartet, 14:44:40 "Finished job file", 14:44:41 stop.g beendet
 Anlass, PR, Commit: Nachweis von ST1 auf der Maschine (design/open-findings.md, ST4). Fix in #272 (cb2d9bf48 für ST1, 1ead42928 für ST2), im Release 3.7.1-rc.1+mp.2 (#273, e785c062d)
 DSF: 3.7.1-rc.1+mp.2 im Image ("Duet Control Server v3.7.1-rc.1+mp.2" um 14:01:03), kein Side-Load (nichts unter /opt/dsf/bin gemountet)
+DSF-Baum (R3): 1eaa20d7a0ef3e1e0b2a0f627219f69e6a291faf (Nachtrag vom 2026-11-30 für release-gate.py: Baum des Tags v3.7.1-rc.1+mp.2)
 RRF: 3.7.1-rc.1+mp.1 (boards[0].firmwareVersion)
 Erweiterungen: 3.7.1-rc.1+mp.1 (TOOL1LC, 4 x EXP1HCL, SZP)
 DWC: nicht geprüft

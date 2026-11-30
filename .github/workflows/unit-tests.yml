@@ -36,6 +36,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Fetch the chx350-config submodule
+        # Only this one: tests under src/UnitTests/Chx read the lab printer's macros from the pin (design/job-path-regression-plan.md, K1-K3).
+        # The firmware submodules are not needed here. Pinned commits need not be a branch tip, so without --depth
+        run: git submodule update --init config/chx350-config
+
       - name: Set up .NET
         uses: actions/setup-dotnet@v6
         with:

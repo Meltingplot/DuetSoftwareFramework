@@ -349,11 +349,16 @@ def counts_line(journal: str, patterns: list, bad: bool) -> list:
 
 
 def evaluate(start: dict, end: dict, journal: str, results: list, output_log: Path, results_dir: Path, rc: int, side_load: bool, fault: bool,
-             plain: bool):
+             plain: bool, tested: dict):
     say()
     say(bold('=== Evaluation (design/lab-test-plan.md, sections 9 and 10) ==='))
     say(f'Run: {start.get("time", "?")} to {end.get("time", "?")} UTC, DSF {start.get("dsf", "?")}, RRF {start.get("rrf", "?")}' +
         (', side-load' + (' with fault injection' + (' on the plain link' if plain else '') if fault else '') if side_load else ', image DCS'))
+    if tested['tree'] and not tested['dirty']:
+        say(f'DSF tree under test: {tested["tree"]} ({tested["source"]}). A passed release smoke records it as "DSF-Baum (R2): {tested["tree"]}" '
+            'in section 14, see release-gate.py')
+    else:
+        say(yellow(f'DSF tree under test: {tested["source"]}, not usable as a base for release-gate.py'))
 
     # Tests
     passed = [r for r in results if r['outcome'] == 'Passed']
@@ -444,6 +449,26 @@ def evaluate(start: dict, end: dict, journal: str, results: list, output_log: Pa
         dim(' (the journal findings above are not part of this result, see section 9)'))
 
 
+def tested_tree(side_load: bool, dsf_version: str | None) -> dict:
+    """The DSF tree this run tests, for the release gate (R1 of design/job-path-regression-plan.md, release-gate.py): the tree of HEAD for a
+    side-load, else the tree of the tag of the image's DSF version"""
+    def git(*args):
+        return subprocess.run(['git', '-C', str(ROOT), *args], capture_output=True, text=True)
+    if side_load:
+        revision = git('rev-parse', '--short', 'HEAD').stdout.strip()
+        # Shipping code as release-gate.py counts it. Untracked files count as well, the build picks up new source files
+        dirty = bool(git('status', '--porcelain', '--', 'src/', ':(exclude)src/UnitTests/', ':(exclude)src/LabPrinterTests/',
+                         ':(exclude,glob)**/*.md').stdout.strip())
+        tree = git('rev-parse', 'HEAD^{tree}').stdout.strip() or None
+        source = f'side-load of {revision}' + (' with uncommitted changes in shipping code' if dirty else '')
+        return {'tree': tree, 'revision': revision, 'dirty': dirty, 'source': source}
+    tag = f'v{dsf_version}' if dsf_version else None
+    result = git('rev-parse', '--verify', '-q', f'{tag}^{{tree}}') if tag else None
+    if result is None or result.returncode != 0:
+        return {'tree': None, 'revision': None, 'dirty': False, 'source': f'image DSF {dsf_version}, tag {tag} not in this clone'}
+    return {'tree': result.stdout.strip(), 'revision': tag, 'dirty': False, 'source': f'image DSF {dsf_version} = tag {tag}'}
+
+
 # --- Main -----------------------------------------------------------------------------------------------------------------------
 
 def main() -> int:
@@ -472,6 +497,9 @@ def main() -> int:
         say(red(f'Cannot read the state of the printer: {start["error"]}'))
     else:
         say(dim(f'Printer: DSF {start.get("dsf")}, RRF {start.get("rrf")}, status {start.get("status")}, journal cursor taken'))
+
+    # Taken before the build, so that a commit during the run does not change it
+    tested = tested_tree(side_load, start.get('dsf'))
 
     tunnel = None
     side_loaded = ota_stopped = False
@@ -507,10 +535,8 @@ def main() -> int:
                    'sudo -n systemctl restart duetcontrolserver || true\nsudo -n systemctl restart duetwebserver || true\n')
             if not sbc_ok(RESET_FIRMWARE):
                 raise RuntimeError('The printer did not become idle after the side-load')
-            revision = subprocess.run(['git', '-C', str(ROOT), 'rev-parse', '--short', 'HEAD'], capture_output=True, text=True).stdout.strip()
-            dirty = subprocess.run(['git', '-C', str(ROOT), 'diff', '--quiet', 'HEAD', '--', 'src']).returncode != 0
-            say(f'Side-loaded {" ".join(files)} from {revision}{" with uncommitted changes" if dirty else ""}{", fault injection build" if fault else ""}'
-                f'{" on the plain link" if plain else ""}')
+            say(f'Side-loaded {" ".join(files)} from {tested["revision"]}{" with uncommitted changes in shipping code" if tested["dirty"] else ""}'
+                f'{", fault injection build" if fault else ""}{" on the plain link" if plain else ""}')
 
         tunnel = subprocess.Popen([sys.executable, '-I', str(HERE / 'tunnel.py'), PLINK, JUMP_HOST, f'{SBC}:80', str(TUNNEL_PORT)])
         url = f'http://127.0.0.1:{TUNNEL_PORT}'
@@ -549,7 +575,10 @@ def main() -> int:
     end = snapshot()
     journal = journal_since(start['cursor']) if start.get('cursor') else ''
     (results_dir / 'journal.txt').write_text(journal)
-    evaluate(start, end, journal, read_trx(results_dir / 'results.trx'), results_dir / 'test-output.log', results_dir, rc, side_load, fault, plain)
+    (results_dir / 'run.json').write_text(json.dumps({'start': start.get('time'), 'end': end.get('time'), 'dsfAtStart': start.get('dsf'), 'rrf': start.get('rrf'),
+                                                      'sideLoad': side_load, 'faultInjection': fault, 'plainLink': plain, 'exitCode': rc,
+                                                      'dsfTree': tested}, indent=2) + '\n')
+    evaluate(start, end, journal, read_trx(results_dir / 'results.trx'), results_dir / 'test-output.log', results_dir, rc, side_load, fault, plain, tested)
     return rc
 
 
