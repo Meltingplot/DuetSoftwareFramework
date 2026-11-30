@@ -1574,10 +1574,11 @@ public class MCodeHandler(
 
             // Select movement queue number
             case 596:
-                // This changes the executing state of the channel; track it locally because the OM copy of inputs[].active lags behind
+                // This changes the executing state of the channel; track it locally because the OM copy of inputs[].active lags behind.
+                // RRF sets it in the state of the code (GCodes5.cpp:131), so it goes to the stack level of the code, not to the current one
                 if (code.Result?.Type != MessageType.Error && code.TryGetInt('P', out int commandedQueue))
                 {
-                    codeProcessor.SetCommandedQueue(code.Channel, commandedQueue);
+                    codeProcessor.SetCommandedQueue(code, commandedQueue);
                 }
                 break;
 

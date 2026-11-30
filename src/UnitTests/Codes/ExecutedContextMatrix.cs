@@ -4,14 +4,12 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using DuetAPI;
 using DuetAPI.Commands;
 using DuetAPI.ObjectModel;
-using DuetControlServer.Codes;
 using DuetControlServer.Codes.Handlers;
 using DuetControlServer.Files;
 using DuetControlServer.Link.Protocol.FirmwareRequests;
@@ -183,10 +181,6 @@ public class ExecutedContextMatrix
         if (code is "M260" or "M261" && HasM99(origin))
         {
             return "TK3: the M99 right after M260/M261 V cancels the macro token while the Executed handler waits for the lock of the macro file, so the variable is not recorded (MCodeHandler.cs:1553-1563); the cell fails at random, depending on who holds the lock";
-        }
-        if (code == "M596" && (origin == Origin.MacroM99 || (IsMacro(origin) && nesting == Nesting.FileAborted)))
-        {
-            return "CM3: M596 in a macro sets the motion system of the caller's stack level once the macro level is gone (MCodeHandler.cs:1575-1581, ChannelProcessor.cs:94-101)";
         }
         return null;
     }
@@ -422,17 +416,9 @@ public class ExecutedContextMatrix
     private int SentCount(Request request, CodeChannel? channel = null) => Firmware.GetSentPackets().Count(packet => packet.Request == request && (channel is null || packet.Channel == channel));
 
     /// <summary>
-    /// Commanded motion systems of a channel per stack level, top first (ChannelProcessor._commandedQueues)
+    /// Number of stack levels of a channel and the commanded motion system of its current level, as DSF uses it (Firmware.CommandedQueue)
     /// </summary>
-    private int[] CommandedQueues(CodeChannel channel)
-    {
-        ChannelProcessor processor = Host.Services.GetRequiredService<CodeProcessor>().Processors.Value[(int)channel];
-        Stack<int> queues = (Stack<int>)typeof(ChannelProcessor).GetField("_commandedQueues", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(processor)!;
-        lock (queues)
-        {
-            return [.. queues];
-        }
-    }
+    private (int Levels, int Current) CommandedQueue(CodeChannel channel) => CommandedQueuePerStackLevel.Of(Host.Services, channel);
     #endregion
 
     /// <summary>
@@ -472,7 +458,7 @@ public class ExecutedContextMatrix
                 break;
 
             case "M596":
-                probe.AfterHandler = _ => queueAfterHandler = CommandedQueues(channel)[0];
+                probe.AfterHandler = _ => queueAfterHandler = CommandedQueue(channel).Current;
                 break;
 
             case "M409":
@@ -718,8 +704,8 @@ public class ExecutedContextMatrix
                     // RRF keeps the commanded queue per stack frame (GCodeMachineState.h:293, GCodeBuffer.h:176): the one of HTTP stays, the frame of
                     // a macro ends with it
                     int expected = (origin == Origin.Http) ? 1 : 0;
-                    Assert.That(await WaitForAsync(() => CommandedQueues(channel).Length == 1), Is.True, "The stack of the channel did not go back to its base level");
-                    Assert.That(CommandedQueues(channel)[0], Is.EqualTo(expected), "The commanded motion system of the base level differs from RRF's");
+                    Assert.That(await WaitForAsync(() => CommandedQueue(channel).Levels == 1), Is.True, "The stack of the channel did not go back to its base level");
+                    Assert.That(CommandedQueue(channel).Current, Is.EqualTo(expected), "The commanded motion system of the base level differs from RRF's");
                 }
                 break;
         }
