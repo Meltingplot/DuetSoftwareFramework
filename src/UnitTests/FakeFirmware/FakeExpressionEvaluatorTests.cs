@@ -67,6 +67,6 @@ public class FakeExpressionEvaluatorTests
     [TestCase("var.x +")]
     [TestCase("var.x && true")]
     [TestCase("\"abc\" < 1")]
-    [TestCase("max(1, 2)")]
+    [TestCase("foo(1, 2)")]
     public void Errors(string expression) => Assert.That(() => Evaluate(expression), Throws.TypeOf<FakeExpressionException>());
 }

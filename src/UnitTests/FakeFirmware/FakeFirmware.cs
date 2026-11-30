@@ -1188,7 +1188,7 @@ public sealed partial class FakeFirmware : ILinkAdapter
                         object? result;
                         try
                         {
-                            result = _gcodes.Evaluate(gb!, request.Text);
+                            result = FakeExpressionEvaluator.ToSbcResult(_gcodes.Evaluate(gb!, request.Text));
                         }
                         catch (FakeExpressionException e)
                         {
@@ -1842,7 +1842,7 @@ public sealed partial class FakeFirmware : ILinkAdapter
     }
 
     /// <summary>
-    /// Set a variable, see the SetVariable case in SbcInterface::ExchangeData. Array indices are not emulated
+    /// Set a variable, see the SetVariable case in SbcInterface::ExchangeData (SbcInterface.cpp:1033-1222)
     /// </summary>
     /// <param name="gb">G-code buffer</param>
     /// <param name="createVariable">Whether the variable is created</param>
@@ -1861,11 +1861,19 @@ public sealed partial class FakeFirmware : ILinkAdapter
         }
 
         string shortVarName = varName[(isGlobal ? "global.".Length : "var.".Length)..];
+        uint[] indices = [];
         if (!createVariable && shortVarName.Contains('['))
         {
-            writeResult(new CodeParserException($"FakeFirmware: array indices are not emulated ('{varName}')"));
-            _unemulated.Add($"Indexed assignment of {varName}");
-            return;
+            // The indices are evaluated before the variable is looked up (SbcInterface.cpp:1086-1127)
+            try
+            {
+                indices = _gcodes.CreateEvaluator(gb).ParseVariableIndices(varName, out shortVarName);
+            }
+            catch (FakeExpressionException e)
+            {
+                writeResult(new CodeParserException(e.Message));
+                return;
+            }
         }
 
         Dictionary<string, object?> localVariables = gb.GetVariables();
@@ -1881,10 +1889,21 @@ public sealed partial class FakeFirmware : ILinkAdapter
             return;
         }
 
-        object? value;
+        object? value, newValue;
         try
         {
-            value = _gcodes.Evaluate(gb, expression);
+            // RRF parses the value without CheckForExtraCharacters (SbcInterface.cpp:1157-1158) and stores it like Variable::Assign and AssignIndexed do
+            value = _gcodes.Evaluate(gb, expression, false);
+            if (indices.Length == 0)
+            {
+                FakeExpressionEvaluator.CheckStorable(value);
+                newValue = value;
+            }
+            else
+            {
+                object? oldValue = isGlobal ? (ObjectModel.TryGetGlobal(shortVarName, out object? global) ? global : null) : localVariables[shortVarName];
+                newValue = FakeExpressionEvaluator.AssignIndexed(oldValue, value, indices);
+            }
         }
         catch (FakeExpressionException e)
         {
@@ -1895,13 +1914,13 @@ public sealed partial class FakeFirmware : ILinkAdapter
         if (isGlobal)
         {
             // This increments the global sequence number, see RepRap::GlobalUpdated
-            ObjectModel.SetGlobal(shortVarName, value);
+            ObjectModel.SetGlobal(shortVarName, newValue);
         }
         else
         {
-            localVariables[shortVarName] = value;
+            localVariables[shortVarName] = newValue;
         }
-        writeResult(value);
+        writeResult(FakeExpressionEvaluator.ToSbcResult(value));       // the answer carries the assigned value (SbcInterface.cpp:1203-1205)
     }
 
     /// <summary>
