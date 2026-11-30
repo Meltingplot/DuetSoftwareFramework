@@ -1,0 +1,258 @@
+# Plan: Fehler im Jobpfad vor dem Release finden
+
+Anlass: ST1 und ST2 (`design/open-findings.md`, Abschnitt "Found on the lab printer: job lost after two filament monitor recoveries"). Ein Job blieb in DSF 3.7.1-rc.1+mp.1 nach der automatischen Filament-Recovery 6,5 h pausiert, während RRF weiterdruckte, und ging danach verloren. Der Fehler zeigte sich beim ersten echten Druck nach dem Release.
+
+Ziel: Ein Fehler, der beim ersten Druck auffällt, fällt vorher auf, im Unit-Test (CI, jeder PR und jeder Upstream-Sync) oder spätestens im Lab-Lauf vor dem Tag. Nicht Ziel: fehlerfreie Releases.
+
+Stand der Belege: DSF `origin/v3.7-dev` d9a9bf02c, RRF 00da63feb (Submodul-Pin von 3.7.1-rc.1+mp.1), chx350-config Branch `3.7` 813c5b1, wiki-content f6ab2e6.
+
+## 1. Wie der Fehler ins Release kam
+
+| Zeit (2026-11-27) | Ereignis | Beleg |
+|---|---|---|
+| 12:25-13:54 UTC | Lab-Lauf auf den Release-Bäumen bestanden | `lab-test-plan.md:1022` |
+| 12:40 UTC | Upstream ae85dd5b5 "M24 that only releases a feed hold keeps a paused job paused": neues `await model.WaitForFullUpdateAsync(cancellationToken)` im Executed-Handler von M24 | `git show ae85dd5b5` |
+| Nachmittag | Sync #268 (cc2429097, 6bb45eb72) mit Tests `FeedHoldResume.cs` (249d39f95, 34b4d171c), ohne neuen Lab-Lauf freigegeben ("just a host test for the small feedhold change") | `lab-test-plan.md:1065` |
+| 18:28 UTC | Tag v3.7.1-rc.1+mp.1 | `git for-each-ref refs/tags` |
+| 23:38 UTC | Erster Druck: `filament-error.g` endet mit `M24` / `M99`, das Abort des `M99` bricht das Warten des M24 ab, `JobProcessor.Resume` entfällt (ST1) | `open-findings.md`, ST1 |
+
+Auch mp.2 (Tag 08:01 UTC am 2026-11-28, M-5 auf der Maschine erst 14:37 UTC, `lab-test-plan.md:1067-1072`) und mp.3 (Tag 2026-11-29, kein Lauf in Abschnitt 14) wurden ohne Lab-Lauf vor dem Tag veröffentlicht.
+
+## 2. Warum es kein Test gefunden hat
+
+- **B1: Der Test prüfte die Änderung, nicht die Aufrufer.** `FeedHoldResume.cs:108` sendet `M24` über `Host.ExecuteAsync`, also auf dem HTTP-Kanal (`FakeFirmwareHost.cs:202`). Der Token eines Codes hängt aber von seinem Ursprung ab: ein Code aus einem Makro trägt den Token der Makrodatei (`Files/MacroFile.cs:346`), und `MacroFile.Abort` bricht ihn ab (`:234-241`). Der Executed-Handler bekommt genau diesen Token (`Codes/Pipelines/Executed.cs:92`). Die CHX ruft `M24` an genau einer Stelle auf, in `sys/filament-error.g:164`, und direkt danach folgt `M99` (`:165`). Kein Test kannte dieses Muster.
+- **B2: Abdeckung misst hier das Falsche.** `JobProcessor.cs` und `MacroFile.cs` sind kritische Komponenten mit 80 % Ziel (`src/UnitTests/coverage.py:32-42`), und `FeedHoldResume` lief durch die neuen Zeilen. Der Fehler liegt im Ursprung des Codes und in einer Verschachtelung (Abort während des Wartens), nicht in einer unerreichten Zeile. Ein Diff-Coverage-Gate hätte ihn nicht gefunden.
+- **B3: Die Fake-Firmware pausiert keinen Druck.** `FakeFirmware.cs:2131` wirft `NotSupportedException("The fake firmware does not pause prints")`. Die Tests rufen `JobProcessor.Pause` direkt auf (`MacroResumeBeforeM99.cs`, `FeedHoldResume.cs`, `PauseWhileWaitingForResume.cs`). Damit laufen weder `LinkService.HandlePrintPaused` (`Link/LinkService.cs:1017`) noch die Pause-Zustände von RRF (`M25` in `GCodes2.cpp:1363-1403`, `M226` in `:1331-1361`, `M24` in `:1227-1290`, `GCodes4.cpp:558-613`). Abläufe wie "Event-Makro pausiert mit `M25` und setzt mit `M24` fort" lassen sich so nicht nachstellen.
+- **B4: Kein Lab-Test pausiert einen Job.** `JobSimulation.cs:31` schließt Pausen aus, RG-22 (`M32`) lief noch nie und pausiert auch nicht (`lab-test-plan.md:165`, `:1033`), ST4 ist offen. Ein voller Lab-Lauf nach #268 hätte ST1 also auch nicht gefunden.
+- **B5: Geprüfter und getaggter Baum fielen auseinander.** Nichts zeigt vor dem Tag an, dass sich Laufzeitcode seit dem letzten bestandenen Lab-Lauf geändert hat. Die Ausnahme war bewusst entschieden, ihr Risiko (Jobpfad geändert, kein Lab-Test dafür) stand aber nirgends.
+
+Die Stelle ist ein Brennpunkt. Seit 2026-11-23 haben 18 Commits mit "Fix" oder "Bug" im Titel `JobProcessor.cs`, `MacroFile.cs` oder `CodeFile.cs` geändert (`git log --no-merges --since=2026-11-23 origin/v3.7-dev -- src/DuetControlServer/Files/{JobProcessor,MacroFile,CodeFile}.cs`, Fork und Upstream, ST2 doppelt). Fünf Fehler gehören zur selben Klasse "Lebensdauer von Cancellation-Tokens": L7 (#204), die Codes vor einer unlesbaren Jobzeile (91555b8fc), `M99` im verschachtelten Makro (upstream 4f333e8cc), ST1 und ST2 (#272). Drei davon kamen mit einer Upstream-Änderung der Token-Semantik (2cbc04ae, d108e9767, ae85dd5b5), ST2 ist älterer Upstream-Code, dessen Fenster erst ST1 und das Update-Warten von ae85dd5b5 erreichbar machten (`open-findings.md`, ST2).
+
+## 3. Was "Ist-Zustand einfrieren" heißt
+
+Eingefroren wird nicht der Code von DSF, sondern das Verhalten, auf das sich die CHX verlässt. Quelle ist chx350-config (158 Dateien unter `sys` und `macros`, davon 116 mit Endung `.g`; die DWC-Makros unter `macros` haben keine Endung). Die Jobsteuerung dort:
+
+| Muster | CHX-Stelle | Gefahr für DSF |
+|---|---|---|
+| J1 Event-Makro pausiert mit `M25` | `filament-error.g:132`, `:145`, `:175`; `driver-error.g:20`; `heater-fault.g:7`; `expansion-timeout.g:4`; `expansion-reconnect.g:4` | Pause aus einem Makro, Makro läuft danach weiter |
+| J2 Event-Makro setzt mit `M24` fort und kehrt mit `M99` zurück | `filament-error.g:164-165` | ST1 |
+| J3 `pause.g` führt die Recovery aus, während der Status "pausing" ist | `pause.g:33`, `filament-error.g:137-145` | `M24` wird ignoriert, `M25` abgelehnt |
+| J4 `start.g` und `print/prepare.g` brechen den Jobstart mit `M0` oder `M2` ab | `start.g:7`, `:11`, `:35`, `:44`, `:59`, `:88`; `prepare.g:16`, `:20`, `:46`, `:61`, `:71`, `:77`, `:112` | Abbruch aus einem Systemmakro des Jobs |
+| J5 `daemon.g` löst mit `M957` ein Event aus | `daemon.g:360` | Event-Makro auf einem anderen Kanal während des Drucks |
+| J6 `tick.g` startet ein Makro auf einem anderen Kanal | `self-test/tick.g:56` (`M98.1 S0 W500`) | Kanalwechsel während eines Jobs |
+| J7 Bediener über DWC oder Panel: `M25`, `M24`, `M25.1`, `M0`, auch während Pause oder Resume | HTTP | ST2 |
+| J8 `M99` und `abort` in Makros | `M99` 319 Zeilen in 69 Dateien, `abort` in `homeall.g:7`, `homex.g:27`, `homey.g:36`, `homez.g:7`, `homeu.g:12` | Abort eines Makros während eines Handlers |
+
+`M112` (23 Zeilen) bleibt draußen, weil Not-Aus-Schleifen auf dem Lab-Drucker nicht erlaubt sind.
+
+Diese Tabelle ist das Inventar. Jedes Muster bekommt einen Unit-Szenariotest und, wo es ohne Bewegung und Heizen geht, einen Lab-Test.
+
+### DSF bezieht sich auf einen festen Stand von chx350-config
+
+Die CHX-Makros sind Teil des Prüflings: Über G-Code lässt sich der Drucker so verändern, dass DSF abstürzt oder hängt. Beispiele aus dem Fork: ein tief verschachtelter Ausdruck beendete DCS mit einem Stack Overflow (DSF #218, `open-findings.md:849`), ein großes verschachteltes globales Array brachte die Modell-Updates zum Stillstand (Meltingplot/RepRapFirmware#113 und #114, DSF #239), `M409` und `M122` aus Makros blockierten in mp.7 Kanäle (`HANDOVER-dsf-m409-unbuffered-deadlock.md`). `fileexists` und `fileread`, 40 und 7 Aufrufe in der CHX, wertet DSF selbst aus (`Codes/Meta/Functions.cs:28-29`). Deshalb:
+
+- **K1 Pin.** chx350-config wird Submodul von DSF (z. B. `config/chx350-config`), wie RRF und Duet3Expansion unter `firmware/` (#142). Beide Repositories sind öffentlich, CI braucht kein Geheimnis. Vorschlag: der Stand, den das Image des Lab-Druckers ausliefert (D7).
+- **K2 Tests lesen die echten Makros.** Szenarien (U2) und Makro-Smoke (U10) laden die Dateien aus dem Pin, keine Kopien. Gekürzte Abschnitte nennen die Zeilen im Pin, so fällt eine Änderung beim Pin-Update auf.
+- **K3 Pin-Update als PR.** Ein Update des Pins ist ein eigener PR in DSF, CI lässt alle CHX-Tests laufen. Eine Konfiguration, die DSF bricht, fällt dort auf.
+- **K4 Gegenrichtung.** Ein Workflow in chx350-config checkt DSF `v3.7-dev` aus und lässt die CHX-Tests von DSF mit der Konfiguration des PRs laufen. So fällt eine Makroänderung, die DSF bricht, schon im PR der Konfiguration auf. Gehört in chx350-config, Tim entscheidet.
+- **K5 Abgleich am Drucker.** Der Runner berechnet vor dem Lauf die Git-Blob-Hashes der Dateien unter `0:/sys` und `0:/macros` und vergleicht sie mit dem Pin. Abweichende Dateien stehen in der Auswertung. Das ersetzt den reinen Musterabgleich von L4 und braucht keine Versionsdatei in der Konfiguration.
+
+## 4. Maßnahmen
+
+### Ebene 1: Unit-Tests (CI bei jedem PR und Upstream-Sync)
+
+**U1 Die Fake-Firmware pausiert wie RRF.** Pause-Zustände nachbauen: `notPaused`, `pausing`, `paused`, `resuming`. Dazu `M25` und `M226` (mit `P0` ohne `pause.g`, Gcodes.md:3620), `M24` (mit `P0` ohne `resume.g`, Gcodes.md:1838, `GCodes2.cpp:1273`, und dem Zweig, der nur einen Feed Hold freigibt, `:1228-1241`), den Aufruf von `pause.g` und `resume.g` als Makroanfrage nur bei referenzierten Achsen (`GCodes4.cpp:558-566`, `GCodes2.cpp:1273`), die Anfrage `PrintPaused` mit Dateiposition und `state.status` aus diesen Zuständen. Grundlage ist der RRF-Code oben, nicht die Beschreibung hier. Bestehende Tests bleiben unverändert, neue Szenarien nutzen das Modell.
+
+**U2 Szenarien aus dem Inventar.** Eine fork-eigene Testdatei pro Mustergruppe, z. B. `src/UnitTests/Codes/ChxJobPatterns.cs`. Jedes Szenario enthält den Makrotext der CHX, auf die Jobsteuerung gekürzt, mit Datei und Zeile in chx350-config, und läuft gegen einen laufenden Job der Fake-Firmware. Event-Makros fordert die Fake-Firmware an wie RRF (`FakeFirmware.RequestMacro`, `FakeFirmware.cs:362`), auf dem Kanal, den RRF für Events nutzt (vor dem Bau in RRF nachzulesen).
+
+**U3 Invarianten als Orakel.** Nach jedem Schritt eines Szenarios prüft ein gemeinsamer Helfer:
+- I1: Meldet RRF "processing", ist der Job in DSF nicht pausiert und sendet innerhalb einer Frist weiter Codes. (ST1)
+- I2: Nach einer Frist ist DSF genau dann pausiert, wenn RRF pausiert ist. (ST1)
+- I3: Ein Job endet erst, wenn jeder Code der Datei nach der letzten Rückspulung bei RRF angekommen ist. (ST2)
+- I4: Keine `TaskCanceledException` oder `OperationCanceledException` im Log außer für absichtlich abgebrochene Codes. (Journal von ST1)
+- I5: Am Ende ist jeder Kanal frei, kein Makro offen, keine Anfrage hängt.
+
+**U4 Abläufe als Referenzdateien (der eigentliche Gefrierschritt, erst in Phase 4).** Jedes Szenario schreibt einen normierten Ablauf: je Kanal die Codes, die RRF erhalten hat, in Reihenfolge, die Zustandswechsel des Jobs in DSF, Warnungen und Fehler. Keine Zeiten, keine Reihenfolge zwischen Kanälen. Der Test vergleicht mit einer eingecheckten Datei (z. B. `src/UnitTests/Codes/ChxJobPatterns/*.trace`). Eine Abweichung lässt den Test mit Diff fehlschlagen. Gewollte Änderungen werden mit einer Umgebungsvariable neu geschrieben und im PR begründet. Damit zeigt jeder Upstream-Sync, der das Jobverhalten ändert, das im Diff des Sync-PRs, auch wenn keine Invariante verletzt ist.
+
+**U5 Kontextmatrix für Codes mit Executed-Handler.** `MCodeHandler.CodeExecutedAsync` (`MCodeHandler.cs:1467-1600`) hat heute Fälle für `M0`, `M1`, `M24`, `M32`, `M37`, `M121`, `M122`, `M260`, `M261`, `M409`, `M596` und `M606`. Jeder davon läuft generiert (`TestCaseSource`) in jedem Ursprung (HTTP, Makro, Makro mit `M99` direkt danach, verschachteltes Makro mit `M99`, Event-Makro, Trigger, Daemon, Jobdatei) und mit jeder Verschachtelung (keine, Abort der Datei während des Handlers, gemeldete Pause während des Handlers, gehaltener Update-Zyklus über `HoldObjectModelReplies`). Erwartet: Die Wirkung des Handlers tritt ein, oder der Code schlägt sichtbar fehl, nie "RRF hat es getan, DSF still nicht". ST1 ist hier `M24` × "Makro mit `M99`" × "Update gehalten", ST2 `M24` × HTTP × "Pause während des Handlers". Die gehaltene Verschachtelung ist nötig: Ohne sie kann das Timing den Fehler verdecken (`MacroResumeBeforeM99.cs`, Klassenkommentar).
+
+**U6 Stolperdraht für Token.** Ein Test liest den Quelltext von `Codes/Handlers/*.cs` (`CodeExecutedAsync`), `Codes/Pipelines/Executed.cs`, `Files/JobProcessor.cs` und `Files/MacroFile.cs` und listet jedes `await` mit Token und jeden Zugriff auf eine Token-Quelle. Die Liste ist eingecheckt, je Eintrag mit "wessen Token, wer bricht ihn ab, warum unkritisch". Ein neuer oder geänderter Eintrag lässt den Test fehlschlagen, bis jemand ihn einordnet. Die Einordnung der heutigen Einträge ist Arbeit von Phase 2 und kann Fehler finden, verbindlich wird die Liste in Phase 4. Der Test entscheidet nichts, er erzwingt den Blick. ae85dd5b5 hätte ihn ausgelöst. Erster Kandidat auf dem heutigen Stand: `M121` wartet mit dem Token des Codes (`MCodeHandler.cs:1529`), dieselbe Form wie ST1. Die Folgen sind nicht untersucht, nach dem Kommentar dort geht es nur um den Abgleich von `inputs[].active`.
+
+**U7 Fuzz des Joblebenszyklus.** Zufällige Folgen aus `M25`, `M24`, `M226`, `M0` aus HTTP, Makro und Event, `M99` und `abort` im Makro, gehaltenem Update und Link-Reset gegen U1, geprüft mit U3. Seed und Umfang wie bei den bestehenden Fuzz-Tests (`.github/workflows/unit-tests.yml`: PR mit Seed 1 und 5000 Eingaben, wöchentlich neuer Seed). ST2 wurde nur durch Lesen des Codes gefunden, der Fuzz soll solche Fenster finden, an die niemand gedacht hat.
+
+**U8 Regel für Upstream-Syncs.** Im Sync-PR für jeden Upstream-Commit in `Files/`, `Codes/` oder `Link/Channel/` eine Zeile: Commit, betroffene Muster J1-J8, Test, der die Änderung im Ursprung der CHX ausführt. Geänderte Referenzdateien aus U4 werden dort begründet. `FeedHoldResume` hätte so `M24` aus einem Makro mit `M99` gebraucht.
+
+**U9 Gegenprobe jedes Szenarios.** Wie bisher bei Fixes: Jeder neue Szenariotest muss gegen den Stand mit dem Fehler fehlschlagen, für ST1 und ST2 gegen v3.7.1-rc.1+mp.1.
+
+**U10 Makro-Smoke mit den echten CHX-Makros.** Jede Makrodatei aus dem Pin (K1) läuft einmal gegen die Fake-Firmware, mit einem Objektmodell-Abzug des Lab-Druckers (`M409` mit allen Schlüsseln) als Ausgangszustand. Blockierende Meldeboxen beantwortet der Test, Fahrten nimmt die Fake-Firmware an. Geprüft wird nur DSF, nicht die Logik der CHX: kein Absturz, kein Hängen über eine Frist, alle Kanäle danach frei, keine unbehandelte Exception (I4, I5). Voraussetzung: Der Ausdrucksauswerter der Fake-Firmware kann heute keine Funktionen außer `exists()`, keine Array-Literale, keine Indizes in Variablen und kein `iterations` (`FakeExpressionEvaluator.cs:14-25`). Die CHX nutzt (grob gezählt, Kommentare eingeschlossen) `exists` 68-mal, `vector` 51, `max` 48, `min` 43, `fileexists` 40, `floor` 24, `abs` 23, `find` 18, `fileread` 7, `round`, `mod` und `drop` je 6, `take` 5, `random` und `ceil` je 4, `pow` 3, dazu `iterations` in 57 Dateien. Der Auswerter wächst in dieser Reihenfolge. Ein Makro mit einem Konstrukt, das er nicht kann, zählt als Lücke der Fake-Firmware und erscheint in der Ausgabe, nicht als bestanden. Für die Treue des Auswerters bietet sich ein Differenztest gegen RRFs `ExpressionParser` in einem Host-Harness an, wie `LinkRecovery.PortMatchesRealFirmware` für den Link.
+
+### Ebene 2: Lab-Drucker
+
+**L1 Neuer Block "Joblebenszyklus" (JL) ohne Bewegung und ohne Heizen.** Belegte Grundlagen:
+- Mit `M23`, `M26` und `M24` startet RRF den Job nicht von vorn und ruft kein `start.g` auf (`GCodes2.cpp:1305`, `GCodes.cpp:4084-4088`).
+- Ohne referenzierte Achsen ruft RRF weder `pause.g` noch `resume.g` auf (`GCodes4.cpp:558-566`, `GCodes2.cpp:1273`). Das `pause.g` der CHX würde zurückziehen und das Portal fahren (`pause.g:4-8`, `:22`). Nach einem Side-Load sind die Achsen nicht referenziert, weil der Runner `M999` sendet (`lab-test-plan.md:167`). Der Test prüft vorher, dass keine Achse referenziert ist, und überspringt sonst.
+- Der Netto-Vorschub-Wächter von `daemon.g` rechnet nur ab einer Schicht und nach 3 mm Extrusion (`daemon.g:341`, `:352`). Die Testdatei hat weder Schichten noch Extrusion.
+
+Testdatei: nur `G4`, `echo` und `set global.labJobLine = N`, Kommentare, wie bei `JobSimulation`. Fälle:
+- JL-1 Pause mit `M25` aus einem Testmakro (J1), Fortsetzen mit `M24` über HTTP (J7).
+- JL-2 Pause mit `M25` über HTTP, Fortsetzen mit einem Testmakro `M24` / `M99` (J2, ST1).
+- JL-3 Pause mit `M226` in der Jobdatei, Fortsetzen wie JL-2.
+- JL-4 `M25` über HTTP direkt nach `M24` (Fenster von ST2). Nur die Invarianten zählen, ob das Fenster getroffen wurde, wird protokolliert. Laut ST4 lässt sich ST2 ohne ST1 auf der Hardware nicht provozieren.
+
+Prüfung: I1 bis I5 über `M409` (`state.status`, `job.filePosition`, `global.labJobLine`) und das Journal (keine `TaskCanceledException`, "Finished job file" erst nach der letzten Zeile).
+
+Offen vor dem Bau: Das reguläre Jobende ruft `stop.g` auf, und das CHX-`stop.g` ruft `print/finish.g` mit Fahrten auf (`stop.g:9`, `cancel.g:6`, `JobSimulation.cs:24-26`). Ein Jobende ohne `stop.g` und `cancel.g` muss erst im RRF- und DSF-Code belegt und einmal mit Tim vor Ort gezeigt werden. Kandidat ist `abort` in der Jobdatei (Notiz vom 2026-11-28, nur aus dem Code gelesen, noch ohne Zeilenbeleg).
+
+**L2 Gegenprobe auf der Maschine.** JL zuerst mit DSF v3.7.1-rc.1+mp.1 als Side-Load: JL-2 muss fehlschlagen. Erst dann zählt ein Bestehen auf dem neuen Stand. Vor dem Side-Load das Image prüfen (Gefahr H1, Side-Load älterer DLLs auf ein neueres Image).
+
+**L3 Die Fake-Firmware an der Maschine messen.** JL schreibt denselben normierten Ablauf wie U4. Weichen Maschine und Fake-Firmware im selben Szenario ab, ist das ein Befund gegen die Fake-Firmware. So bleibt U1 ehrlich.
+
+**L4 Inventar abgleichen.** Der Runner liest vor dem Lauf die Makros unter `0:/sys` und `0:/macros` des Druckers und vergleicht die Zeilen mit Jobsteuerung (`M24`, `M25`, `M226`, `M0`, `M1`, `M2`, `M957`, `M98.1`, `abort`, `M99` hinter einer davon) mit dem Inventar aus Abschnitt 3. Ein neues Muster erscheint in der Auswertung als "ungeprüftes Muster", ohne den Lauf scheitern zu lassen. chx350-config ändert sich oft, so fällt eine neue Verwendung auf, bevor sie im Feld auf DSF trifft. Mit K5 wird daraus ein Abgleich der ganzen Dateien gegen den Pin.
+
+**L5 (M-6) Druck mit zu wenig Förderung: einmal Fehlalarm mit Auto-Resume, einmal echter Fehler mit Pause.** Stufe 4, Tim vor Ort. Ein echter Druck mit Filament, in dem die Filamentüberwachung der CHX mehrfach "zu wenig Bewegung" erkennt, wie bei falsch eingestellten E-Steps. Er läuft durch J1, J2, J3, J5 und J7 in einem Druck und prüft, dass DSF dabei weder hängen bleibt noch den Job verliert.
+
+Was die CHX dabei tut, nach dem Code im Pin:
+- Zwei Erkenner. Der Filamentmonitor selbst meldet P=4, wenn ein 5-mm-Abschnitt von Druckbewegungen unter 60 % des Befohlenen liegt (`sys/overrides/machine-override:8`, `M591 … R60:180 E5`; wiki Gcodes.md:7820-7822). Der Wächter in `daemon.g` vergleicht alle 3 mm Rad und Befehl und löst unter `global.mfm_feed_min_ratio` (Standard 0,4, `globals.g:482`, einstellbar laut `global-override.g:41`) mit `M957` aus (`daemon.g:341-360`). Er rechnet nur, wenn `job.layer` nicht null ist (`daemon.g:341`). Die Testdatei trägt deshalb `;LAYER:n`-Kommentare: DSF leitet Kommentare mit "LAYER" an RRF weiter (`Settings.cs:273`, `Commands/Generic/Code.cs:206`), RRF setzt daraus die Schicht (`GCodes3.cpp:1320-1328`).
+- Recovery. `filament-error.g` pausiert mit `M25`. `pause.g` führt noch im Zustand "pausing" `mfm-recovery.g` aus (`pause.g:38-44`): 40 mm Testextrusion, Urteil "Fehlalarm" bei `avgPercentage` und `lastPercentage` über 50 %, sonst "echter Fehler" (`mfm-recovery.g:38-64`). Bei Fehlalarm setzt `filament-error.g` mit `M24` und `M99` fort (`:160-165`, ST1), sonst bleibt der Druck pausiert und meldet sich mit `M291` (`:148-158`).
+- E-Steps. `pause.g` wählt das Werkzeug mit `T R1 P0`, also ohne Werkzeugwechselmakros (`pause.g:40`). Falsche E-Steps aus dem Job gelten deshalb auch während der Testextrusion. `resume.g` wählt mit `T R1` neu, das lädt die E-Steps aus der Filamentkonfiguration (`resume.g:7-10`, `:19`). Jedes Fortsetzen "repariert" also den Fehler, der Rest des Abschnitts läuft korrekt.
+
+Hebel: `M92 E` in der Jobdatei, als Faktor f auf die E-Steps nach `T0`. Der Ausgangswert steht in einem Global, weil hinter einem Pausenpunkt keine lokale Variable des Jobs mehr gelten darf (`mfm-recovery-job.py:12`). Ablauf, Hülle wie M-5 (alle Fahrten G53 auf Z 150 in X 800-840, Y 20-60, T0 auf 220/160 °C, ohne print_start und print/prepare.g, `lab-test-plan.md:344`):
+
+| Abschnitt | Job | Erwartung nach dem Code |
+|---|---|---|
+| A | normal, mindestens 10 mm Filament | Monitor kalibriert und vergleicht |
+| B Fehlalarm | `set global.mfm_feed_min_ratio = 0.7`, `M92 E` mit f = 0,65 | Wächter meldet etwa 65 % (unter 0,7), Monitor bleibt knapp über 60 % (meldet er doch, ist der Weg derselbe). Recovery misst etwa 65 % über 50 %, "auto-recovery OK", `M24` + `M99`, "Aborted macro file filament-error.g", Job läuft weiter |
+| C | `set global.mfm_feed_min_ratio = 0.4`, normal, mindestens 60 mm Filament (über 30 s, damit die Unterdrückung nach der Recovery endet, `resume.g:68-69`) | keine Meldung |
+| D echter Fehler | `M92 E` mit f = 0,30 | Wächter (30 % unter 0,4) und Monitor (unter 60 %) melden, mehrfach. Recovery misst etwa 30 %, "auto-recovery FAILED … real issue", Druck bleibt in RRF und DSF pausiert (I2). Weitere Meldungen in der Pause beendet `filament-error.g` ohne neue Pause (`:111-114`, Text nur mit `global.debug`). Tim setzt über DWC oder Panel fort (J7) |
+| E | normal, Slicer-Endcode mit `print_end` | "job end reached", `stop.g` |
+
+- Rückfallbremse: `M92` setzt die Extruderposition auf 0 (`resume.g:8-10`). Die 50-mm-Prüfung von `filament-error.g:124-127` zählt D deshalb wahrscheinlich als Rückfall 1. Das ändert das Ergebnis nicht, solange der Zähler unter 2 bleibt (`:129`), wird aber im ersten Lauf bestätigt, nicht angenommen.
+- Flow-Bias: Der Detektor schlägt erst nach 600 s gleichbleibender Abweichung vor (`mfm-flow-bias.g:26`), eine Pause setzt den Mittelwert zurück (`:4-5`). B und D bleiben weit darunter.
+- Bestanden: Erwartungen der Tabelle, I1 bis I5, keine `TaskCanceledException`, nach dem Job `global.mfm_feed_min_ratio` wieder 0,4 und `move.extruders[0].stepsPerMm` gleich dem Ausgangswert.
+- Rückbau bei Abbruch: `global.mfm_feed_min_ratio` von Hand auf 0,4 (oder `M999`, dann setzt `globals.g` es neu), E-Steps durch Neuwahl von T0 (`M703`).
+- ST1 zeigt sich in B (Auto-Resume bleibt stehen). Eine Gegenprobe auf mp.1 ist nicht nötig, der Feldfall vom 2026-11-27 hat ST1 dort gezeigt.
+- Variante "Filament schwankt", erst nach einem bestandenen Lauf von A bis E festzulegen: f abwechselnd 1,0 und 0,55 je 5 mm. Nach dem Code meldet der Monitor die 55-%-Abschnitte, jede Recovery urteilt Fehlalarm, und spätestens der zweite Rückfall bleibt pausiert (Rückfallbremse, `filament-error.g:129-136`). Die Abstände zu den Schwellen 50 % und 60 % sind nur 5 %, deshalb ist das Urteil im ersten Lauf zu beobachten, nicht vorherzusagen.
+- Generator: `src/LabPrinterTests/mfm-esteps-job.py`, aufgebaut auf `mfm-recovery-job.py` (M-5).
+- Unit-Gegenstück: dasselbe Szenario in U2 mit den echten `filament-error.g`, `pause.g` und `mfm-recovery.g` aus dem Pin, `sensors.filamentMonitors[0]` vom Test gesetzt. Braucht U1 und den Auswerter aus U10.
+
+**L6 (M-7) NLE-Kalibrierung als Lasttest.** Stufe 4, Tim vor Ort. `macros/meltingplot/calibration/nle` war in der Vergangenheit ein guter Test, weil es viel von DSF und RRF verlangt: 551 Zeilen, 7 `while`-Schleifen, 187 Variablenzugriffe, 21 `M98` in verschachtelte Makros, 23 `M400`, 18 `G4`, 14 Lesezugriffe auf `sensors.filamentMonitors`, 10 `M591`, Schreiben der Ergebnisdatei mit `echo >`, das DSF selbst ausführt (`KeywordHandler.cs:149-151`), dazu dauernde Bewegung von X auf Z 200 mit Extrusion (`nle:175`). Laut Kopf 10 bis 20 min (`nle:3`).
+- Aufruf `M98 P"0:/macros/meltingplot/calibration/nle" T0 Q1`: T0 überspringt die Werkzeugfrage, Q1 die Meldeboxen (`nle:19-21`). Vorbedingungen der Datei: kein Job, Automatikmodus (`:41-55`), alle Achsen referenziert (`:175`), Filament geladen.
+- Die Datei überschreibt `filaments/<Name>/config-auto-nle-<Schlüssel>.g` (`nle:509-515`). Vorher sichern und danach zurückspielen oder das neue Ergebnis übernehmen, Tim entscheidet je Lauf.
+- Bestanden: kein Fehlercode in `global.result` (1 bis 4 und 12 bis 17 laut `nle`), Ergebnisdatei mit `M592 D0 A… B… L0.2`, Journal ohne Fehler von DSF, ohne `TaskCanceledException` und ohne "Out-of-order reply", danach alle Kanäle frei.
+- Laufzeit und Journal gegen das vorige Release vergleichen: Eine deutlich längere Laufzeit ist ein Hinweis auf eine Regression in DSF, auch wenn alles besteht.
+- Unit-Gegenstück: `nle` ist der größte Brocken für U10.
+
+### Ebene 3: Release-Gate
+
+**R1 Geprüfter Baum gleich getaggter Baum.** `run-lab-tests.py` schreibt den Baum-Hash des geprüften DSF (`git rev-parse HEAD^{tree}`) ins Protokoll. Vor jedem Tag zeigt ein kleines Skript `git diff --stat <Baum des letzten bestandenen Laufs> <Tag-Kandidat> -- src/` ohne Tests und Doku. Hat sich Laufzeitcode geändert, läuft R2 auf dem Kandidaten, oder Tim trägt die Ausnahme in Abschnitt 14 ein, mit dem Risiko im Klartext (z. B. "M24-Pfad geändert, JL nicht gelaufen").
+
+**R2 Release-Smoke für jedes Tag, auch für reine DSF-rcs.** Block 0, E, RG (Stufe 2) und JL, mit Side-Load des Kandidaten. Block 1 dauert etwa 10 min (`lab-test-plan.md:74`), JL ist noch nicht gemessen.
+
+**R3 Erster Druck vor dem Tag, wenn der Jobpfad geändert ist.** Hat der Diff aus R1 `Files/JobProcessor.cs`, `Files/MacroFile.cs`, `Files/CodeFile.cs`, die Jobcodes in `Codes/Handlers/MCodeHandler.cs` oder `Link/Channel/` berührt, läuft M-5 (Job aus `mfm-recovery-job.py`, Stufe 4, Tim vor Ort, am 2026-11-28 7 min, `lab-test-plan.md:344`, `:1067`) vor dem Tag. M-5 bildet den Ablauf von ST1 mit zwei Recoveries nach (`lab-test-plan.md:344`).
+
+### Ebene 4: Erkennen im Feld (Vorschlag, gehört nicht in dieses Repository)
+
+ST1 blieb 6,5 h unbemerkt. Ein Wächter in chx350-config (`daemon.g`) oder im QA-Plugin meldet, wenn `state.status` "processing" ist und `job.filePosition` sich länger als eine Grenze nicht ändert. Die Grenze kommt aus den QA-Daten vergangener Jobs (`/opt/dsf/sd/QualityAssurance/qa.db`), nicht aus einer Schätzung.
+
+## 5. Rückprobe an ST1 und ST2
+
+| Maßnahme | ST1 | ST2 |
+|---|---|---|
+| U2 Szenario J2 | nur mit erzwungener Verschachtelung sicher | nein |
+| U4 Referenzablauf | ja, sobald das Szenario den Fehler erreicht | ja, wie links |
+| U5 Kontextmatrix | ja (`M24` × Makro mit `M99` × Update gehalten) | ja (`M24` × HTTP × Pause im Handler) |
+| U6 Stolperdraht | ja, als Pflicht zur Einordnung des neuen `await` | nein, ST2 war alter Code, der Draht meldet nur Änderungen |
+| U7 Fuzz | wahrscheinlich | wahrscheinlich |
+| JL-2 | ja, auf der Maschine traf es 2 von 2 Recoveries (Journal 23:38:27 und 06:08:06) | nein |
+| R1/R2 | ja, der Diff nach dem Lab-Lauf hätte JL ausgelöst | nur über die Unit-Tests |
+| R3 M-5 | ja, derselbe Ablauf wie beim ersten Druck | nein |
+| M-6 Abschnitt B | ja, Auto-Resume nach Fehlalarm durch echte Fehlförderung | nein |
+| U10 Makro-Smoke | nein, ST1 braucht eine Verschachtelung, die U10 nicht erzwingt | nein |
+
+## 6. Grenzen
+
+- Fehler der Bewegung in `pause.g` und `resume.g` brauchen weiter Stufe 4.
+- Timing, das nur auf der Hardware auftritt, findet U5 nur, wenn die Verschachtelung in der Matrix steht.
+- Logikfehler in CHX-Makros (wie ST3) gehören in chx350-config.
+- U10 ist nur so treu wie der Auswerter der Fake-Firmware. Was RRF anders auswertet, findet erst M-6, M-7 oder ein Lauf am Drucker.
+- M-6 und M-7 brauchen Tim vor Ort und laufen deshalb nur zum Release oder bei Änderungen im Job- und Makropfad.
+
+## 7. Phasen
+
+Entschieden (Tim, 2026-11-30): Das Einfrieren des Ist-Zustands ist eine eigene Phase. Sie beginnt erst, wenn die Fake-Firmware nach RRF arbeitet und DSF gegen die CHX-Makros läuft. Was dabei an Fehlern auftaucht, wird vorher behoben.
+
+Grundsatz für das Einfrieren: Kein bekannter Fehler wird eingefroren. Ein Szenario mit offenem Befund bekommt keine Referenzdatei, es bleibt `[Explicit]` mit Verweis auf den Befund, bis der Fix da ist. Das folgt Tims Regel "keine known-bad Baselines, beheben oder abschalten" (2026-11-01).
+
+### Phase 0: Sofort, ohne Abhängigkeiten (klein)
+
+- R1: Baum-Hash im Protokoll von `run-lab-tests.py`, Skript für den Diff seit dem letzten bestandenen Lauf, Ausnahme nur mit Eintrag in Abschnitt 14.
+- R3: M-5 vor dem Tag, wenn der Diff den Jobpfad berührt. M-5 gibt es schon.
+- U8: Tabelle "Upstream-Commit, Muster, Test" in jedem Sync-PR.
+- K1: chx350-config als Submodul, Stand nach D7.
+
+Ergebnis: Ein Nachzügler nach dem Lab-Lauf, wie #268, ist vor dem Tag sichtbar.
+
+### Phase 1: Fake-Firmware nach RRF (groß)
+
+- U1: Pause-Zustände von RRF in der Fake-Firmware.
+- U3: Helfer für die Invarianten I1 bis I5.
+- Auswerter der Fake-Firmware für die Konstrukte der CHX (Liste in U10), Objektmodell-Abzug des Lab-Druckers, Laden der Makros aus dem Pin (K2), automatische Antworten auf Meldeboxen.
+- Jede neue Fähigkeit der Fake-Firmware bekommt Protokolltests gegen den RRF-Code, wie `FakeFirmwareProtocolTests`. Optional der Differenztest des Auswerters gegen RRFs `ExpressionParser`.
+
+Abschluss: bestehende Suite grün, Lückenliste des Auswerters bekannt.
+
+### Phase 2: DSF gegen die CHX-Makros laufen lassen, Befunde beheben (mittel bis groß, Umfang offen)
+
+- U10: Makro-Smoke über alle Dateien des Pins.
+- U2: Szenarien J1 bis J8, dazu M-6 als Unit-Szenario.
+- U5: Kontextmatrix. U7: Fuzz, zunächst lokal mit mehreren Seeds.
+- U6: Inventur der Token-Stellen, jede Stelle eingeordnet, `M121` zuerst.
+- Orakel sind nur die Invarianten I1 bis I5, noch keine Referenzdateien.
+
+Befundschleife für jede Abweichung:
+- DSF-Fehler: Fix nach CLAUDE.md "Bug fixes" in einem eigenen PR mit fork-eigenem Unit-Test. Vorher prüfen, ob Upstream ihn schon behoben hat, dann dessen Fix übernehmen. Kandidat für die Upstream-Meldung.
+- Fehler der Fake-Firmware: in der Fake-Firmware beheben, gegen den RRF-Code belegt.
+- Fehler der CHX-Makros: an chx350-config, wie ST3.
+- Gewolltes Verhalten: im Szenario begründen.
+
+Befunde stehen in `design/open-findings.md`, bis sie behoben sind.
+
+Abschluss: Alle Makros und Szenarien laufen. Im Job- und Makropfad ist kein Befund offen, außer Tim hat ihn ausdrücklich zurückgestellt.
+
+### Phase 3: Abgleich an der Maschine (mittel, mit Tim)
+
+- Jobende ohne `stop.g` belegen, JL in Kategorie `Approval`, L2 Gegenprobe auf mp.1, L3 Vergleich der Abläufe von Fake-Firmware und Maschine, K5 Abgleich der Dateien im Runner.
+- Generator `mfm-esteps-job.py`, erste Läufe von M-6 und M-7 mit Tim vor Ort. Die Erwartung der Variante "Filament schwankt" wird hier festgelegt.
+- Befunde laufen durch dieselbe Schleife wie in Phase 2. Eine Abweichung zwischen Fake-Firmware und Maschine ist ein Befund gegen die Fake-Firmware.
+
+Abschluss: Fake-Firmware und Maschine stimmen in den JL-Szenarien überein, M-6 und M-7 haben einmal bestanden.
+
+### Phase 4: Ist-Zustand einfrieren (mittel)
+
+Voraussetzung: Phase 2 und 3 abgeschlossen.
+
+- U4: Referenzdateien aus dem behobenen Stand erzeugen und einchecken.
+- U6: Token-Liste verbindlich, jede Änderung lässt den Test fehlschlagen.
+- U9: Gegenproben der Szenarien dokumentiert.
+- K3 und K4: Pin-Updates als PR, Workflow in chx350-config.
+- Release-Umfang: R2 mit JL, M-6 und M-7 nach D8, `lab-test-plan.md` Abschnitt 4 angepasst.
+
+Abschluss: Jede Änderung des Verhaltens im Job- und Makropfad lässt CI fehlschlagen, bis sie im PR begründet ist.
+
+### Phase 5: Ausbau (laufend)
+
+- U7 im wöchentlichen Lauf mit neuem Seed.
+- Variante "Filament schwankt" von M-6 im Release-Umfang, wenn ihre Erwartung stabil ist.
+- Feldwächter (Ebene 4), JL im Standardlauf (D1), Differenztest des Auswerters, falls nicht schon in Phase 1.
+
+## 8. Entscheidungen für Tim
+
+- D1: JL ist ein echter Druckjob ohne Bewegung und Heizen bei nicht referenzierten Achsen. Zuerst in `Approval` (wie die Jobdateien seit 2026-11-25), später im Standardlauf?
+- D2: Release-Smoke (R2) Pflicht für jedes Tag, Ausnahme nur mit Eintrag in Abschnitt 14 (R1)?
+- D3: M-5 vor dem Tag, wenn der Jobpfad geändert ist (R3)?
+- D4: Referenzabläufe (U4): Jede gewollte Verhaltensänderung kostet eine begründete Aktualisierung im PR. Einverstanden?
+- D5: Feldwächter (Ebene 4) in `daemon.g` oder im QA-Plugin?
+- D6: Gegenprobe L2 mit DSF mp.1 als Side-Load?
+- D7: chx350-config als Submodul in DSF (K1), und welcher Stand: der des Images oder der Branch `3.7`? Workflow in chx350-config, der die CHX-Tests von DSF laufen lässt (K4)?
+- D8: M-6 ändert im Job `M92 E` und vorübergehend `global.mfm_feed_min_ratio`. Einverstanden, und gehört M-6 zum Release-Umfang oder nur zu Änderungen im Jobpfad?
+- D9: M-7 überschreibt die NLE-Datei des geladenen Filaments: sichern und zurückspielen oder das neue Ergebnis übernehmen?
