@@ -1494,3 +1494,35 @@ The smoke run of U10 in `design/job-path-regression-plan.md` (`src/UnitTests/Chx
   - The probe calibration in `sys/generated` (`szp-standard-mode-cold.g`, `szp-touch-mode-cold.g`) is not part of the object model snapshot, so the macros that home Z, level or probe stop at "Macro file … not found" (first error in the list). A limit of the start state, not a bug.
   - `dsf-config.g` and `overrides/dsf-config-override.g` stop at `M550 P"Meltingplot-CHX-350-xxx"` (override line 6): DSF accepts only the letters and digits of the Linux hostname (`Codes/Handlers/MCodeHandler.cs:1056-1081`, `Environment.MachineName`), which is the test machine's here.
   - `self-test/stop-heater.g` stops at "unknown parameter 'H'": it needs H and S from its caller (`self-test/check-weekly.g:104`, `:117`, both with expressions), and the runner passes only literal call-site parameters.
+
+## Found by the filament change scenario (2026-11-30)
+
+J9 of `design/job-path-regression-plan.md` (`src/UnitTests/Chx/JobPatterns/J9FilamentChange.cs`) runs a filament change in a paused job with the full macros of the chx350-config pin 813c5b1 against the fake firmware. The filament runs out, the MFM auto-recovery of `pause.g` fails, and the operator runs the flow `maintenance/change-filament` from the pause controls (M98 on HTTP). The flow changes from "PLA NX2 matt 0.8mm" to the shipped "Meltingplot PA6 CF HT 0.8mm", and the operator resumes with M24. CHX paths are relative to the pin, RRF lines refer to the RRF pin 00da63feb. Neither finding is DSF or RRF code; both are in the CHX configuration and are open for chx350-config, Tim decides.
+
+- **FC1 (medium-low, CHX configuration, not fixed). A filament change in a paused job resets the operator's speed and extrusion factors to 100 %.**
+  - The load path runs the e-steps calibration (`filament/load-procedure.g:152`, `calibration/e-steps C0`). It sends `M220 S100` and `M221 D{var.extruder} S100` (`calibration/e-steps:206-207`) and does not set the earlier values back on any exit.
+  - RRF keeps both factors over a pause and a resume.
+    - The speed factor is written only at start-up (`RawMove.cpp:217`), by M220 (`GCodes2.cpp:2894-2896`) and from a direct LCD (`GCodes.cpp:6149`).
+    - The extrusion factors are written at reset (`GCodes.cpp:259`), by M221 (`GCodes2.cpp:2935-2939`, `GCodes3.cpp:1190-1193`) and from a direct LCD (`GCodes.cpp:6157`).
+    - `pause.g` and `resume.g` send neither code.
+  - Effect: when the operator has set the job's speed or flow, for example with DWC's sliders, the job resumes at 100 % after the change. This affects print quality and dimensions, not safety.
+  - Test: `J9FilamentChange.OperatorSpeedAndExtrusionFactorsSurviveTheFilamentChange`, `[Explicit("FC1: …")]`. It sends `M220 S80` and `M221 D0 S95` before the run-out. After the resume it reads 1.0 and 1.0 instead of 0.8 and 0.95.
+  - Fix site: `calibration/e-steps`, which would save `move.speedFactor` and `move.extruders[].factor` at its start and restore them on every exit. Not built (findings only on this branch).
+- **FC2 (low, CHX configuration on top of RRF's retraction flag, not fixed). After a filament change `resume.g` re-primes the new filament by the new profile's retraction length more than after a normal pause.**
+  - In a normal pause, `pause.g:7-8` retracts with `G10` (the M207 length) and then `G1 E-12.5`. `resume.g:42-46` primes with `G11` (that length plus the extra restart) and the deficit of at most 12.7 mm (`:46`, peak from `pause.g:30`). That is 0.2 mm plus the extra restart more than it retracted.
+  - After a filament change, the new filament was primed by the e-steps calibration and retracted only by `G1 E-12.5` (`filament/load-procedure.g:171`). The tool is still firmware-retracted from `pause.g:7`, because RRF changes the flag only in these places:
+    - G10 and G11 (`GCodes.cpp:4853`, condition at `:4765`);
+    - the end of a print (`GCodes.cpp:5013`);
+    - the creation of the tool (`Tool.cpp:239`).
+
+    A tool change drops only the Z hop (`GCodes4.cpp:427-430`).
+  - So `resume.g:42`'s `G11` unretracts the new profile's 0.8 mm (M207 of the PA6 profile) on top of the full 12.7 mm. The full 12.7 mm come from M92 E, which zeroed the extruder position during the change (`resume.g:14-17`).
+  - Measured in the scenario: the resume re-primes 13.5 mm after the 12.5 mm retraction, so 1.0 mm more. A normal pause of the same profile re-primes 0.2 mm more (extra restart 0). Extra filament at the resume point.
+  - Test: `J9FilamentChange.ResumeAfterAFilamentChangeRePrimesLikeANormalPause`, `[Explicit("FC2: …")]`. It also asserts that `tools[0].isRetracted` is still true after the load.
+  - Fix site: chx350-config, for example the end of the load path in a paused job (`load-procedure.g:171` or `change-filament`). Not built. Which side owns it (the change or `resume.g`) is for Tim to decide.
+- **Not findings, noted from the scenario:**
+  - Macro nesting: the load path from `change-filament` reaches exactly 10 of the 10 nested macros RRF allows on HTTP (`MaxStackDepth`, `Configuration.h:243`), as chx350-config 22edb23 states ("from change-filament the load path already reaches 10 of the 10 nested macros RRF allows"). Counter-check with one `T-1`/`T0` pair more in a copy of `filament/end-mfm-calibration.g`: the fake reports "Push(): stack overflow on HTTP" and the flow does not complete. Any further level in that path breaks the change.
+  - The known warning H2 ("Failed to find suitable stack level for flush request, falling back to current one", `Link/Channel/Processor.cs:724-763`, catalogue H2, Q12 "watch after E2") came in 4 of 10 runs on 683c6229f and in 3 of 10 on aa8765f73, after the M99 of `spool/read-catalog.g:32` or `filament-error.g:158`. The scenario excludes it by its text.
+  - `global.filament_max_flow_rate` keeps the previous profile's value (35) when the new profile does not set it. Of the 30 shipped profiles, 3 set it; PA6 sets it neither in `config-override.g` nor in a nozzle file. Only `calibration/nle:130` reads it, and NLE does not run while a job is loaded (`load-procedure.g:165-169`), so this has no effect in this path.
+  - `filament/end-mfm-calibration.g:25` sends `M591 … A1` with the comment "print moves only", but `A1` also checks non-printing moves (`RotatingMagnetFilamentMonitor.cpp:170-174`). The next line runs `sys/overrides/machine-override`, whose `M591 P3` (`:8`) deletes the monitor and creates a new one (`FilamentMonitor.cpp:222-237`) with the default `A0` (`RotatingMagnetFilamentMonitor.cpp:74`). So the monitor ends with A0 either way; only the comment or the A is wrong.
+  - chx350-config `CLAUDE.md:59` says the template `sys/overrides/machine-override` ships fully commented out, but in the pin its `M591` (`:8`) and `M309` (`:10`) are active.
