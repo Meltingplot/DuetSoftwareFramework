@@ -646,7 +646,7 @@ internal sealed partial class FakeGCodes(FakeFirmware firmware)
     /// <returns>Whether the state of the channel has changed</returns>
     private bool ExecuteCurrentCode(FakeGCodeBuffer gb)
     {
-        bool firstCall = !gb.IsExecuting;
+        bool firstCall = !gb.HasReturnedNotFinished;
         switch (ActOnCode(gb))
         {
             case ActResult.Finished:
@@ -941,7 +941,7 @@ internal sealed partial class FakeGCodes(FakeFirmware firmware)
     private ActResult ActOnCode(FakeGCodeBuffer gb)
     {
         FakeCode code = gb.CurrentCode!;
-        if (!gb.IsExecuting)
+        if (!gb.HasReturnedNotFinished)
         {
             firmware.LogExecutedCode(code);
         }

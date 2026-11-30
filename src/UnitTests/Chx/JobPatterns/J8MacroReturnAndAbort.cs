@@ -13,7 +13,7 @@ namespace UnitTests.Chx.JobPatterns;
 /// <remarks>
 /// <para>
 /// M99 right after a job control code is covered elsewhere: after M24 in filament-error.g:164-165 (ST1) by <see cref="MfmRecoveryJobVirtual"/> and
-/// Codes/FilamentErrorPauseResume.cs, after M0 and M2 in start.g and print/prepare.g by <see cref="J4JobStartStops"/> (JP1), after M25 in
+/// Codes/FilamentErrorPauseResume.cs, after M0 and M2 in start.g and print/prepare.g by <see cref="J4JobStartStops"/>, after M25 in
 /// filament-error.g:136 and :158 by <see cref="J1EventMacroPauses"/> and <see cref="J2J3FilamentRecovery"/>.
 /// </para>
 /// <para>

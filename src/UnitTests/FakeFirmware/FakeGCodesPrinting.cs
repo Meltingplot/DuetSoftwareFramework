@@ -373,7 +373,8 @@ internal sealed partial class FakeGCodes
             return HandleResult(gb, CodeResult.Ok, reply);
         }
 
-        // GCodes.cpp:4084-4088: the code finishes once DoFileMacro has returned
+        // GCodes.cpp:4084-4088: the code finishes once DoFileMacro has returned. An M32 of the job file is a binary code and executing from the start
+        // (BinaryParser.cpp:184), so start.g of the next print runs as its macro; an M32 from another channel finds File without a code
         void finish(bool started) => gb.SetFinished(HandleResult(gb, CodeResult.Ok, reply) == ActResult.Finished);
         int codeRunning = fileGb.IsExecuting ? SystemHelperMacroCode : AsyncSystemMacroCode;
         bool? started = DoFileMacro(fileGb, "start.g", false, codeRunning, [], null, finish, (gb == fileGb) ? null : gb);
@@ -859,9 +860,10 @@ internal sealed partial class FakeGCodes
             (reason == PrintStoppedReason.NormalCompletion) ? "Finished" : "Cancelled", _fileNameBeingPrinted ?? "(unknown)", printMinutes / 60, printMinutes % 60));
         if (reason == PrintStoppedReason.NormalCompletion)
         {
-            // RRF reads the state of File after the deletion (GCodes.cpp:5115-5120), but its main task waits in between without touching the buffer. The
-            // fake has already marked a code that waits as executing then, so the state is read here: a code of File that stops the print in its first
-            // call, e.g. M0 at standstill, is not executing yet and leads to stopping (GCodeBuffer.cpp:1043-1057)
+            // RRF reads the state of File after the deletion (GCodes.cpp:5115-5120), but its main task waits in between without touching the buffer, so
+            // the state is read here. A stop code of File is a binary code from DSF, which is executing from the start (BinaryParser.cpp:184,
+            // SbcInterface.cpp:2386-2389), so it leads to stoppingFromCode also when it stops the print in its first call, e.g. M0 at standstill. Only a
+            // print that ends without a code in the buffer leads to stopping (GCodes.cpp:783-804)
             FakeGCodeBuffer fileGb = this[CodeChannel.File];
             bool executing = fileGb.IsExecuting, waiting = false;
             DeleteSysFile(gbp ?? fileGb, "resurrect.g", () =>
