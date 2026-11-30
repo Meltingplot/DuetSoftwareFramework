@@ -426,8 +426,13 @@ public class CodeFile(
                     if (state.HasLocalVariables)
                     {
                         // Wait for pending commands to be executed so all the local variables can be disposed of again.
-                        // We don't care if this fails, because we need to tidy up in any case
+                        // We don't care if this fails, because we need to tidy up in any case, unless the file has been closed in the meantime (e.g. by M99).
+                        // RRF cleans up the local variables of a closed file automatically, deleting them here would delete the ones of the caller instead
                         await codeProcessor.FlushAsync(this, cancellationToken);
+                        if (IsClosed)
+                        {
+                            return null;
+                        }
                     }
 
                     if (state.Keyword == KeywordType.While)
