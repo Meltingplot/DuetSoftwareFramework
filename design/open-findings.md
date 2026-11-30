@@ -1352,8 +1352,22 @@ The fake firmware's evaluator now follows RRF's `ExpressionParser` at the RRF pi
   - Test: `UnitTests/Codes/ExistsOfNullSbcFields.cs`, with the fake firmware's answer for its own null field as the reference. Four tests fail without the fix; the customInfo and global tests each fail without their variable exception.
   - Upstream v3.7-dev 5cf22268f (2026-11-30) has the same code. Upstream report candidate.
   - Seen on the way, not changed (not about null): for an SBC field DSF yields false where RRF reports an error or checks an index. `exists(directories.system.x)` is false, while RRF reports "'.' operator applied to primitive type" (`ObjectModel.cpp:1638-1639`, the fake firmware gives that error for `exists(state.status.x)`). `exists(network.corsSite[0])` is false, while RRF checks the index of a string (`ObjectModel.cpp:1584-1606`, the fake gives true for `exists(state.status[0])`). Found with a throwaway test, not committed.
-- **EV2 (low, upstream code, not fixed). DSF writes SBC float values in the "G" format, so a whole-number float reaches RRF as an int.**
+- **EV2 (low, upstream code, fixed in the fork). DSF writes SBC float values in the "G" format, so a whole-number float reaches RRF as an int.**
   - `Codes/Meta/Expressions.cs:568` (single values) and `:616` (arrays) format floats with "G", so 2.0 is sent as `2`. RRF then reads an int, which changes the result of `^` ("2" instead of "2.0") and of `mod` and `/` between integers. RRF prints a float with its digits (`RepRapFirmware.cpp:168-204`).
+  - Correction: `/` is not affected. RRF converts both operands of `/` to float (`ExpressionParser.cpp:588-593`). Affected are `^`, `+ - *` (`:575-586`, two ints stay int), `mod` (`:2049-2067`, `mod(x, 0)` is 0 for ints and NaN for floats), the type of a variable that gets the value, and the index check (`:1758-1764`, "expected integer expression").
+  - Fix (f89802ca0): when `Expressions.ObjectToString` writes a value for RRF, a float gets ".0" if "G" gives neither a decimal point nor an exponent (`encodeFloat`, `Expressions.cs:523-529`, used at `:576` and `:628`). RRF reads an exponent ("1E+20", "1.5E-05", `NumericConverter.cpp:243-285` at RRFLibraries 8bfd1fe6f). Doubles (e.g. `sbc.uptime`, JSON numbers below the top level of plugin data) and decimals (floats that RRF returned, `Link/Protocol/Reader.cs:620-631`) are written the same way, in the invariant culture (`:578-582`). Before, they went out with `obj.ToString()` in the culture of the process, which DSF does not set.
+  - Also fixed by this: from 2^24 on, a whole-number float lost its value. 123456789F is 123456792, went out as `123456790`, and RRF read that int. It now goes out as `123456790.0`, which RRF reads as the same float.
+  - Changed outputs, only where RRF evaluates after DSF has substituted the SBC fields:
+    - `echo job.layers[0].height ^ move.axes[0].letter` gives "2.0X" instead of "2X", and `job.layers[0].height * 3` gives "6.0".
+    - `global g = job.layers[0].height` makes a float variable.
+    - A float index from an SBC field is refused, as DSF's own evaluator already did.
+    - M98.1 parameter values such as `A{2.0}` reach the macro as floats.
+  - Unchanged: texts that DSF builds itself. An echo that DSF evaluates alone still prints "2" where RRF prints "2.0" (`Codes/Meta/Parsing/MetaExpressionParser.cs:1381-1382`, and the display branch of `ObjectToString`). NaN and infinity still go out as "NaN" and "-Infinity", which RRF does not read (no literal, unknown value).
+  - Test: `UnitTests/Codes/SbcFloatLiterals.cs` (16 tests), with the fake firmware's port of `ParseNumber` reading each literal back. 10 fail without the fix. The fraction, the exponent cases and NaN/infinity pass both ways.
+  - Upstream v3.7-dev 5cf22268f (2026-11-30) has the same code (`Expressions.cs:569`, `:616`). Upstream report candidate.
+  - Seen on the way, not changed:
+    - DSF prints a double or decimal result in the culture of the process (`Expressions.cs:651`).
+    - `fileread()` reads "2.0" as the int 2 (`int.TryParse` with `NumberStyles.Any`, `Codes/Meta/Functions.cs:198`). RRF reads a float, because `FitsInInt32` needs a number without a point (`ExpressionParser.cpp:1351-1358`).
 
 ## Found while emulating RRF's pause states in the fake firmware (U1, 2026-11-30)
 
