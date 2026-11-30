@@ -1128,6 +1128,10 @@ internal sealed partial class FakeGCodes(FakeFirmware firmware)
                     FileMacroCyclesReturn(gb);
                     return HandleResult(gb, CodeResult.Ok, string.Empty);
 
+                // Echo message on host
+                case 118:
+                    return EchoMessage(gb, code);
+
                 // Display message, optionally wait for acknowledgement
                 case 291:
                     return DoMessageBox(gb, code);

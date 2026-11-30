@@ -6,8 +6,8 @@ using DuetControlServer.Link.Protocol.Shared;
 namespace UnitTests.FakeFirmware;
 
 /// <summary>
-/// Background macros of the fake firmware: daemon.g on the Daemon channel (<see cref="FakeFirmware.EmulateDaemon"/>) and the expression triggers of
-/// M581.1 (<see cref="FakeFirmware.EmulateExpressionTriggers"/>). Ground truth is RRF 00da63feb (Meltingplot fork)
+/// Background macros of the fake firmware: daemon.g on the Daemon channel (<see cref="FakeFirmware.EmulateDaemon"/>), the expression triggers of
+/// M581.1 (<see cref="FakeFirmware.EmulateExpressionTriggers"/>) and M118, with which daemon.g reports. Ground truth is RRF 00da63feb (Meltingplot fork)
 /// </summary>
 internal sealed partial class FakeGCodes
 {
@@ -45,6 +45,57 @@ internal sealed partial class FakeGCodes
         _daemonRunning = true;
         DoFileMacro(gb, "daemon.g", false, AsyncSystemMacroCode, [], null, found => _daemonMissing = !found);
         return true;
+    }
+    #endregion
+
+    #region M118
+    /// <summary>
+    /// M118, see GCodes2.cpp:2233-2344: send the S text with a line feed as a message to the destination of P (0 generic, the default, 1 USB, 2 aux,
+    /// 3 HTTP, 4 Telnet). daemon.g reports its warnings and the net-feed watchdog with it (daemon.g:82, :356). Not emulated: L (log level), P5 to P7
+    /// and MQTT
+    /// </summary>
+    private ActResult EchoMessage(FakeGCodeBuffer gb, FakeCode code)
+    {
+        if (!code.HasParameter('S'))
+        {
+            throw new FakeExpressionException("missing parameter 'S'");
+        }
+        string message = GetString(gb, code, 'S');
+        MessageTypeFlags type = MessageTypeFlags.GenericMessage;
+        if (code.HasParameter('P'))
+        {
+            int destination = GetInt(gb, code, 'P');
+            switch (destination)
+            {
+                case 0:
+                    break;
+                case 1:
+                    type = MessageTypeFlags.UsbMessage;
+                    break;
+                case 2:
+                    type = MessageTypeFlags.AuxMessage;
+                    break;
+                case 3:
+                    type = MessageTypeFlags.HttpMessage;
+                    break;
+                case 4:
+                    type = MessageTypeFlags.TelnetMessage;
+                    break;
+                case 5:
+                case 6:
+                case 7:
+                    firmware.LogUnemulated($"{code} (destination)");
+                    return HandleResult(gb, CodeResult.Ok, string.Empty);
+                default:
+                    return HandleResult(gb, CodeResult.Error, $"Invalid message type: {destination}");
+            }
+        }
+        if (code.HasParameter('L'))
+        {
+            firmware.LogUnemulated($"{code} (log level)");
+        }
+        firmware.PlatformMessage(type, message + "\n", null);
+        return HandleResult(gb, CodeResult.Ok, string.Empty);
     }
     #endregion
 

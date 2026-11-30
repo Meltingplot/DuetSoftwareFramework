@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using DuetAPI;
 using DuetControlServer.Files;
 using DuetControlServer.Link.Protocol.FirmwareRequests;
+using DuetControlServer.Link.Protocol.Shared;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 
@@ -790,6 +791,21 @@ public class FakeFirmwareMachineTests
         await Host.ExecuteAsync("G4 P0");
         Assert.That(Firmware.MachineClockMilliseconds - queued, Is.GreaterThanOrEqualTo(20000), "G4 after a move did not wait for standstill");
         Assert.That(Firmware.GetUnemulated(), Is.Empty);
+    }
+
+    /// <summary>
+    /// M118 sends the S text with a line feed to the destination of P, generic by default (GCodes2.cpp:2233-2344, MessageType.h:62)
+    /// </summary>
+    [Test]
+    public async Task M118SendsItsTextAsAMessage()
+    {
+        await StartAsync();
+        Assert.That(await Host.ExecuteAsync("M118 S\"first\""), Is.EqualTo("\n"));
+        Assert.That(await Host.ExecuteAsync("M118 P3 S{\"second \" ^ 2}"), Is.EqualTo("\n"));
+        Assert.That(await Host.ExecuteAsync("M118 P9 S\"third\""), Does.Contain("Invalid message type: 9"));
+        FakePacket[] messages = [.. Firmware.GetSentPackets().Where(packet => packet.Request == Request.Message && packet.Text is "first\n" or "second 2\n")];
+        Assert.That(messages.Select(packet => packet.Text), Is.EqualTo(new[] { "first\n", "second 2\n" }));
+        Assert.That(messages.Select(packet => packet.MessageType), Is.EqualTo(new[] { MessageTypeFlags.GenericMessage, MessageTypeFlags.HttpMessage }));
     }
 
     /// <summary>
