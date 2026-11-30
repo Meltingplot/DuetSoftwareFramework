@@ -23,7 +23,7 @@ public sealed partial class FakeFirmware
     /// <item>G0/G1 with axes, R (restore point), F and E (one value, shared by the drives of the current tool), relative and absolute (G90/G91, M82/M83),
     /// G4, M400, firmware retraction (G10/G11 without parameters, M207) with the Z hop of the tool;</item>
     /// <item>T-codes with the tool change states, the macros that P allows, the tool change restore point and state.previousTool;</item>
-    /// <item>tool heaters with M568 (R, S, A) and M116 (P, H), where a heater reaches its set temperature at once, and M703;</item>
+    /// <item>tool heaters with M568 (R, S, A) and M116 (P, H, none), where a heater reaches its set temperature at once, and M703;</item>
     /// <item>the pause restore point with the user position, the virtual extruder position, the feed rate and the tool, the restore of the position on
     /// resume (all axes but Z, then Z) and the end of the Z hop when a print stops;</item>
     /// <item>job.file.fileName while a print runs (with <see cref="EmulatePrinting"/>);</item>
@@ -37,7 +37,7 @@ public sealed partial class FakeFirmware
     /// Not emulated: real motion and its timing (accelerations, M203 limits, moves that a pause skips), axis limits (M208) and M564 (a move of an axis that
     /// is not homed always fails, as with the default H1), tool and workplace offsets (G10 L/P, G92, G53 differences), M92, M220/M221, volumetric and cold
     /// extrusion, several E values, arcs, G1 H2 to H4, the fallbacks tfree.g, tpre.g and tpost.g, M591 and the filament monitors (set their values with
-    /// <see cref="SetFilamentMonitorPercentages"/>), heater dynamics and faults, M116 C and M116 without parameters, the last tool that put a heater on
+    /// <see cref="SetFilamentMonitorPercentages"/>), heater dynamics and faults, M116 C, the last tool that put a heater on
     /// standby, the spindle and the updates of inputs[]. Message boxes and their answers do not depend on this switch (FakeGCodesMessageBox.cs,
     /// <see cref="FakeFirmwareHost.AnswerMessageBoxes"/>)
     /// </para>

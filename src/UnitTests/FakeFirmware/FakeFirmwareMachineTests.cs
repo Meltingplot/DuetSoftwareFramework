@@ -244,6 +244,38 @@ public class FakeFirmwareMachineTests
     }
 
     /// <summary>
+    /// M116 without parameters waits for the heaters of every tool and then for the bed and chamber heaters of every slot (GCodes2.cpp:2186-2220,
+    /// Heat::SlowHeatersAtSetTemperatures at Heat.cpp:618-641, slots from heat.bedHeaterMapping and heat.chamberHeaterMapping at Heat.cpp:108-130).
+    /// A heater in none of them is not waited for, and one that is off stays as it is (Heat::HeaterAtSetTemperature, Heat.cpp:644-670)
+    /// </summary>
+    [Test]
+    public async Task M116WithoutParametersWaitsForEveryToolAndTheBedAndChamberHeaters()
+    {
+        await StartAsync(model => model.Set("heat", JsonNode.Parse("""
+            {
+                "bedHeaterMapping": [ [0, 4] ],
+                "chamberHeaterMapping": [ [], [2] ],
+                "heaters": [
+                    { "active": 60, "current": 20, "max": 120, "min": -273.1, "standby": 0, "state": "active" },
+                    { "active": 0, "current": 20, "max": 300, "min": -273.1, "standby": 0, "state": "off" },
+                    { "active": 0, "current": 20, "max": 80, "min": -273.1, "standby": 40, "state": "standby" },
+                    { "active": 100, "current": 20, "max": 300, "min": -273.1, "standby": 0, "state": "active" },
+                    { "active": 50, "current": 20, "max": 120, "min": -273.1, "standby": 0, "state": "off" }
+                ]
+            }
+            """)));
+        await Host.ExecuteAsync("M568 P0 S200 A2");
+
+        await Host.ExecuteAsync("M116");
+        Assert.That(Number("heat.heaters[1].current"), Is.EqualTo(200), "tool heater");
+        Assert.That(Number("heat.heaters[0].current"), Is.EqualTo(60), "bed heater");
+        Assert.That(Number("heat.heaters[2].current"), Is.EqualTo(40), "chamber heater on standby");
+        Assert.That(Number("heat.heaters[3].current"), Is.EqualTo(20), "heater of no tool, bed or chamber");
+        Assert.That(Number("heat.heaters[4].current"), Is.EqualTo(20), "bed heater that is off");
+        Assert.That(Firmware.GetUnemulated(), Is.Empty);
+    }
+
+    /// <summary>
     /// E moves the drives of the current tool, relative with M83 and against the virtual extruder position with M82 (GCodes.cpp:2204-2303,
     /// GCodes2.cpp:1691-1699). An extruder-only move takes its time at the feed rate
     /// </summary>
