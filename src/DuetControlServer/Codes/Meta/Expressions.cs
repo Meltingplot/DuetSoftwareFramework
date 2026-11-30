@@ -1210,7 +1210,7 @@ public sealed class Expressions(Model.Filter filter, Model.ObjectModel model, Li
                 {
                     return false;
                 }
-                value = filter.GetSpecific(path, false, out _);
+                value = filter.GetSpecific(path, false, out object? existingField) && FoundValueExists(path, existingField);
                 return true;
             }
 
@@ -1262,4 +1262,15 @@ public sealed class Expressions(Model.Filter filter, Model.ObjectModel model, Li
             return false;
         }
     }
+
+    /// <summary>
+    /// Check if a value that was found in the object model exists for exists(). Like in the firmware, an object model value exists only if
+    /// it is not null (RRF ObjectModel.cpp:1347-1351), but global variables and the values in job.file.customInfo are variables there,
+    /// which exist even if they are null (ExpressionParser.cpp:2388-2413, :2482 and :2527)
+    /// </summary>
+    /// <param name="path">Path of the value</param>
+    /// <param name="value">Value that was found</param>
+    /// <returns>Whether the value exists</returns>
+    internal static bool FoundValueExists(string path, object? value) =>
+        value is not null || path.StartsWith("global.", StringComparison.Ordinal) || path.StartsWith("job.file.customInfo.", StringComparison.Ordinal);
 }

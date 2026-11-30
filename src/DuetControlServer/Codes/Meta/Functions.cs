@@ -47,9 +47,9 @@ public class Functions(Expressions expressions, FilePathResolver filePathResolve
         if (arguments.Length == 1 && arguments[0] is string stringArgument)
         {
             stringArgument = stringArgument.Trim();
-            if (filter.GetSpecific(stringArgument, true, out _))
+            if (filter.GetSpecific(stringArgument, true, out object? field))
             {
-                return true;
+                return Expressions.FoundValueExists(stringArgument, field);
             }
             return await linkInterface.EvaluateExpressionAsync(channel, $"exists({stringArgument})");
         }
