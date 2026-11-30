@@ -235,6 +235,67 @@ public class WebServerFindings : WebServerFixture
     }
 
     /// <summary>
+    /// A literal %2F in a file name reaches the handlers of /machine/file, /machine/fileinfo and /machine/directory as a path separator. DWC
+    /// encodes the whole path (encodeURIComponent, @duet3d/connectors RestConnector.js:551, 587), so the name "%2F" arrives as "%252F". Kestrel
+    /// decodes %25 but leaves %2F encoded, so the route parameter holds "%2F", which EndpointHelper.RestorePathSeparators then turns into "/"
+    /// (EndpointHelper.cs:45, called at MachineEndpoints.cs:216, 252, 319, 357, 475, 505). The file cannot be downloaded, and a recursive
+    /// delete of a directory named "%2F", which the DWC file list sends for every directory (FileList.vue:1081-1082), deletes the directory
+    /// it is in. rr_download takes the name from the query, which is decoded once, and finds the file. The REST API wiki page does not say
+    /// how {filename} is encoded; OpenAPI.yaml declares it a path parameter
+    /// </summary>
+    [Test]
+    [Explicit("Bug: a literal %2F in a file name on a /machine path is taken as a path separator")]
+    public async Task LiteralPercent2FStaysInTheName()
+    {
+        string directory = Path.Combine(Dcs.BaseDirectory, "gcodes", "percent");
+        Directory.CreateDirectory(Path.Combine(directory, "%2F"));
+        await File.WriteAllTextAsync(Path.Combine(directory, "a%2Fb.g"), "G1 X1\n");
+        await File.WriteAllTextAsync(Path.Combine(directory, "keep.g"), "keep");
+        using HttpClient client = CreateClient(0);
+        string key = await ConnectAsync(client);
+
+        try
+        {
+            string reference;
+            using (HttpResponseMessage response = await SendAsync(client, HttpMethod.Get, "rr_download?name=" + Uri.EscapeDataString("0:/gcodes/percent/a%2Fb.g"), key))
+            {
+                reference = await response.Content.ReadAsStringAsync();
+            }
+
+            HttpStatusCode downloadStatus;
+            string download;
+            using (HttpResponseMessage response = await SendAsync(client, HttpMethod.Get, "machine/file/" + Uri.EscapeDataString("0:/gcodes/percent/a%2Fb.g"), key))
+            {
+                downloadStatus = response.StatusCode;
+                download = await response.Content.ReadAsStringAsync();
+            }
+
+            HttpStatusCode deleteStatus;
+            using (HttpResponseMessage response = await SendAsync(client, HttpMethod.Delete, "machine/file/" + Uri.EscapeDataString("0:/gcodes/percent/%2F") + "?recursive=true", key))
+            {
+                deleteStatus = response.StatusCode;
+            }
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(reference, Is.EqualTo("G1 X1\n"), "rr_download of the same name");
+                Assert.That(downloadStatus, Is.EqualTo(HttpStatusCode.OK), $"GET /machine/file: {download}");
+                Assert.That(download, Is.EqualTo("G1 X1\n"));
+                Assert.That(deleteStatus, Is.EqualTo(HttpStatusCode.NoContent));
+                Assert.That(Directory.Exists(Path.Combine(directory, "%2F")), Is.False, "The directory %2F is still there");
+                Assert.That(File.Exists(Path.Combine(directory, "keep.g")), Is.True, "Deleting the directory %2F deleted the directory it is in");
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, true);
+            }
+        }
+    }
+
+    /// <summary>
     /// RFC 6455 section 5.5.1: "If an endpoint receives a Close frame and did not previously send a Close frame, the endpoint MUST send a
     /// Close frame in response". When the client closes WS /machine, ReadFromClient only leaves its loop (WebSocketEndpoint.cs:283-287) and
     /// the socket is disposed without a close frame, so the client sees an abnormal closure instead of the end of the closing handshake.
