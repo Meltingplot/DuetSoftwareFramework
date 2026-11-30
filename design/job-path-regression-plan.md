@@ -103,7 +103,12 @@ Testdatei: nur `G4`, `echo` und `set global.labJobLine = N`, Kommentare, wie bei
 
 Prüfung: I1 bis I5 über `M409` (`state.status`, `job.filePosition`, `global.labJobLine`) und das Journal (keine `TaskCanceledException`, "Finished job file" erst nach der letzten Zeile).
 
-Offen vor dem Bau: Das reguläre Jobende ruft `stop.g` auf, und das CHX-`stop.g` ruft `print/finish.g` mit Fahrten auf (`stop.g:9`, `cancel.g:6`, `JobSimulation.cs:24-26`). Ein Jobende ohne `stop.g` und `cancel.g` muss erst im RRF- und DSF-Code belegt und einmal mit Tim vor Ort gezeigt werden. Kandidat ist `abort` in der Jobdatei (Notiz vom 2026-11-28, nur aus dem Code gelesen, noch ohne Zeilenbeleg).
+Offen vor dem Bau: Das reguläre Jobende ruft `stop.g` auf, und das CHX-`stop.g` ruft `print/finish.g` mit Fahrten auf (`stop.g:9`, `cancel.g:6`, `JobSimulation.cs:24-26`). Ein Jobende ohne `stop.g` und `cancel.g` muss erst im RRF- und DSF-Code belegt und einmal mit Tim vor Ort gezeigt werden. Kandidat ist `abort` in der Jobdatei.
+
+Aus dem Code belegt (2026-11-30, DSF `v3.7-dev` bce9fa841, RRF 00da63feb), auf der Maschine noch nicht gezeigt:
+- DSF: `abort` ruft `LinkInterface.AbortAllAsync` für den Kanal des Codes auf (`Codes/Handlers/KeywordHandler.cs:168-171`). Auf dem Kanal File bricht `Processor.AbortAllFilesAsync` den Job ab (`Link/Channel/Processor.cs:1009-1015`, `JobProcessor.Abort` setzt `IsAborted`, `Files/JobProcessor.cs:1043-1063`). Der Job endet mit "Aborted job file" und meldet RRF `PrintStopped` mit `PrintStoppedReason.Abort` (`Files/JobProcessor.cs:850-853`).
+- RRF: `PrintStopped` mit `abort` setzt `printAborted` und verwirft die gepufferten Codes von File und File2 (`src/SBC/SbcInterface.cpp:570-580`). `GCodes::Spin` ruft dann `StopPrint(nullptr, StopPrintReason::abort)` (`src/GCodes/GCodes.cpp:574-578`). `StopPrint` schaltet bei `abort` alle Heizungen aus (`GCodes.cpp:5072-5074`) und setzt den Zustand für `stop.g` nur bei `normalCompletion` (`GCodes.cpp:5110-5120`, `stop.g` in `GCodes4.cpp:836-848`). `cancel.g` ruft nur `M0`/`M1` auf (`GCodes2.cpp:854`).
+- Folge für JL: `abort` am Ende der Testdatei beendet den Job ohne `stop.g` und `cancel.g`, also ohne Fahrten. Nebenwirkung: Alle Heizungen gehen aus. JL heizt nicht, die Nebenwirkung ist dort ohne Belang, sie gehört aber in die Beschreibung des Tests.
 
 **L2 Gegenprobe auf der Maschine.** JL zuerst mit DSF v3.7.1-rc.1+mp.1 als Side-Load: JL-2 muss fehlschlagen. Erst dann zählt ein Bestehen auf dem neuen Stand. Vor dem Side-Load das Image prüfen (Gefahr H1, Side-Load älterer DLLs auf ein neueres Image).
 
