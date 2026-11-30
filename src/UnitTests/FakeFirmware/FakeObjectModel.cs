@@ -63,7 +63,8 @@ public sealed class FakeObjectModel
     }
 
     /// <summary>
-    /// Whether the fake firmware updates state.status from its own state (halted, busy or idle) like RepRap::GetStatusIndex does.
+    /// Whether the fake firmware updates state.status from its own state like RepRap::GetStatusIndex does (starting, halted, held, pausing,
+    /// resuming, paused, cancelling, processing, busy or idle, see FakeFirmware.UpdateStatus).
     /// Set this to false to keep a seeded status
     /// </summary>
     public bool AutoStatus { get; set; } = true;

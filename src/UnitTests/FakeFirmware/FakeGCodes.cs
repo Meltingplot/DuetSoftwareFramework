@@ -14,7 +14,7 @@ namespace UnitTests.FakeFirmware;
 /// All members must be accessed with the lock of the <see cref="FakeFirmware"/> held
 /// </summary>
 /// <param name="firmware">Fake firmware this main task belongs to</param>
-internal sealed class FakeGCodes(FakeFirmware firmware)
+internal sealed partial class FakeGCodes(FakeFirmware firmware)
 {
     /// <summary>
     /// Code numbers of macros started by RRF itself, see GCodes.h
@@ -63,10 +63,18 @@ internal sealed class FakeGCodes(FakeFirmware firmware)
         public Action<bool>? Continuation { get; init; }
 
         /// <summary>
-        /// Whether the main task holds the mutex of the G-code buffer while it waits. This is the case if the macro is requested by a code or by
-        /// a step of the state machine, because GCodes::SpinGCodeBuffer locks the buffer around ActOnCode and RunStateMachine (GCodes.cpp:600)
+        /// Buffer whose code requested the macro on this buffer, e.g. the M32 of HTTP that starts start.g on File (GCodes.cpp:4084-4088 at RRF
+        /// 00da63feb), or null if the code or step runs on this buffer. GCodeBuffer::RequestMacroFile releases the mutex of the buffer it waits on
+        /// (GCodeBuffer.cpp:1339-1355), while the caller keeps the one that GCodes::SpinGCodeBuffer took (GCodes.cpp:615)
         /// </summary>
-        public bool HoldsMutex => Code is not null || Continuation is not null;
+        public FakeGCodeBuffer? Caller { get; init; }
+
+        /// <summary>
+        /// Whether the main task holds the mutex of the G-code buffer while it waits. This is the case if the macro is requested by a code or by
+        /// a step of the state machine of this buffer, because GCodes::SpinGCodeBuffer locks the buffer around ActOnCode and RunStateMachine
+        /// (GCodes.cpp:600)
+        /// </summary>
+        public bool HoldsMutex => Caller is null && (Code is not null || Continuation is not null);
     }
 
     /// <summary>
@@ -135,9 +143,9 @@ internal sealed class FakeGCodes(FakeFirmware firmware)
 
     /// <summary>
     /// Clean up the side effects of the state machine on every frame of a buffer before its files are aborted, see GCodes::AbortStateMachine
-    /// (GCodes4.cpp:2048-2101). Like in RRF it clears toBeHomed, so a G28 at the base level fails in homing2, and it sets a tool change frame to
-    /// toolChangeComplete, so a T-code at the base level ends without running its remaining tool change macros (upstream 0ca1dff6c). The probing,
-    /// flashing and event states are not emulated
+    /// (GCodes4.cpp:2048-2101). Like in RRF it clears toBeHomed, so a G28 at the base level fails in homing2, it sets a tool change frame to
+    /// toolChangeComplete, so a T-code at the base level ends without running its remaining tool change macros (upstream 0ca1dff6c), and it ends the
+    /// event being processed. The probing and flashing states are not emulated
     /// </summary>
     /// <param name="gb">G-code buffer</param>
     private void AbortStateMachine(FakeGCodeBuffer gb)
@@ -158,19 +166,30 @@ internal sealed class FakeGCodes(FakeFirmware firmware)
                     DoingToolChange = false;
                     ms.State = FakeMachineState.MachineStateKind.ToolChangeComplete;
                     break;
+
+                case FakeMachineState.MachineStateKind.ProcessingEvent:
+                case FakeMachineState.MachineStateKind.FinishedProcessingEvent:
+                    // GCodes4.cpp:2082-2085 at RRF 00da63feb
+                    FinishedProcessingEvent();
+                    break;
             }
         }
     }
 
     /// <summary>
-    /// Cancel the macros and the state machine of a buffer, see GCodes::AbortPrint (GCodes.cpp:3675-3692): PauseSequenceAborted (pausing is not
-    /// emulated), AbortStateMachine and AbortFile(true). Stopping the print of a file channel is not emulated
+    /// Cancel the macros and the state machine of a buffer, see GCodes::AbortPrint (GCodes.cpp:3708-3725 at RRF 00da63feb): PauseSequenceAborted,
+    /// AbortStateMachine and AbortFile(true). With <see cref="FakeFirmware.EmulatePrinting"/> a file channel also stops the print
     /// </summary>
     /// <param name="gb">G-code buffer</param>
     private void AbortPrint(FakeGCodeBuffer gb)
     {
+        PauseSequenceAborted(gb);
         AbortStateMachine(gb);
         gb.AbortFile(true, AbortFileClearsJustStartedMacro);
+        if (firmware.EmulatePrinting && gb.IsFileChannel)
+        {
+            AbortPrintOfFileChannel(gb);
+        }
     }
 
     /// <summary>
@@ -211,9 +230,9 @@ internal sealed class FakeGCodes(FakeFirmware firmware)
     }
 
     /// <summary>
-    /// Whether the main task is blocked in GCodeBuffer::RequestMacroFile
+    /// Whether the main task is blocked in GCodeBuffer::RequestMacroFile or waits for the result of a file operation (SbcInterface::DoFileOperation)
     /// </summary>
-    public bool IsBlocked => Buffers.Any(gb => gb.IsWaitingForMacro);
+    public bool IsBlocked => Buffers.Any(gb => gb.IsWaitingForMacro) || IsWaitingForFileOperation;
 
     /// <summary>
     /// Whether a channel other than daemon and trigger runs a macro, see GCodes::DoingFileMacro
@@ -326,7 +345,8 @@ internal sealed class FakeGCodes(FakeFirmware firmware)
             gb.SetFinished(true);
         }
 
-        // PauseSequenceAborted comes before the files are aborted in RRF, but pausing is not emulated. Then the state machine is cleaned up
+        // A pause sequence that the abort tears down settles to paused (SbcInterface.cpp:1994 at RRF 00da63feb). Then the state machine is cleaned up
+        PauseSequenceAborted(gb);
         AbortStateMachine(gb);
 
         // File levels, without telling DSF, which has aborted them itself
@@ -365,6 +385,7 @@ internal sealed class FakeGCodes(FakeFirmware firmware)
         _sbcCodes.Clear();
         _abortAllFiles.Clear();
         TriggersPending = 0;
+        ResetPrinting();
     }
 
     /// <summary>
@@ -372,7 +393,8 @@ internal sealed class FakeGCodes(FakeFirmware firmware)
     /// </summary>
     public void Spin()
     {
-        // A code waiting in RequestMacroFile continues as soon as the SBC task has resolved the request
+        // A code waiting in RequestMacroFile continues as soon as the SBC task has resolved the request, and so does a main task that waits for the
+        // result of a file operation (SbcInterface::DoFileOperation)
         foreach (FakeGCodeBuffer gb in Buffers)
         {
             if (gb.PendingMacroCall is not null && !gb.IsWaitingForMacro)
@@ -380,6 +402,7 @@ internal sealed class FakeGCodes(FakeFirmware firmware)
                 ContinueMacroCall(gb);
             }
         }
+        ContinueFileOperation();
         if (IsBlocked)
         {
             return;
@@ -419,6 +442,11 @@ internal sealed class FakeGCodes(FakeFirmware firmware)
                 {
                     gb.MacroFileClosedSent();
                     gb.IsInvalidated = false;
+                    if (gb.IsFileChannel)
+                    {
+                        // DSF aborts the print when it aborts a print file channel, so the pause report is void (SbcInterface.cpp:2118-2123 at RRF 00da63feb)
+                        firmware.ClearPauseReport();
+                    }
                     EndChannelWork(gb);
 
                     // Until E3 the fork catch code of RRF #46 stays: a code that still runs has replies that DSF does not expect. It is flagged here, on
@@ -497,6 +525,13 @@ internal sealed class FakeGCodes(FakeFirmware firmware)
                     return;
                 }
             }
+
+            // The print may have been stopped by the SBC (GCodes.cpp:574-578 at RRF 00da63feb)
+            if (firmware.EmulatePrinting && firmware.IsPrintAborted())
+            {
+                StopPrint(null, PrintStoppedReason.Abort);
+                progress = true;
+            }
             if (!progress)
             {
                 break;
@@ -564,8 +599,12 @@ internal sealed class FakeGCodes(FakeFirmware firmware)
                 {
                     if (gb.MachineState.Previous is null)
                     {
-                        // StopPrint is not emulated
+                        // StopPrint only with EmulatePrinting (GCodes.cpp:632-643 at RRF 00da63feb)
                         gb.AbortFile(false, AbortFileClearsJustStartedMacro);
+                        if (firmware.EmulatePrinting)
+                        {
+                            StopPrint(null, PrintStoppedReason.UserCancelled);
+                        }
                     }
                     else
                     {
@@ -586,7 +625,13 @@ internal sealed class FakeGCodes(FakeFirmware firmware)
     /// <returns>Whether the state of the channel has changed</returns>
     private bool StartNextGCode(FakeGCodeBuffer gb)
     {
-        // Pausing, autopause events and daemon.g are not emulated
+        // A print file channel does nothing while the print is paused or pausing, see GCodes.cpp:681-693 at RRF 00da63feb. daemon.g is not emulated
+        if (IsFileChannelHeld(gb))
+        {
+            UnlockAll(gb);
+            return false;
+        }
+
         if (gb.CurrentCode is not null)
         {
             return ExecuteCurrentCode(gb);
@@ -595,6 +640,14 @@ internal sealed class FakeGCodes(FakeFirmware firmware)
         if (gb.IsDoingFile)
         {
             return DoFilePrint(gb);
+        }
+
+        // The Autopause channel processes the queued events (GCodes.cpp:703-708 at RRF 00da63feb). RRF's Autopause channel never fetches SBC codes at
+        // the base level, the fake goes on as before when no event is queued
+        if (gb.Channel == CodeChannel.Autopause && !gb.MachineState.WaitingForAcknowledgement && StartProcessingEvent())
+        {
+            ProcessEvent(gb);
+            return true;
         }
 
         if (gb.SbcCode is not null)
@@ -646,8 +699,13 @@ internal sealed class FakeGCodes(FakeFirmware firmware)
         {
             if (gb.IsFileChannel && gb.MachineState.Previous is null)
             {
-                // Finished printing a job file, StopPrint is not emulated
-                return false;
+                // Finished printing a job file (GCodes.cpp:783-804 at RRF 00da63feb). Only a print that EmulatePrinting started has a finished base frame
+                if (!firmware.EmulatePrinting || !DoSync(gb))
+                {
+                    return false;
+                }
+                StopPrint(gb, PrintStoppedReason.NormalCompletion);
+                return true;
             }
 
             if (!gb.IsMacroFileClosed)
@@ -665,6 +723,7 @@ internal sealed class FakeGCodes(FakeFirmware firmware)
                     {
                         HandleReply(gb, CodeResult.Ok, string.Empty, startCode);
                     }
+                    CheckForDeferredPause(gb);
                 }
                 return true;
             }
@@ -683,8 +742,10 @@ internal sealed class FakeGCodes(FakeFirmware firmware)
 
             ActResult result = ActOnCode(gb);
             gb.SetFinished(result == ActResult.Finished);
-            if (result != ActResult.Finished || gb.MachineState.State != FakeMachineState.MachineStateKind.Normal)
+            if (result != ActResult.Finished || gb.MachineState.State != FakeMachineState.MachineStateKind.Normal ||
+                (gb.IsFileChannel && (Pause != FakePauseState.NotPaused || _deferredPauseCommandPending is not null)))
             {
+                // GCodes.cpp:857-862 at RRF 00da63feb
                 break;
             }
         }
@@ -798,7 +859,7 @@ internal sealed class FakeGCodes(FakeFirmware firmware)
                 EndStateMachineStep(gb, ms, CodeResult.Ok, string.Empty);
                 return true;
         }
-        return false;
+        return RunPrintStateMachine(gb, ms);
     }
 
     /// <summary>
@@ -810,7 +871,9 @@ internal sealed class FakeGCodes(FakeFirmware firmware)
     /// <param name="fileName">Macro file, or null if the step runs none</param>
     /// <param name="codeRunning">Code that runs the macro, see DoFileMacro</param>
     /// <param name="rest">Rest of the step, called with whether DoFileMacro found the file. It returns the result and the reply of the step</param>
-    private void RunStateMacro(FakeGCodeBuffer gb, FakeMachineState ms, string? fileName, int codeRunning, Func<bool, (CodeResult Result, string Reply)> rest)
+    /// <param name="reportMissing">Whether a missing file is reported, e.g. pause.g (GCodes4.cpp:565 at RRF 00da63feb)</param>
+    private void RunStateMacro(FakeGCodeBuffer gb, FakeMachineState ms, string? fileName, int codeRunning, Func<bool, (CodeResult Result, string Reply)> rest,
+        bool reportMissing = false)
     {
         void finish(bool found)
         {
@@ -823,7 +886,7 @@ internal sealed class FakeGCodes(FakeFirmware firmware)
             EndStateMachineStep(gb, ms, CodeResult.Ok, string.Empty);
             return;
         }
-        bool? started = DoFileMacro(gb, fileName, false, codeRunning, [], null, finish);
+        bool? started = DoFileMacro(gb, fileName, reportMissing, codeRunning, [], null, finish);
         if (started is not null)
         {
             finish(started.Value);
@@ -831,8 +894,9 @@ internal sealed class FakeGCodes(FakeFirmware firmware)
     }
 
     /// <summary>
-    /// End of a step of the state machine (GCodes4.cpp:1998-2010): if the latest frame is in the normal state, the locks are released and the reply is
-    /// sent. After a macro has been started that is the frame of the macro, whose reply is an empty push message and is not sent
+    /// End of a step of the state machine (GCodes4.cpp:2018-2030 at RRF 00da63feb): if the latest frame is in the normal state, the locks are released,
+    /// the reply is sent and a deferred pause is taken. After a macro has been started that is the frame of the macro, whose reply is an empty push
+    /// message and is not sent
     /// </summary>
     /// <param name="gb">G-code buffer</param>
     /// <param name="ms">Frame of the step</param>
@@ -849,6 +913,7 @@ internal sealed class FakeGCodes(FakeFirmware firmware)
             }
             UnlockAll(gb);
             HandleReply(gb, result, reply, stateCode);
+            CheckForDeferredPause(gb);
         }
     }
 
@@ -992,6 +1057,11 @@ internal sealed class FakeGCodes(FakeFirmware firmware)
                 }
             }
             return HandleResult(gb, CodeResult.Ok, string.Empty);
+        }
+
+        if (code.Type == CodeType.MCode && TryHandlePrintCode(gb, code, out ActResult printResult))
+        {
+            return printResult;
         }
 
         if (code.Type == CodeType.MCode)
@@ -1239,9 +1309,10 @@ internal sealed class FakeGCodes(FakeFirmware firmware)
     /// <param name="parameters">Macro parameters</param>
     /// <param name="code">Code that calls the macro or null for system macros</param>
     /// <param name="continuation">Rest of the state machine step that calls the macro, if the request waits for DSF</param>
+    /// <param name="caller">Buffer whose code requests the macro on <paramref name="gb"/>, if it is another one</param>
     /// <returns>True if the file was found or it wasn't and that was reported, false if it was not found, null if the request is pending</returns>
     private bool? DoFileMacro(FakeGCodeBuffer gb, string fileName, bool reportMissing, int codeRunning, Dictionary<string, object?> parameters, FakeCode? code,
-        Action<bool>? continuation = null)
+        Action<bool>? continuation = null, FakeGCodeBuffer? caller = null)
     {
         MacroCall call = new()
         {
@@ -1250,8 +1321,16 @@ internal sealed class FakeGCodes(FakeFirmware firmware)
             CodeRunning = codeRunning,
             Parameters = parameters,
             Code = code,
-            Continuation = continuation
+            Continuation = continuation,
+            Caller = caller
         };
+
+        // A macro that the print file starts from its base level records the position of that code, so that it can be restarted (GCodes.cpp:3773-3779
+        // at RRF 00da63feb)
+        if (codeRunning != AsyncSystemMacroCode && gb.IsFileChannel && gb.MachineState.Previous is null)
+        {
+            gb.SavePrintingFilePosition();
+        }
 
         // RequestMacroFile fails at once while no SBC is connected (GCodeBuffer.cpp:1298-1302)
         if (!firmware.IsConnectedForMainTask)
@@ -1536,6 +1615,16 @@ internal sealed class FakeGCodes(FakeFirmware firmware)
             (gb.Channel is CodeChannel.File or CodeChannel.Queue or CodeChannel.Trigger or CodeChannel.Autopause or CodeChannel.Daemon or CodeChannel.File2 or CodeChannel.Queue2 ||
              gb.IsDoingFileMacro(true)))
         {
+            return;
+        }
+
+        // With EmulatePrinting, a reply on a channel whose response type is GenericMessage, e.g. that of a deferred pause on File, goes out in the default
+        // compatibility mode (GCodes.cpp:4613-4620 at RRF 00da63feb), and MessageF passes a GenericMessage on to the SBC (Platform.cpp:3270-3282)
+        if (firmware.EmulatePrinting && gb.ResponseMessageType == MessageTypeFlags.GenericMessage)
+        {
+            MessageTypeFlags mt = (result == CodeResult.Error) ? AddLogWarn(MessageTypeFlags.GenericMessage | MessageTypeFlags.ErrorMessageFlag)
+                : (result == CodeResult.Warning) ? AddLogWarn(MessageTypeFlags.GenericMessage | MessageTypeFlags.WarningMessageFlag) : MessageTypeFlags.GenericMessage;
+            firmware.PlatformMessage(mt, reply + "\n", relatedCode);
             return;
         }
 
