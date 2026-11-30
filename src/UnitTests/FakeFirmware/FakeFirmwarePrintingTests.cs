@@ -518,4 +518,42 @@ public class FakeFirmwarePrintingTests
         Assert.That(ExecutedCodes(CodeChannel.File), Is.EqualTo(new[] { "G1 X1", "M2", "M118 S\"stop\"" }));
         Assert.That(Firmware.GetUnemulated(), Is.Empty);
     }
+
+    /// <summary>
+    /// M37 P simulates the file like a print: start.g runs on File, the status is simulating, most M-codes succeed without being executed, and at the end
+    /// RRF reports the simulated time without deleting resurrect.g or running stop.g (GCodes3.cpp:286-334, GCodes2.cpp:688-701, RepRap.cpp:1980-1983,
+    /// GCodes.cpp:5039-5069)
+    /// </summary>
+    [Test]
+    public async Task M37SimulatesTheFile()
+    {
+        await StartAsync();
+        Host.WriteMacro("stop.g", "M118 S\"stop\"\n");
+        HoldCode("G4");
+        int fanCodes = 0;
+        Firmware.OnCode("M106", _ =>
+        {
+            fanCodes++;
+            return FakeReply.Ok();
+        });
+        System.IO.File.WriteAllText(Path.Combine(Host.BaseDirectory, "gcodes", "job.g"), "G1 X1\nM106 S1\nG4 P10\nG1 X2\n");
+        Assert.That(await Host.ExecuteAsync("M37 P\"job.g\""), Is.EqualTo("Simulating print of file job.g\n"));
+        Assert.That(WaitForExecuted(CodeChannel.File, "G4 P10"), Is.True);
+        Assert.That(Firmware.IsPrinting, Is.True);
+        Assert.That(Status, Is.EqualTo("simulating"));
+        Assert.That(fanCodes, Is.Zero, "RRF executed an M-code while simulating");
+
+        Release();
+        Assert.That(await WaitForAsync(() => !Jobs.IsFileSelected), Is.True, "DSF did not finish the simulation");
+        Assert.That(WaitForFirmware(firmware => !firmware.IsPrinting && firmware.ObjectModel.Get("state.status")?.GetValue<string>() == "idle"), Is.True);
+        Assert.That(MacroRequests(CodeChannel.File), Is.EqualTo(new[] { "start.g" }));
+        Assert.That(SentPackets(Request.DeleteFileOrDirectory), Is.Empty);
+        Assert.That(SentPackets(Request.Message).Select(packet => packet.Text), Has.Some.EqualTo("File 0:/gcodes/job.g will print in 0h 0m plus heating time\n"));
+        using (await Host.Model.AccessReadOnlyAsync())
+        {
+            Assert.That(Host.Model.Job.LastFileSimulated, Is.True);
+        }
+        Assert.That(Firmware.GetUnemulated(), Is.Empty);
+        await Invariants.AssertEndAsync("job.g");
+    }
 }

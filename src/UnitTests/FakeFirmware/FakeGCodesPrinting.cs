@@ -14,8 +14,8 @@ namespace UnitTests.FakeFirmware;
 
 /// <summary>
 /// Printing, pausing and events of the emulated main task. Ground truth is RRF 00da63feb (Meltingplot fork): src/GCodes/GCodes.cpp, GCodes2.cpp,
-/// GCodes3.cpp, GCodes4.cpp, src/Platform/Event.cpp and src/PrintMonitor/PrintMonitor.cpp. The print codes M0, M1, M2, M23, M24, M25, M26, M32, M226
-/// and M601 are only emulated with <see cref="FakeFirmware.EmulatePrinting"/>, events (M957, <see cref="FakeFirmware.RaiseEvent"/>) always
+/// GCodes3.cpp, GCodes4.cpp, src/Platform/Event.cpp and src/PrintMonitor/PrintMonitor.cpp. The print codes M0, M1, M2, M23, M24, M25, M26, M32, M37 P,
+/// M226 and M601 are only emulated with <see cref="FakeFirmware.EmulatePrinting"/>, events (M957, <see cref="FakeFirmware.RaiseEvent"/>) always
 /// </summary>
 internal sealed partial class FakeGCodes
 {
@@ -57,6 +57,34 @@ internal sealed partial class FakeGCodes
     private long _printStartTimestamp;
 
     /// <summary>
+    /// Time of the last successful print or simulation in seconds, see GCodes::lastDuration (GCodes.h:754), set by StopPrint (GCodes.cpp:5059, :5065, :5108)
+    /// </summary>
+    public uint LastDuration { get; private set; }
+
+    /// <summary>
+    /// Report job.lastDuration, which RRF reports only while no print is processed (PrintMonitor.cpp:75). Called with every status update while
+    /// <see cref="FakeFirmware.EmulatePrinting"/> is set
+    /// </summary>
+    public void UpdateLastDuration()
+    {
+        uint? lastDuration = IsPrinting ? null : LastDuration;
+        if (Model.GetNumber("job.lastDuration") != lastDuration || (lastDuration is null && Model.HasValue("job.lastDuration")))
+        {
+            Model.Set("job.lastDuration", (lastDuration is null) ? null : JsonValue.Create(lastDuration.Value));
+        }
+    }
+
+    /// <summary>
+    /// Whether a file is simulated, see GCodes::IsSimulating (simulationMode != off). Only M37 P sets it, see <see cref="SimulateFile"/>
+    /// </summary>
+    public bool IsSimulating { get; private set; }
+
+    /// <summary>
+    /// Whether the simulation ends with the print file, see GCodes::exitSimulationWhenFileComplete
+    /// </summary>
+    private bool _exitSimulationWhenFileComplete;
+
+    /// <summary>
     /// Whether a feed hold is active, see Move::IsFeedHoldActive. Set by M25.1 (GCodes3.cpp:1536-1540), released by M24 (GCodes2.cpp:1228-1241)
     /// </summary>
     public bool FeedHoldActive { get; private set; }
@@ -96,7 +124,7 @@ internal sealed partial class FakeGCodes
     private void ResetPrinting()
     {
         Pause = FakePauseState.NotPaused;
-        IsPrinting = FeedHoldActive = false;
+        IsPrinting = FeedHoldActive = IsSimulating = _exitSimulationWhenFileComplete = false;
         _fileNameBeingPrinted = null;
         FileOffsetToPrint = 0;
         _deferredPauseCommandPending = null;
@@ -241,6 +269,16 @@ internal sealed partial class FakeGCodes
                 result = ResumePrint(gb, code);
                 return true;
 
+            case 37:
+                if (!code.HasParameter('P'))
+                {
+                    // Changing the simulation mode with S and the report without parameters are not emulated, the code succeeds without a reply as before
+                    firmware.LogUnemulated($"{code} with EmulatePrinting");
+                    return false;
+                }
+                result = SimulateFile(gb, code);
+                return true;
+
             case 25:
                 result = PausePrint(gb, code);
                 return true;
@@ -347,10 +385,45 @@ internal sealed partial class FakeGCodes
     }
 
     /// <summary>
+    /// M37 P: simulate a whole file, see GCodes2.cpp:1542-1557 and GCodes::SimulateFile (GCodes3.cpp:286-334). In SBC mode RRF does not open the file and
+    /// does not update it with the simulated time (GCodes3.cpp:322-326). The simulation starts the print like M32 and ends with it (GCodes.cpp:5039-5069).
+    /// Saving the positions before the simulation and the virtually homed axes are not emulated, there is no motion
+    /// </summary>
+    private ActResult SimulateFile(FakeGCodeBuffer gb, FakeCode code)
+    {
+        if (!DoSync(gb))
+        {
+            return ActResult.NotFinished;
+        }
+        if (IsPrinting)
+        {
+            // GCodes3.cpp:288-292
+            return HandleResult(gb, CodeResult.Error, "cannot simulate while a file is being printed");
+        }
+
+        // GCodes3.cpp:320-331: PrintMonitor::StartingPrint, StartPrinting(true) and the reply
+        string fileName = GetString(gb, code, 'P');
+        IsSimulating = _exitSimulationWhenFileComplete = true;
+        _fileNameBeingPrinted = CombineName(GCodeDir, fileName);
+        return StartPrinting(gb, true, $"Simulating print of file {fileName}");
+    }
+
+    /// <summary>
+    /// Whether an M-code is skipped while a file is simulated, see GCodes2.cpp:688-701: it succeeds without being executed
+    /// </summary>
+    /// <param name="code">M-code</param>
+    /// <returns>Whether the code is skipped</returns>
+    public bool IsSkippedWhileSimulating(FakeCode code) =>
+        IsSimulating && code.MajorNumber is int number &&
+        number is not (105 or 109 or 114 or 115 or 122 or 409) &&
+        (number < 20 || number > 37) &&
+        number is not (0 or 1 or 82 or 83 or 98 or 99 or 111 or 112 or 120 or 121 or 200 or 204 or 205 or 207 or 572 or 593 or 997 or 999);
+
+    /// <summary>
     /// M0, M1 and M2: stop the print from a code of the print file, or cancel a paused print from another channel, see GCodes2.cpp:816-870. A code of the
     /// print file stops it as completed, and File runs stop.g in its state machine (GCodes.cpp:5113-5120). A paused print is stopped as cancelled, and
-    /// the code runs cancel.g, or stop.g if there is no cancel.g, then ends in the cancelling state (GCodes4.cpp:755-760). Simulation is not emulated,
-    /// so the macros always run (GCodes2.cpp:848-850), and neither are heaters, so a missing stop.g does nothing more (GCodes2.cpp:859-862). Cancelling
+    /// the code runs cancel.g, or stop.g if there is no cancel.g, then ends in the cancelling state (GCodes4.cpp:755-760), unless the print was simulated
+    /// (GCodes2.cpp:848-850). Heaters are not emulated, so a missing stop.g does nothing more (GCodes2.cpp:859-862). Cancelling
     /// a print that a feed hold has stopped is left to <see cref="TryHandlePrintCode"/>
     /// </summary>
     private ActResult StopOrCancelPrint(FakeGCodeBuffer gb, FakeCode code)
@@ -376,7 +449,13 @@ internal sealed partial class FakeGCodes
         {
             return ActResult.NotFinished;
         }
+        bool wasSimulating = IsSimulating;
         StopPrint(null, PrintStoppedReason.UserCancelled);
+        if (wasSimulating)
+        {
+            // GCodes2.cpp:848-850: no macros after a simulation
+            return HandleResult(gb, CodeResult.Ok, string.Empty);
+        }
         gb.MachineState.State = FakeMachineState.MachineStateKind.Cancelling;
         gb.MachineState.StateCode = code;
 
@@ -701,6 +780,18 @@ internal sealed partial class FakeGCodes
             ResetRetractionOfCurrentTool();
         }
 
+        if (_exitSimulationWhenFileComplete)
+        {
+            // GCodes.cpp:5039-5069. The simulated time is always 0, there is no motion
+            _exitSimulationWhenFileComplete = IsSimulating = false;
+            LastDuration = 0;
+            StoppedPrint();
+            MessageF(MessageTypeFlags.LoggedGenericMessage, (reason == PrintStoppedReason.NormalCompletion)
+                ? $"File {_fileNameBeingPrinted ?? "(unknown)"} will print in 0h 0m plus heating time\n"
+                : $"Cancelled simulating file {_fileNameBeingPrinted ?? "(unknown)"} after 0h 0m simulated time\n");
+            return;
+        }
+
         if (!IsPrinting)
         {
             return;
@@ -708,6 +799,7 @@ internal sealed partial class FakeGCodes
 
         uint printSeconds = (uint)Math.Round(Stopwatch.GetElapsedTime(_printStartTimestamp).TotalSeconds);
         uint printMinutes = printSeconds / 60;
+        LastDuration = (reason == PrintStoppedReason.NormalCompletion) ? printSeconds : 0;
         MessageF(MessageTypeFlags.LoggedGenericMessage, string.Format(CultureInfo.InvariantCulture, "{0} printing file {1}, print time was {2}h {3}m\n",
             (reason == PrintStoppedReason.NormalCompletion) ? "Finished" : "Cancelled", _fileNameBeingPrinted ?? "(unknown)", printMinutes / 60, printMinutes % 60));
         if (reason == PrintStoppedReason.NormalCompletion)
