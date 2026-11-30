@@ -38,3 +38,7 @@
 	path = firmware/Qfplib-M0-full
 	url = https://github.com/Meltingplot/Qfplib-M0-full.git
 	branch = 3.7-dev
+[submodule "config/chx350-config"]
+	path = config/chx350-config
+	url = https://github.com/Meltingplot/chx350-config.git
+	branch = 3.7
