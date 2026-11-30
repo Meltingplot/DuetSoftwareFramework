@@ -1324,3 +1324,13 @@ The inventory of U6 in `design/job-path-regression-plan.md` classifies 122 token
   - Narrow window, no repro (it needs the lock of the job file held from outside). What RRF does with the variable was not checked.
 - **TK4 (low, upstream code, from the code only, not reproduced). M37 P in a job file is dropped before it reaches RRF.**
   - `SelectFileAsync` cancels the current job while a file is selected (`JobProcessor.cs:333`), and with it the job token the M37 carries. M32 takes the channel token after that (`MCodeHandler.cs:282-286`), M37 does not (`:548-579`). RRF refuses M37 while a file is printed anyway (RRF `GCodes3.cpp:288-292`), so this is a difference between DSF and RRF rather than a lost simulation.
+
+## Found while porting RRF's expression parser to the fake firmware (2026-11-30)
+
+The fake firmware's evaluator now follows RRF's `ExpressionParser` at the RRF pin 00da63feb (`src/UnitTests/FakeFirmware/FakeExpressionEvaluator.cs`, class comment: which expressions DSF evaluates itself and which reach the firmware). Comparing the two showed two places where DSF answers differently from RRF. Both are from the code, not run on a printer.
+
+- **EV1 (low, upstream code, not fixed). `exists()` of an SBC field whose value is null yields true in DSF, false in RRF.**
+  - RRF returns false for a null element (`ObjectModel.cpp:1346-1351`), as documented (wiki `Gcode_meta_commands.md:465`, "a valid object model element name and the element is not null").
+  - DSF answers from `Filter.GetSpecific`, which returns true for a property it found, whatever its value (`Model/Filter.cs:623-629`): `Codes/Meta/Expressions.cs:1213` and `Codes/Meta/Functions.cs:50`. Example: `exists(network.interfaces[0].ssid)` on an Ethernet interface, or `exists(state.startupError)` without a startup error. A path below a null object yields false (`Filter.cs:599-602`), so the CHX check `exists(state.startupError.file)` is not affected.
+- **EV2 (low, upstream code, not fixed). DSF writes SBC float values in the "G" format, so a whole-number float reaches RRF as an int.**
+  - `Codes/Meta/Expressions.cs:568` (single values) and `:616` (arrays) format floats with "G", so 2.0 is sent as `2`. RRF then reads an int, which changes the result of `^` ("2" instead of "2.0") and of `mod` and `/` between integers. RRF prints a float with its digits (`RepRapFirmware.cpp:168-204`).

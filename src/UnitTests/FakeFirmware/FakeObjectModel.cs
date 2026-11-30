@@ -252,7 +252,7 @@ public sealed class FakeObjectModel
         {
             if (TryGetNode(path, out JsonNode? node))
             {
-                value = ToValue(node);
+                value = FakeExpressionEvaluator.FromJson(node);     // values with the types of RRF for the expression evaluator
                 return true;
             }
             value = null;
@@ -272,7 +272,7 @@ public sealed class FakeObjectModel
         {
             if (_root["global"] is JsonObject globals && globals.TryGetPropertyValue(name, out JsonNode? node))
             {
-                value = ToValue(node);
+                value = FakeExpressionEvaluator.FromJson(node);     // values with the types of RRF for the expression evaluator
                 return true;
             }
             value = null;

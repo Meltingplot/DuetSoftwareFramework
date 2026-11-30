@@ -1572,59 +1572,22 @@ internal sealed class FakeGCodes(FakeFirmware firmware)
     /// </summary>
     /// <param name="gb">G-code buffer</param>
     /// <param name="expression">Expression</param>
+    /// <param name="checkForExtraCharacters">Whether text after the expression is an error</param>
     /// <returns>Result</returns>
     /// <exception cref="FakeExpressionException">Failed to evaluate the expression</exception>
-    public object? Evaluate(FakeGCodeBuffer gb, string expression)
-    {
-        FakeExpressionEvaluator evaluator = new(id => Resolve(gb, id), id => Exists(gb, id));
-        return evaluator.Evaluate(expression);
-    }
+    public object? Evaluate(FakeGCodeBuffer gb, string expression, bool checkForExtraCharacters = true) => CreateEvaluator(gb).Evaluate(expression, checkForExtraCharacters);
 
     /// <summary>
-    /// Resolve an identifier, see the end of ExpressionParser::ParseIdentifierExpression
+    /// Random number generator of random(), seeded so that tests are repeatable
     /// </summary>
-    private object? Resolve(FakeGCodeBuffer gb, string id)
-    {
-        if (id.StartsWith("param."))
-        {
-            string name = id["param.".Length..];
-            return gb.VariablesFrame.Parameters.TryGetValue(name, out object? value) ? value : throw new FakeExpressionException($"unknown parameter '{name}'");
-        }
-        if (id.StartsWith("global."))
-        {
-            string name = id["global.".Length..];
-            return firmware.ObjectModel.TryGetGlobal(name, out object? value) ? value : throw new FakeExpressionException($"unknown variable '{name}'");
-        }
-        if (id.StartsWith("var."))
-        {
-            string name = id["var.".Length..];
-            return gb.GetVariables().TryGetValue(name, out object? value) ? value : throw new FakeExpressionException($"unknown variable '{name}'");
-        }
-
-        // The error text of RRF for unknown object model values has not been checked, see RepRap::GetObjectValueUsingTableNumber
-        return firmware.ObjectModel.TryGetValue(id, out object? omValue) ? omValue : throw new FakeExpressionException($"unknown value '{id}'");
-    }
+    public Random ExpressionRandom { get; set; } = new(0);
 
     /// <summary>
-    /// Check if an identifier exists, see the handling of exists() in ExpressionParser
+    /// Create an evaluator for the expressions of a channel
     /// </summary>
-    private bool Exists(FakeGCodeBuffer gb, string id)
-    {
-        if (id is "param" or "var" or "global")
-        {
-            return true;
-        }
-
-        try
-        {
-            Resolve(gb, id);
-            return true;
-        }
-        catch (FakeExpressionException)
-        {
-            return false;
-        }
-    }
+    /// <param name="gb">G-code buffer</param>
+    /// <returns>Evaluator</returns>
+    public FakeExpressionEvaluator CreateEvaluator(FakeGCodeBuffer gb) => new(new FakeChannelExpressionContext(firmware, gb) { Random = ExpressionRandom });
 
     /// <summary>
     /// Get a string parameter, evaluating an expression if needed
