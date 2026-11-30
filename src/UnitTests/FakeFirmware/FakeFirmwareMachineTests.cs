@@ -664,6 +664,66 @@ public class FakeFirmwareMachineTests
     }
 
     /// <summary>
+    /// A monitor that follows the feed raises the filament_error event itself, as RRF does with the status of the toolboard (FilamentMonitor.cpp:474-488
+    /// at RRF 00da63feb): P is tooLittleMovement (4) or tooMuchMovement (5) when the ratio of a compared segment lies outside R (D3E RMFM:548-582, also for
+    /// the segment that ends the calibration), B the CAN address of the extruder's driver and D the extruder, and only while the monitor is enabled: S2
+    /// always, S1 only while really printing (the toolboard does not even measure otherwise, D3E FM:318-326), S0 never (D3E RMFM:480). With the true
+    /// steps per mm the ratio follows M92 E, which RRF passes on to the toolboard (GCodes2.cpp:1739-1771). totalExtrusion is the commanded extrusion
+    /// in whole mm (D3E RMFM:639, Duet3DFilamentMonitor.cpp:296)
+    /// </summary>
+    [Test]
+    public async Task FilamentMonitorReportsAFilamentError()
+    {
+        await StartAsync(model =>
+        {
+            model.Set("sensors", JsonNode.Parse("""
+                {
+                    "filamentMonitors": [
+                        {
+                            "configured": { "allMoves": false, "mmPerRev": 25.1, "percentMin": 60, "percentMax": 160, "sampleDistance": 5 },
+                            "enableMode": 0, "enabled": false, "position": 0, "type": "rotatingMagnet"
+                        }
+                    ]
+                }
+                """));
+            model.Set("move.extruders[0].driver", "20.0");
+            model.Set("move.extruders[0].stepsPerMm", 800);
+        });
+        Host.WriteMacro("filament-error.g", "set global.errors = global.errors ^ \" D\" ^ param.D ^ \" B\" ^ param.B ^ \" P\" ^ param.P\n");
+        await Host.ExecuteAsync("global errors = \"\"");
+        string Errors() => Model.GetString("global.errors") ?? "?";
+        Firmware.FollowFilamentFeed(0, 1.0, 800);
+        await Host.ExecuteAsync("T0 P0");
+        await Host.ExecuteAsync("M83");
+
+        // S2: the segment that ends the calibration (two segments of E5) is compared already
+        await Host.ExecuteAsync("M591 D0 S2");
+        await Host.ExecuteAsync("M92 E400");
+        await Host.ExecuteAsync("G1 X10 E10 F600");
+        Assert.That(await WaitForAsync(() => Errors() == " D0 B20 P4"), Is.True, $"Events: {Errors()}");
+        Assert.That(Number("sensors.filamentMonitors[0].lastPercentage"), Is.EqualTo(50), "M92 E400 halves the feed of a gear that needs 800 steps per mm");
+        Assert.That(Number("sensors.filamentMonitors[0].totalExtrusion"), Is.EqualTo(10));
+        await Host.ExecuteAsync("M92 E1600");
+        await Host.ExecuteAsync("G1 X20 E5");
+        Assert.That(await WaitForAsync(() => Errors() == " D0 B20 P4 D0 B20 P5"), Is.True, $"Events: {Errors()}");
+        Assert.That(Number("sensors.filamentMonitors[0].lastPercentage"), Is.EqualTo(200));
+        await Host.ExecuteAsync("M92 E800");
+        await Host.ExecuteAsync("G1 X30 E5");
+        Assert.That(Number("sensors.filamentMonitors[0].lastPercentage"), Is.EqualTo(100));
+        Assert.That(Number("sensors.filamentMonitors[0].totalExtrusion"), Is.EqualTo(20));
+
+        // In a print S0 measures without events and S1 reports
+        System.IO.File.WriteAllText(Path.Combine(Host.BaseDirectory, "gcodes", "job.g"),
+            "M83\nM591 D0 S0\nM92 E400\nG1 X40 E10\nG1 X50 E5\nM591 D0 S1\nG1 X60 E10\nM92 E800\nM591 D0 S0\n");
+        await Host.ExecuteAsync("M32 \"job.g\"");
+        Assert.That(await WaitForAsync(() => !Jobs.IsFileSelected), Is.True, "DSF did not finish the job");
+        Assert.That(await WaitForAsync(() => Errors() == " D0 B20 P4 D0 B20 P5 D0 B20 P4"), Is.True, $"Events: {Errors()}");
+        Assert.That(Firmware.WaitUntil(firmware => firmware.QueuedEventCount == 0, FakeFirmwareHost.DefaultTimeout), Is.True);
+        Assert.That(Errors(), Is.EqualTo(" D0 B20 P4 D0 B20 P5 D0 B20 P4"), "S0 raised an event");
+        Assert.That(Firmware.GetUnemulated(), Is.Empty);
+    }
+
+    /// <summary>
     /// GetMaxStackDepth reports the most frames a channel had above its base frame (GCodeBuffer::GetStackDepth, GCodeBuffer.cpp:1128-1136): each M98
     /// pushes one (GCodeBuffer::PushState, GCodeBuffer.cpp:1139-1145)
     /// </summary>
