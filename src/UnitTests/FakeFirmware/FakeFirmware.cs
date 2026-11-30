@@ -1148,6 +1148,14 @@ public sealed partial class FakeFirmware : ILinkAdapter
             : (_gcodes.DoingFileMacro || _gcodes.WaitingForAcknowledgement) ? "busy"
             : "idle";
         ObjectModel.SetComputedStatus(status);
+        if (_statusHistory.Count == 0 || _statusHistory[^1].Status != status)
+        {
+            _statusHistory.Add(new FakeStatusChange(status, _sentPackets.Count + _txPackets.Count));
+        }
+        if (_emulatePrinting)
+        {
+            _gcodes.UpdateJobFileName();
+        }
     }
     #endregion
 

@@ -317,6 +317,10 @@ internal sealed partial class FakeGCodes
         // MessageF(LogWarn), which does not go to the SBC (GCodes.cpp:4083, Platform.cpp:3270-3282)
         IsPrinting = true;
         _printStartTimestamp = Stopwatch.GetTimestamp();
+        if (firmware.EmulateMachine)
+        {
+            StartPrintingMachine(fromStart);
+        }
         FakeGCodeBuffer fileGb = this[CodeChannel.File];
         fileGb.StartNewFile(_fileNameBeingPrinted ?? string.Empty);
         if (!fromStart)
@@ -493,6 +497,11 @@ internal sealed partial class FakeGCodes
             return false;
         }
         SavePauseCoordinates();
+        if (firmware.EmulateMachine)
+        {
+            // GCodes.cpp:1196, :1205
+            SavePauseRestorePoint(gb.MachineState.FeedRate);
+        }
         firmware.SetPauseReason(gb.GetJobFilePosition(), null, reason);
         gb.MachineState.State = newState;
         gb.MachineState.StateCode = code;
@@ -508,12 +517,14 @@ internal sealed partial class FakeGCodes
     /// <returns>Whether the pause has started, false if the movement lock is taken</returns>
     private bool DoAsynchronousPause(FakeGCodeBuffer gb, FakeCode? code, PrintPausedReason reason, FakeMachineState.MachineStateKind newState)
     {
-        // LockAllMovement (GCodes.cpp:5669-5680)
-        if (!LockAllMovementSystemsAndWaitForStandstill(gb))
+        // LockAllMovement (GCodes.cpp:5669-5680) does not wait for standstill
+        if (!LockMovement(gb))
         {
             return false;
         }
 
+        // Without skipped moves the pause restore point gets the feed rate of the latest frame of File before its macros are popped (GCodes.cpp:1297-1299)
+        double fileFeedRate = this[CodeChannel.File].MachineState.FeedRate;
         long?[] positions = new long?[2];
         FakeGCodeBuffer[] fileBuffers = [this[CodeChannel.File], this[CodeChannel.File2]];
         for (int i = 0; i < fileBuffers.Length; i++)
@@ -528,6 +539,10 @@ internal sealed partial class FakeGCodes
             UnlockAll(fgb);
         }
         SavePauseCoordinates();
+        if (firmware.EmulateMachine)
+        {
+            SavePauseRestorePoint(fileFeedRate);
+        }
         firmware.SetPauseReason(positions[0], positions[1], reason);
         gb.MachineState.State = newState;
         gb.MachineState.StateCode = code;
@@ -608,6 +623,12 @@ internal sealed partial class FakeGCodes
                 fgb.ClosePrintFile();
                 UnlockAll(fgb);
             }
+        }
+
+        if (firmware.EmulateMachine)
+        {
+            // GCodes.cpp:5008-5014
+            ResetRetractionOfCurrentTool();
         }
 
         if (!IsPrinting)
@@ -708,7 +729,11 @@ internal sealed partial class FakeGCodes
                         return false;
                     }
                     bool zPendingRestore = false;
-                    if (ms.State == FakeMachineState.MachineStateKind.Resuming1)
+                    if (firmware.EmulateMachine)
+                    {
+                        zPendingRestore = RestorePausePosition(ms.State == FakeMachineState.MachineStateKind.Resuming1);
+                    }
+                    else if (ms.State == FakeMachineState.MachineStateKind.Resuming1)
                     {
                         foreach ((char letter, double position) in GetVisibleAxes())
                         {
@@ -727,6 +752,10 @@ internal sealed partial class FakeGCodes
                 if (!LockAllMovementSystemsAndWaitForStandstill(gb))
                 {
                     return false;
+                }
+                if (firmware.EmulateMachine)
+                {
+                    ResumeAfterPause();
                 }
                 firmware.PlatformMessage(MessageTypeFlags.LogWarn, "Printing resumed\n", null);
                 Pause = FakePauseState.NotPaused;
