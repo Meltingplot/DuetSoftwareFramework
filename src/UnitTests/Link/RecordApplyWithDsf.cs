@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -135,10 +136,22 @@ public class RecordApplyWithDsf
         Task<string> box = host.StartCode("M291 P\"box\" S2");
         Processor http = host.Services.GetRequiredService<Manager>()[CodeChannel.HTTP];
         Assert.That(host.Firmware.WaitUntil(_ => http.IsWaitingForAcknowledgment, Timeout), Is.True, "The box was not opened");
+
+        // The next code waits in DSF before InvalidateChannel goes out. Else the final reply of M291 can come before DSF has sent G4 P5 (UT2), and DSF
+        // logs it as an out-of-order reply (Processor.HandleReply)
+        HoldTransfers(host);
         await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP);
         await IgnoreCancellation(box);
+        Task<string> next = host.StartCode("G4 P5");
+        Stopwatch stopwatch = Stopwatch.StartNew();
+        while (!http.CurrentState.PendingCodes.Reader.TryPeek(out _))
+        {
+            Assert.That(stopwatch.Elapsed, Is.LessThan(Timeout), "G4 P5 did not reach the firmware stage");
+            await Task.Delay(5);
+        }
+        host.Firmware.ReleaseTransfers();
 
-        Assert.That(await host.ExecuteAsync("G4 P5"), Is.EqualTo(reply));
+        Assert.That(await next.WaitAsync(Timeout), Is.EqualTo(reply));
         Assert.That(host.Firmware.GetSentPackets().Where(packet => packet.Request == FirmwareRequest.MessageAcknowledged), Is.Empty);
     }
 
