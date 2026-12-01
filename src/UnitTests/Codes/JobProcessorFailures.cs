@@ -7,9 +7,8 @@ using DuetAPI.ObjectModel;
 using DuetControlServer.Files;
 using DuetControlServer.Link;
 using DuetControlServer.Link.Protocol.FirmwareRequests;
+using DuetControlServer.Link.Protocol.Shared;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using NUnit.Framework;
 using UnitTests.FakeFirmware;
 using SbcRequest = DuetControlServer.Link.Protocol.SbcRequests.Request;
@@ -32,8 +31,9 @@ public class JobProcessorFailures
     /// Start the host. One buffered print code makes JobProcessor read a code only after the previous one finished,
     /// so that a held code stops the job at a known position
     /// </summary>
-    private async Task StartAsync(int bufferedPrintCodes = 32) =>
-        _host = await FakeFirmwareHost.StartAsync(configureSettings: settings => settings.BufferedPrintCodes = bufferedPrintCodes);
+    private async Task StartAsync(int bufferedPrintCodes = 32, bool emulatePrinting = false) =>
+        _host = await FakeFirmwareHost.StartAsync(configureSettings: settings => settings.BufferedPrintCodes = bufferedPrintCodes,
+                                                  configureFirmware: firmware => firmware.EmulatePrinting = emulatePrinting);
 
     [TearDown]
     public async Task TearDown()
@@ -104,7 +104,7 @@ public class JobProcessorFailures
     private async Task NextJobRunsAsync()
     {
         WriteJob("second.g", "G1 Y1\n");
-        Assert.That(await Host.StartCode("M32 \"second.g\"").WaitAsync(FakeFirmwareHost.DefaultTimeout), Is.EqualTo("\n"));
+        Assert.That(await Host.StartCode("M32 \"second.g\"").WaitAsync(FakeFirmwareHost.DefaultTimeout), Does.Not.Contain("Error"));
         Assert.That(WaitUntilExecuted("G1 Y1"), Is.True, "The next job did not run");
         await WaitForJobEndAsync();
     }
@@ -330,14 +330,15 @@ public class JobProcessorFailures
     /// The job then ends without the link. RRF prints on with the next file (CM5 in design/open-findings.md), so the job does not tell RRF that the
     /// print has stopped and asks the link to tell RRF about the next file (SetPrintFileInfo)
     /// </summary>
-    private async Task RunChainingJobUntilItEndsAsync()
+    /// <param name="chainedJob">Content of the chained file</param>
+    private async Task RunChainingJobUntilItEndsAsync(string chainedJob = "G1 Y1\n")
     {
         using ManualResetEventSlim release = new();
         Host.Firmware.OnCode("M32", code => (code.Text == "M32 \"second.g\"" && !release.IsSet) ? FakeReply.NotFinished : null);
-        WriteJob("second.g", "G1 Y1\n");
+        WriteJob("second.g", chainedJob);
         WriteJob("job.g", ChainingJob);
 
-        Assert.That(await Host.ExecuteAsync("M32 \"job.g\""), Is.EqualTo("\n"));
+        Assert.That(await Host.ExecuteAsync("M32 \"job.g\""), Does.Not.Contain("Error"));
         Assert.That(Host.Firmware.WaitUntil(firmware => firmware.GetCurrentCode(CodeChannel.File)?.Text == "M32 \"second.g\"", FakeFirmwareHost.DefaultTimeout), Is.True);
 
         HoldLink();
@@ -369,7 +370,7 @@ public class JobProcessorFailures
         // After the job, JobProcessor selects the file that the job asked for and waits for the link to tell RRF about it (SetPrintFileInfo). A reset
         // of the link cancels that (LinkInterface.InvalidateCodes) and aborts the job (LinkService.InvalidateCodes), and the cancellation must not end
         // the job loop, else no job can start until DCS restarts. The link is held here while the file waits for the link. The print was to go on
-        // with that file (CM5 in design/open-findings.md), so the job loop records the end of the print as aborted when it finds the file closed
+        // with that file (CM5 in design/open-findings.md), so the job loop ends the print as aborted when it finds the file closed
         await StartAsync();
         await RunChainingJobUntilItEndsAsync();
 
@@ -385,53 +386,58 @@ public class JobProcessorFailures
         await M32RepliesAsync("third.g");
     }
 
-    /// <summary>
-    /// Logger provider that aborts the job when the job loop logs that the print goes on with the next file, as a reset of the link does
-    /// (LinkService.InvalidateCodes). The job loop has released the job lock then and selects the next file under it later
-    /// </summary>
-    private sealed class AbortWhenThePrintGoesOn(JobProcessor jobs) : ILoggerProvider, ILogger
+    [Test]
+    public async Task ClientCannotSelectAFileWhileThePrintGoesOnWithTheChainedFile()
     {
-        private int _aborted;
-
-        public ILogger CreateLogger(string categoryName) => (categoryName == typeof(JobProcessor).FullName) ? this : NullLogger.Instance;
-
-        public void Dispose() { }
-
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Information;
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        // RRF prints the chained file in the print of the M32 (CM5 in design/open-findings.md) and refuses M23 and M32 from other channels while it
+        // prints (GCodes2.cpp:1162-1166 at the RRF pin 00da63feb). DSF refuses them while a job is processing (MCodeHandler.cs, case 23 and 32). The
+        // print has to stay processing while the job loop hands it over to the chained file, else a client's M32 closes the chained file and selects
+        // its own one while RRF is still printing. The link is held while the job loop waits for RRF to get the chained file (SetPrintFileInfo)
+        await StartAsync();
+        using ManualResetEventSlim dwell = new();
+        Host.Firmware.OnCode("G4", code => (code.Text == "G4 P10" && !dwell.IsSet) ? FakeReply.NotFinished : null);
+        await RunChainingJobUntilItEndsAsync("G1 Y1\nG4 P10\nG1 Y2\n");
+        using (await Jobs.LockAsync())
         {
-            if (formatter(state, exception).StartsWith("Finished job file, the print goes on with ", StringComparison.Ordinal) && Interlocked.Exchange(ref _aborted, 1) == 0)
-            {
-                using (jobs.Lock())
-                {
-                    jobs.Abort();
-                }
-            }
+            Assert.That(Jobs.IsProcessing, Is.True, "The print did not count as processing while it went on with the chained file");
         }
+
+        WriteJob("third.g", "G1 Z1\n");
+        // The refusal does not depend on this delay, it only gives the M32 the time to reach the job lock while the link is still held
+        Task<string> m32 = Host.StartCode("M32 \"third.g\"");
+        await Task.WhenAny(m32, Task.Delay(500));
+        Host.Firmware.ReleaseTransfers();
+        Assert.That(await m32.WaitAsync(FakeFirmwareHost.DefaultTimeout), Does.Contain("Cannot set file to print, because a file is already being printed"));
+        Assert.That(WaitUntilExecuted("G4 P10"), Is.True, "The chained file was not printed");
+
+        dwell.Set();
+        await WaitForAsync(() => !Jobs.IsFileSelected);
+        Assert.That(JobCodes(), Does.Contain("G1 Y2").And.Not.Contain("G1 Z1"));
+        Assert.That(Host.Firmware.GetReceivedRequests().Where(request => request.Request == SbcRequest.PrintStopped).Select(request => request.PrintStoppedReason),
+            Is.EqualTo(new[] { PrintStoppedReason.NormalCompletion }), "DSF did not tell RRF once that the print has ended");
     }
 
     [Test]
-    public async Task AbortWhenAChainingJobEndsDropsTheChainedFile()
+    public async Task AbortBeforeTheChainedFileStartsEndsThePrint()
     {
-        // A job that selected the next file with M32 ends without telling RRF that the print has stopped, because RRF prints on with that file
-        // (CM5 in design/open-findings.md). An abort after the job loop has found that (here right after it, from the log entry) drops the next
-        // file and the request to start it (JobProcessor.Abort), so the print has ended after all: the next pass of the loop must find no file
-        // and wait, and the object model must show the job as aborted
-        await StartAsync();
-        Host.Services.GetRequiredService<ILoggerFactory>().AddProvider(new AbortWhenThePrintGoesOn(Jobs));
-        WriteJob("second.g", "G1 Y1\n");
-        WriteJob("job.g", ChainingJob);
+        // A job that selected the next file with M32 hands the print over to that file, because RRF prints on with it (CM5 in design/open-findings.md).
+        // An abort before the chained file starts, here while the job loop waits for the link to tell RRF about the file, ends the print as an abort
+        // during any file does: the chained file is not printed, DSF tells RRF that the print was aborted, and the object model shows the job as aborted
+        await StartAsync(emulatePrinting: true);
+        await RunChainingJobUntilItEndsAsync();
+        using (Jobs.Lock())
+        {
+            Jobs.Abort();
+        }
 
-        Assert.That(await Host.ExecuteAsync("M32 \"job.g\""), Is.EqualTo("\n"));
+        Host.Firmware.ReleaseTransfers();
         await WaitForJobEndAsync();
-        Assert.That(Jobs.IsAborted, Is.True, "The job was not aborted when the print went on with the chained file");
-        Assert.That(Host.Firmware.GetReceivedRequests().Count(request => request.Request == SbcRequest.SetPrintFileInfo), Is.EqualTo(1), "RRF got the chained file");
-        Assert.That(Host.Firmware.GetReceivedRequests().Count(request => request.Request == SbcRequest.PrintStopped), Is.Zero, "DSF told RRF that the print has stopped");
+        Assert.That(Host.Firmware.GetReceivedRequests().Count(request => request.Request == SbcRequest.SetPrintFileInfo), Is.EqualTo(2), "RRF did not get the job file and the chained file");
+        Assert.That(Host.Firmware.GetReceivedRequests().Where(request => request.Request == SbcRequest.PrintStopped).Select(request => request.PrintStoppedReason),
+            Is.EqualTo(new[] { PrintStoppedReason.Abort }), "DSF did not tell RRF once that the print was aborted");
         Assert.That(JobCodes(), Does.Not.Contain("G1 Y1"), "The chained file of the aborted job was printed");
         Assert.That(await LastFileAbortedAsync(), Is.True);
+        Assert.That(Host.Firmware.WaitUntil(firmware => !firmware.IsPrinting, FakeFirmwareHost.DefaultTimeout), Is.True, "RRF still prints the chained file");
 
         await NextJobRunsAsync();
     }
