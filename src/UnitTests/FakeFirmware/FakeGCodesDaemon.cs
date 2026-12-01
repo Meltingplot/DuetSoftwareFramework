@@ -51,8 +51,10 @@ internal sealed partial class FakeGCodes
     #region M118
     /// <summary>
     /// M118, see GCodes2.cpp:2233-2344: send the S text with a line feed as a message to the destination of P (0 generic, the default, 1 USB, 2 aux,
-    /// 3 HTTP, 4 Telnet). daemon.g reports its warnings and the net-feed watchdog with it (daemon.g:82, :356). Not emulated: L (log level), P5 to P7
-    /// and MQTT
+    /// 3 HTTP, 4 Telnet). L sets the log level of the message (0 off, 1 warn, 2 info, 3 debug, LogLevel in CANlib RRF3Common.h:149), and without P
+    /// the message goes to the log only (GCodes2.cpp:2289-2313, MessageType.h:76-101); in SBC mode RRF still sends it to DSF unless it is not logged
+    /// (Platform.cpp:3319-3330, see <see cref="FakeFirmware.PlatformMessage"/>). daemon.g reports its warnings and the net-feed watchdog with it
+    /// (daemon.g:82, :356). Not emulated: P5 to P7 and MQTT
     /// </summary>
     private ActResult EchoMessage(FakeGCodeBuffer gb, FakeCode code)
     {
@@ -92,7 +94,22 @@ internal sealed partial class FakeGCodes
         }
         if (code.HasParameter('L'))
         {
-            firmware.LogUnemulated($"{code} (log level)");
+            if (!code.HasParameter('P'))
+            {
+                type = MessageTypeFlags.NoDestinationMessage;
+            }
+            uint logLevel = GetUInt(gb, code, 'L');
+            if (logLevel >= 4)
+            {
+                throw new FakeExpressionException("parameter 'L' too high");
+            }
+            type = logLevel switch
+            {
+                0 => type | MessageTypeFlags.LogOff,
+                1 => (type & ~MessageTypeFlags.LogOff) | MessageTypeFlags.LogWarn,
+                2 => (type & ~MessageTypeFlags.LogOff) | MessageTypeFlags.LogInfo,
+                _ => type & ~MessageTypeFlags.LogOff
+            };
         }
         firmware.PlatformMessage(type, message + "\n", null);
         return HandleResult(gb, CodeResult.Ok, string.Empty);

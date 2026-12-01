@@ -809,6 +809,29 @@ public class FakeFirmwareMachineTests
     }
 
     /// <summary>
+    /// M118 L sets the log level of the message, and without P the message goes to the log only (GCodes2.cpp:2289-2313, MessageType.h:76-101). In
+    /// SBC mode RRF sends it to DSF unless it is neither generic nor logged (Platform.cpp:3319-3330)
+    /// </summary>
+    [Test]
+    public async Task M118LogLevelSetsTheLogFlags()
+    {
+        await StartAsync();
+        Assert.That(await Host.ExecuteAsync("M118 L1 S\"log warn\""), Is.EqualTo("\n"));
+        Assert.That(await Host.ExecuteAsync("M118 P0 L2 S\"generic info\""), Is.EqualTo("\n"));
+        Assert.That(await Host.ExecuteAsync("M118 P0 L0 S\"generic unlogged\""), Is.EqualTo("\n"));
+        Assert.That(await Host.ExecuteAsync("M118 L0 S\"nowhere\""), Is.EqualTo("\n"));
+        Assert.That(await Host.ExecuteAsync("M118 L4 S\"too high\""), Does.Contain("parameter 'L' too high"));
+        FakePacket[] messages = [.. Firmware.GetSentPackets().Where(packet => packet.Request == Request.Message &&
+            packet.Text is "log warn\n" or "generic info\n" or "generic unlogged\n" or "nowhere\n" or "too high\n")];
+        Assert.That(messages.Select(packet => packet.Text), Is.EqualTo(new[] { "log warn\n", "generic info\n", "generic unlogged\n" }));
+        Assert.That(messages.Select(packet => packet.MessageType), Is.EqualTo(new[]
+        {
+            MessageTypeFlags.LogWarn, MessageTypeFlags.GenericMessage | MessageTypeFlags.LogInfo, MessageTypeFlags.GenericMessage | MessageTypeFlags.LogOff
+        }));
+        Assert.That(Firmware.GetUnemulated(), Is.Empty);
+    }
+
+    /// <summary>
     /// With EmulateExpressionTriggers, M581.1 configures a trigger on an expression (TriggerItem.cpp:196-420) that fires when the expression changes from
     /// false to true, checked in every spin of the main task (GCodes.cpp:1017-1025, TriggerItem.cpp:149-193), and R1 lets it fire only while printing
     /// </summary>
