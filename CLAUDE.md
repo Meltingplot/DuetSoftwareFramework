@@ -27,6 +27,7 @@ Write fixes the way upstream (Christian Hammacher) would. Upstream usually fixes
 6. Commit title `Fixed <symptom> [when <condition>]`, one body line per change, forum thread if there is one.
 7. Every fix comes with unit tests in fork-only files under `src/UnitTests`, so an upstream fix for the same bug can be checked against them.
 8. When upstream fixes the same bug, switch to upstream's fix. If a case is still broken, fix that case at its source; do not keep the old fork fix on top as a safety net.
+9. Model the unit that RRF has. When RRF treats several steps as one (for example one print over the files chained with M32), make them one unit in DSF too: one loop pass, one object, one end path. A flag carried from one pass or object to the next, or a second copy of an end or cleanup path, shows that DSF splits where RRF does not. Restructure instead of bridging the gap (#313).
 
 ## Git workflow
 
