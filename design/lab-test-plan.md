@@ -1108,3 +1108,67 @@ Bewertung:
 
 Entscheidungen Tim, 2026-11-28:
 - Laborlauf mit Druckjob trotz belegtem Bett. Zuerst "dont run start.g or print_start", dann "we can even run start.g on the lab printer i double checked it - but we must not run /sys/meltingplot/print_start or 0:/sys/meltingplot/print/prepare.g", die Auto-Recovery "with Z above 100mm", den Job "do not start the printjob just prepare so that i can double check it on the machine". Den Start hat Tim selbst ausgelöst.
+
+### 2026-12-01: Release-Runde DSF 3.7.1-rc.1+mp.4, DWC und RRF 3.7.1-rc.1+mp.2
+Kandidaten:
+- DSF: `v3.7-dev` mit dem Upstream-Sync #322 und dem Fix FP1 (#324, M20, M470 und M472 mit einem Pfad außerhalb des Volumes), danach der Pin auf die getaggten DWC- und RRF-Commits (eigener PR nach den Tags) und die Version `3.7.1-rc.1+mp.4`.
+- RRF: `3.7-dev` 5d8e78c8d mit der Versionszeile `3.7.1-rc.1+mp.2` (Meltingplot/RepRapFirmware#128). Die Gates auf 3df04864b sind bestanden, wie im PR beschrieben.
+- DWC: `v3.7-dev` mit dem Upstream-Sync Meltingplot/DuetWebControl#35 und der Version `3.7.1-rc.1+mp.2` (Meltingplot/DuetWebControl#36).
+- Duet3Expansion bleibt `3.7.1-rc.1+mp.1`, weil es 0 Commits nach dem Tag hat. Die Bibliotheken stehen auf denselben Commits wie bei mp.1.
+
+Entscheidungen Tim, 2026-12-01:
+- DWC bekommt ebenfalls eine neue Version ("DWC auch neue version"): `3.7.1-rc.1+mp.2`.
+- Beide Upstream-Syncs vom 2026-12-01 abends kommen in diesen RC ("ja"):
+  - DSF 24b4ebc6b (pipInstall2.py 2.4.1) und 26818b28f (M38 mit einem Pfad außerhalb des Volumes), in #322;
+  - DWC f05070cb (Überschrift des Job-Zeiten-Panels beim Drucken), in Meltingplot/DuetWebControl#35.
+- #324 kommt in DSF mp.4 ("#324 im RC: ... ja"). FP2, die übrigen Dateicodes mit derselben nackten Fehlermeldung (`design/open-findings.md`), bleibt ein Todo ("FP2 als todo").
+- Laborlauf jetzt ("labortest jetzt - drucker ist frei und ready"), Protokoll im nächsten Eintrag.
+
+Offen vor den Tags (`src/LabPrinterTests/release-gate.py`):
+- R2: der Release-Smoke auf dem Labordrucker.
+- R3: M-5 mit Tim vor Ort, weil sich der Jobpfad geändert hat.
+- Statt eines Laufs geht auch eine Ausnahme `Ausnahme (R1): <Baum>`, die Tim entscheidet.
+
+Beides braucht Tims Freigabe. Für den RRF-Fix PA1 (Meltingplot/RepRapFirmware#125) gibt es noch keinen Labortest. Seine Prüfung sind der Host-Test `Tools/pause-sequence-aborted-test` und die PA1-Tests in DSF (#300).
+
+### 2026-12-01 abends: Release-Prüfung DSF 3.7.1-rc.1+mp.4 und RRF 3.7.1-rc.1+mp.2 mit Bewegung und M-5
+
+```
+Datum, Zeit (UTC): 2026-12-01, 19:53:57 bis 19:54:42 Firmware-Side-Load RRF, 20:00:36 bis 20:09:08 Bewegungslauf (darin 20:04:28 bis 20:07:01 G28), 20:09:23 bis 20:10:51 Side-Load für M-5, 20:19:38 bis 20:22:03 G28, 20:51:49 bis 20:58:38 M-5, 20:59:09 bis 20:59:41 Rückbau, 20:59:57 bis 21:30:50 Standardlauf, 21:31:07 bis 21:34:39 F-1, 21:34:53 bis 22:16:34 F-2
+Anlass, PR, Commit: Release DSF 3.7.1-rc.1+mp.4 (#323), RRF 3.7.1-rc.1+mp.2 (Meltingplot/RepRapFirmware#128, gemerged als 596424698) und DWC 3.7.1-rc.1+mp.2 (Meltingplot/DuetWebControl#36). Umfang "Neues RRF-Release" mit RG-20 bis RG-22, dazu M-5, weil sich der Jobpfad geändert hat (R3)
+DSF: 3.7.1-rc.1+mp.3 im Image. Side-Load von DCS und DWS aus 2527612d6 (lokaler Kandidat: v3.7-dev 0eddf8f5f plus Merge von #323 bei 351010a11 plus Pin von RRF 596424698 und DWC v3.7.1-rc.1+mp.2), 33 Dateien: die 5 DLLs von DSF und die 28 `.dll`, die sich vom Image unterscheiden (keine `.so`). Für M-5 derselbe Side-Load von Hand, mit den Funktionen des Runners (Upload, Bind-Mount, Neustart, RESET_FIRMWARE, Rückbau). Für F-1 und F-2 mit Fehlerinjektion
+DSF-Baum (R2): 912e2672744ba28f4cf2231b9be546772cb3638c (Entscheidung Tim, siehe unten: der eine Fehlschlag des Standardlaufs prüft das Image)
+DSF-Baum (R3): 912e2672744ba28f4cf2231b9be546772cb3638c
+RRF: 3.7.1-rc.1+mp.2, Release-Build von 3df04864b (Kopf von Meltingplot/RepRapFirmware#128, Baum gleich dem Merge 596424698), sha256 bbd239e42f59c48c..., Firmware-Side-Load mit firmware/sideload/fw-sideload.sh
+Erweiterungen: 3.7.1-rc.1+mp.1 aus dem Image, unverändert (Duet3Expansion hat keinen Commit nach dem Tag)
+DWC: nicht geprüft
+Stufen und Freigabe durch: 2 und 4, Tim vor Ort ("labortest jetzt - drucker ist frei und ready"). Vor dem Bewegungslauf und vor M-5 hat Tim die Türen geöffnet und geschlossen, also den Automatikmodus gewählt. Die Referenzfahrten (G28 über HTTP) und den Start von M-5 (M32 über HTTP) habe ich auf Tims Freigabe gesendet ("Automatik modus ist aktiv, du kannst referenzieren", "Du kannst den job starten")
+Block 0: Unit-Suite auf dem Kandidaten 3666 bestanden, 0 fehlgeschlagen, 81 übersprungen. Labortests: 156 gelistet
+Bewegungslauf: RG-20 bestanden (4 min 57 s, davon das Warten auf G28), RG-21 bestanden (18 s), RG-22 bestanden (47 s), zum ersten Mal auf der Maschine: global.self_test_due[1] war falsch, start.g brach weekly-before-job.g mit M99 ab, stop.g parkte und setzte den Default-Modus
+M-5: Job 0:/gcodes/lab_mfm-auto-recovery-test_Z150.gcode, unverändert seit dem 2026-11-28 (sha256 166be8ac..., neu erzeugt mit src/LabPrinterTests/mfm-recovery-job.py: dieselbe Prüfsumme). start.g: check-due.g, weekly-before-job.g kehrte mit M99 zurück, tpre0.g, tpost0.g
+  Fehler 1 (M957 P=4): 20:53:53 ausgelöst, 20:54:04 Recovery, 20:54:48 "MFM: auto-recovery OK (avg 99%, last 101%) — false positive", 20:55:03 "Printing paused at X809.2 Y20.0 Z150.0 U422.0" (DSF: Byte 3365, Grund User), 20:55:12 "Aborted macro file filament-error.g" und "Printing resumed", 20:55:44 "part B done"
+  Fehler 2 (Form des Watchdogs): 20:56:06 ausgelöst, 20:56:17 Recovery, 20:57:02 "auto-recovery OK (avg 98%, last 100%)", 20:57:16 pausiert bei X806.2 (Byte 4804), 20:57:26 "Aborted macro file filament-error.g" und "Printing resumed", 20:57:58 "part D done". mfm_recovery_relapses 1
+  Ende: 20:58:09 "job end reached", 20:58:37 "Finished job file", 20:58:38 stop.g mit Park X 880, Y 0, Z 947, U 422, T-1, Heizungen aus, Default-Modus, Türprüfung gelöscht. Kein 0:/sys/resurrect.g
+  Zustände (Modell jede Sekunde gelesen): je Fehler processing, pausing, resuming, processing, am Ende idle. Kein Stillstand. Dateiposition nach dem Resume jeweils hinter dem Pausenpunkt (3421 nach 3365, 4835 nach 4804)
+  Journal: 602 Zeilen von 20:51:00 bis 20:59:30, alle [info]
+Standardlauf (E, RG-1 bis RG-16, RG-19, A-14 bis A-16, Tests der Fork-Fixes): 109 bestanden, 1 fehlgeschlagen, 5 übersprungen, 41 explizit nicht gelaufen. Watchdog-Neustarts 5 x, wieder da nach 12,0 bis 12,1 s (Median 12,1 s)
+Fehlgeschlagen im Standardlauf: RootPluginServiceSettingsBelongToRoot. /opt/dsf/conf ist dsf:dsf 2770 statt root:dsf 1775, plugins.json und apparmor.conf dsf:dsf 660 statt root:root 644, und der Root-Plugin-Dienst des Images lehnt seine Einstellungen ab ("Refusing to run commands from the settings")
+Übersprungen im Standardlauf: 5, dieselben wie am 2026-11-27 ohne die 4 der alten Image-Pakete (3 x Freigabe je Lauf, 2 x viele Neustarts oder Abbrüche). Die 4 laufen jetzt, weil das Image 3.7.1-rc.1+mp.3 #225, #232 und #234 hat: ControlServerRunsWithoutEffectiveCapabilities, FileReadsHaveTheRightsOfTheDsfUser und WebServerUnitRestartsIt bestanden, RootPluginServiceSettingsBelongToRoot fehlgeschlagen (siehe oben)
+F-1: 15 von 15 ESD-Fällen, 15 x Retry, 0 nicht injiziert, 0 Abweichungen vom Census
+F-2: 672 von 3234 Fällen auf dem erweiterten Link, 672 x Retry, 0 nicht injiziert, 0 Abweichungen, 39 min 14 s
+M122: RRF-Link-Zähler und DSF-Zähler in allen Läufen 0 -> 0
+Self-Test im Laufzeitraum: Bewegungslauf 1 Lauf, Standardlauf 6, F-1 2, F-2 2, alle passed
+Journalbefunde: in keinem Lauf eine Zeile einer Befundkategorie. Bewegungslauf: 3 x "Machine is halted", 1 x "Failed to find suitable stack level for flush request" (H2, HTTP, beim Abbruch des Self-Test-Makros nach dem Neustart). Standardlauf: erwartet je 6 x "Connection to controller has been reset", "RepRapFirmware has left the extended link", "Restarting full transfer because"; 15 x "Machine is halted", 20 x "Cannot store excessively long object model response", 3 x "Expression nesting too deep", 3 x "Failed to start macro file" der Refused-Tests. Bekannt: 7 x "Aborting orphaned macro file daemon.g", 46 x H2, alle auf HTTP, 40 davon um 21:12 in den M99-Tests (0:/macros/lab-tests/m99). Nur notiert: 460 x "Resending packet #" (436 um 21:16 und 21:17), 54 x "Client with outdated protocol version", 45 x "has no value", 33 x "predicted maximum temperature". F-1: 15 x injiziert, 5 x Bad header CRC, 10 x Bad data CRC, 2 x Machine is halted, 1 x "Failed to find query for object model response" (bekannt, beim Neustart des Rückbaus). F-2: 672 x injiziert, 118 x Restarting full transfer, 22 x Bad header CRC, 8 x Bad data CRC, 26 x Sending transfer # again, 6 x Machine is halted. F-1 und F-2 je 2 x H2 auf HTTP, jedes Mal gleich nach dem Abbruch des Self-Test-Makros 0:/macros/meltingplot/maintenance/self-test nach einem Neustart
+Neustarts von RRF: M999 nach einem DCS-Neustart ("Resetting controller") im Bewegungslauf 2, bei M-5 2, im Standardlauf 5, in F-1 2, in F-2 2. Dazu "Connection to controller has been reset" im Standardlauf 6 (5 davon die Watchdog-Neustarts), in F-1 1, in F-2 0, und 1 Neustart des MB6HC durch das Flashen
+Rückbau geprüft: ja, nach jedem Lauf (Runner, Abschnitt 10) und nach M-5 von Hand (nichts unter /opt/dsf/bin gemountet, OTA-Timer aktiv, DCS des Images 3.7.1-rc.1+mp.3, idle). Der Firmware-Side-Load (RRF 3.7.1-rc.1+mp.2) bleibt bis zum nächsten Neustart des SBC drauf. Die Jobdatei von M-5 bleibt in 0:/gcodes
+```
+
+Bewertung:
+- Der Release-Umfang (DSF-Kandidat als Side-Load, RRF 3.7.1-rc.1+mp.2 als Release-Build, Erweiterungen mp.1) ist mit Fahrten, mit M-5 und mit Fehlerinjektion ohne Befund gegen DSF, RRF und den Link durchgelaufen. RG-22 lief zum ersten Mal: Der Job mit eingereihten Codes lief über start.g und stop.g bis zum Ende.
+- M-5 zeigt auf dem Kandidaten dasselbe wie am 2026-11-28 auf 3.7.1-rc.1+mp.2: Beide Filamentfehler gingen über filament-error.g, pause.g mit mfm-recovery.g, M24 und M99 zurück in den Job, ohne Stillstand. Seit dem Tag v3.7.1-rc.1+mp.2 haben 15 Merges den Jobpfad von R3 geändert (`MCodeHandler.cs`, `CodeFile.cs`, `JobProcessor.cs`, `Link/Channel/Processor.cs`): #275, #283, #291, #294, #295, #296, #297, #306, #310, #313, #315, #319, #321, #322 und #324. Die virtuelle Folge von M-5 läuft in den Unit-Tests (`src/UnitTests/Chx/MfmRecoveryJobVirtual.cs`, in Block 0 bestanden).
+- `RootPluginServiceSettingsBelongToRoot` prüft die Pakete und die Konfiguration des Images, nicht den Side-Load: Der Root-Plugin-Dienst (DuetPluginService) und /opt/dsf/conf kommen aus dem Image 3.7.1-rc.1+mp.3, der Runner spielt nur DCS und DWS auf. Der Fehlschlag ist der Image-Befund "CHX image and #234" aus `design/open-findings.md`: `mp-dsf-configure` gibt /opt/dsf/conf und `plugins.json` an dsf (2770/0660), und der Root-Plugin-Dienst lehnt deshalb seine Einstellungen ab, wie #234 es für Einstellungen vorsieht, die andere ändern können. Der Test sagt das in seinem Kommentar voraus (`src/LabPrinterTests/Packaging.cs`, Kommentar von `RootPluginServiceSettingsBelongToRoot`). Er lief heute zum ersten Mal, weil das Image vorher Pakete vor #234 hatte.
+- PA1 (Meltingplot/RepRapFirmware#125) hat weiter keinen Labortest: M-5 pausiert mit dem `M25` von filament-error.g, aber pause.g wird dabei nicht abgebrochen.
+- Das MB6HC-Binary des RRF-Releases (Tag `3.7.1-rc.1+mp.2` auf 596424698, Workflow 46758620168, sha256 3d6c87c57ef390f2...) ist gleich groß wie der geprüfte Build und weicht in 8 Bytes ab: im Build-Zeitstempel ("2026-12-01 22:21" statt "2026-12-01 18:59", ab 0xF37BF) und in der CRC am Ende. Mit `cmp -l` verglichen.
+
+Entscheidungen Tim, 2026-12-01:
+- Der Release-Smoke (R2) gilt für den Baum 912e2672744ba28f4cf2231b9be546772cb3638c als bestanden ("Bestanden"). Der Fehlschlag von `RootPluginServiceSettingsBelongToRoot` ist der Image-Befund zu #234 und hängt nicht am Kandidaten. Der Fix von `mp-dsf-configure` im Image (rpi-image-gen) bleibt ein eigener Punkt, wie in `design/open-findings.md` ("CHX image and #234") beschrieben.
