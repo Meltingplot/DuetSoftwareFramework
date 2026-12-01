@@ -776,12 +776,10 @@ public class JobProcessor : BackgroundService, IAsyncDiagnostics
     {
         try
         {
-            bool printGoesOn = false;
             do
             {
                 // Wait for the next print to start
                 bool startingNewPrint;
-                string? nextFile = null;
                 using (await LockAsync(stoppingToken))
                 {
                     // A file selected by the previous job is already waiting to be printed
@@ -792,13 +790,6 @@ public class JobProcessor : BackgroundService, IAsyncDiagnostics
                     _startPendingFile = false;
                     startingNewPrint = !_file!.IsClosed;
                     IsProcessing = startingNewPrint;
-
-                    // The print was to go on with this file, but an abort or a cancellation has closed it before it started, so the print has ended
-                    if (!startingNewPrint && printGoesOn)
-                    {
-                        await EndPrintWithoutNextFileAsync(stoppingToken);
-                    }
-                    printGoesOn = false;
                 }
 
                 // Deal with the file print
@@ -806,36 +797,41 @@ public class JobProcessor : BackgroundService, IAsyncDiagnostics
                 {
                     _logger.LogInformation("Starting file print");
 
-                    // The file input reader always starts un-forked, mirroring RRF's ExecuteAll at the start of a print
-                    _codeProcessor.SetFileStreamsForked(false);
-
-                    // Start the main job
-                    Task fileTask = DoFilePrint(_file);
-
-                    // In case a forked print is supposed to start, start it here
-                    using (await LockAsync(stoppingToken))
+                    // A print runs its file and the files that it chains to with M32 (see GoOnWithChainedFileAsync)
+                    do
                     {
-                        if (_file2 is not null && _secondFileTask is null)
+                        // The file input reader always starts un-forked, mirroring RRF's ExecuteAll at the start of a print
+                        _codeProcessor.SetFileStreamsForked(false);
+
+                        // Start the main job
+                        Task fileTask = DoFilePrint(_file);
+
+                        // In case a forked print is supposed to start, start it here
+                        using (await LockAsync(stoppingToken))
                         {
-                            _secondFileTask = DoFilePrint(_file2);
+                            if (_file2 is not null && _secondFileTask is null)
+                            {
+                                _secondFileTask = DoFilePrint(_file2);
+                            }
+                        }
+
+                        // Run the main job
+                        await fileTask;
+
+                        // Wait for the forked job to complete (if any)
+                        Task? secondFileTask;
+                        using (await LockAsync(stoppingToken))
+                        {
+                            secondFileTask = _secondFileTask;
+                            _secondFileTask = null;
+                        }
+
+                        if (secondFileTask is not null)
+                        {
+                            await secondFileTask;
                         }
                     }
-
-                    // Run the main job
-                    await fileTask;
-
-                    // Wait for the forked job to complete (if any)
-                    Task? secondFileTask;
-                    using (await LockAsync(stoppingToken))
-                    {
-                        secondFileTask = _secondFileTask;
-                        _secondFileTask = null;
-                    }
-
-                    if (secondFileTask is not null)
-                    {
-                        await secondFileTask;
-                    }
+                    while (await GoOnWithChainedFileAsync(stoppingToken));
 
                     // Get the last print result
                     bool isCancelled, isAborted, isSimulating, updateSimulatedTime;
@@ -847,21 +843,12 @@ public class JobProcessor : BackgroundService, IAsyncDiagnostics
                         isSimulating = IsSimulating;
                         updateSimulatedTime = UpdateSimulatedTime;
                         physicalFileName = _file.FilePath.Physical;
-
-                        // The start of the file that this job selected is requested once RRF has started its print
-                        nextFile = (_pendingFile is not null && _startPendingFile) ? _pendingFile.FilePath.Virtual : null;
                     }
 
                     // Notify RRF
                     try
                     {
-                        if (nextFile is not null)
-                        {
-                            // RRF goes on with the next file in the same print, as in standalone mode where M32 replaces the file being printed.
-                            // The next file has taken over the file ID of this one, so telling RRF that the print has stopped would end that print
-                            _logger.LogInformation("Finished job file, the print goes on with {File}", nextFile);
-                        }
-                        else if (isCancelled)
+                        if (isCancelled)
                         {
                             // Prints are cancelled by M0/M1/M2 which is processed by RRF
                             _logger.LogInformation("Cancelled job file");
@@ -884,18 +871,14 @@ public class JobProcessor : BackgroundService, IAsyncDiagnostics
                     }
 
                     // Update special fields that are not available in RRF. The file name goes too: RRF reports null for it once the job has
-                    // ended, which the non-nullable model property cannot take, so without this the previous job stays visible as the current one.
-                    // A print that goes on with the next file has not ended, and the selection of that file below replaces the file info
-                    if (nextFile is null)
+                    // ended, which the non-nullable model property cannot take, so without this the previous job stays visible as the current one
+                    using (await _model.AccessReadWriteAsync(stoppingToken))
                     {
-                        using (await _model.AccessReadWriteAsync(stoppingToken))
-                        {
-                            _model.Job.File.FileName = string.Empty;
-                            _model.Job.File.CustomInfo.Clear();
-                            _model.Job.LastFileAborted = isAborted;
-                            _model.Job.LastFileCancelled = isCancelled;
-                            _model.Job.LastFileSimulated = isSimulating;
-                        }
+                        _model.Job.File.FileName = string.Empty;
+                        _model.Job.File.CustomInfo.Clear();
+                        _model.Job.LastFileAborted = isAborted;
+                        _model.Job.LastFileCancelled = isCancelled;
+                        _model.Job.LastFileSimulated = isSimulating;
                     }
 
                     // Update the last simulated time
@@ -963,12 +946,6 @@ public class JobProcessor : BackgroundService, IAsyncDiagnostics
                         fileInfoSent = await ApplyFileSelectionAsync(_pendingFile, _pendingFileInfo!, _pendingFileSimulating, stoppingToken);
                         _pendingFile = null;
                         _pendingFileInfo = null;
-                        printGoesOn = nextFile is not null;
-                    }
-                    else if (nextFile is not null)
-                    {
-                        // The print was to go on with the next file, but an abort or a cancellation has dropped that file since, so the print has ended
-                        await EndPrintWithoutNextFileAsync(stoppingToken);
                     }
                 }
 
@@ -995,33 +972,55 @@ public class JobProcessor : BackgroundService, IAsyncDiagnostics
     }
 
     /// <summary>
-    /// End a print that was to go on with the file selected by its job (M32, or M24 after it), when an abort or a cancellation has dropped that file
-    /// or closed it before it started. The abort or the cancellation has ended the print in RRF (link reset, AbortFile request, M0/M1), so the end of
-    /// the job that selected the file is recorded here, as the end of a job records it when no file follows
+    /// Go on with the file that the file just printed has chained to with M32 (or M23 and M24), once RRF has started its print. RRF prints it in the
+    /// same print: standalone RRF replaces the file being printed with it (GCodes.cpp:4075-4076), and in SBC mode StartPrinting gives the base frame of
+    /// File the file ID of the print again (GCodes.cpp:4082, GCodeBuffer.cpp:422-430, GCodeMachineState.cpp:195-208). So the print neither ends nor stops
+    /// processing in between, and an abort or a cancellation before the chained file starts ends the print as one during any other file does
     /// </summary>
     /// <param name="cancellationToken">Cancellation token</param>
-    /// <remarks>
-    /// This class has to be locked when this method is called
-    /// </remarks>
-    private async Task EndPrintWithoutNextFileAsync(CancellationToken cancellationToken)
+    /// <returns>Whether the print goes on with the chained file</returns>
+    private async Task<bool> GoOnWithChainedFileAsync(CancellationToken cancellationToken)
     {
-        if (IsAborted)
-        {
-            _logger.LogInformation("Aborted job file");
-        }
-        else
-        {
-            _logger.LogInformation("Cancelled job file");
-        }
-        using (await _model.AccessReadWriteAsync(cancellationToken))
-        {
-            _model.Job.File.FileName = string.Empty;
-            _model.Job.File.CustomInfo.Clear();
-            _model.Job.LastFileAborted = IsAborted;
-            _model.Job.LastFileCancelled = IsCancelled;
+        // Discard the File2 state that M606 copied if the file ended before RRF forked, as at the end of a print
+        await _linkInterface.DiscardCopiedStateAsync(CodeChannel.File2, cancellationToken);
 
-            // Only M23 and M32 select a file from the job file, and they print it (Codes/Handlers/MCodeHandler.cs, case 23 and 32)
-            _model.Job.LastFileSimulated = false;
+        Task fileInfoSent;
+        using (await LockAsync(cancellationToken))
+        {
+            if (_pendingFile is null || !_startPendingFile)
+            {
+                return false;
+            }
+            _logger.LogInformation("Finished job file, the print goes on with {File}", _pendingFile.FilePath.Virtual);
+
+            // IsProcessing stays set, so clients cannot select another file meanwhile, and so does IsPaused, because a pause that RRF has reported
+            // since the file ended has paused the print
+            _file!.Dispose();
+            _file2?.Dispose();
+            _file2 = null;
+            fileInfoSent = await ApplyFileSelectionAsync(_pendingFile, _pendingFileInfo!, _pendingFileSimulating, cancellationToken);
+            _pendingFile = null;
+            _pendingFileInfo = null;
+            _startPendingFile = false;
+        }
+
+        try
+        {
+            await fileInfoSent;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // RRF did not get the file because the link was reset or lost meanwhile, which aborts the print
+            using (await LockAsync(cancellationToken))
+            {
+                Abort();
+            }
+        }
+
+        // An abort or a cancellation since then has closed the chained file, which ends the print
+        using (await LockAsync(cancellationToken))
+        {
+            return !_file!.IsClosed;
         }
     }
 
