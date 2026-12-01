@@ -59,7 +59,7 @@ public class ForkedJobs
         Assert.That(_host.Firmware.WaitUntil(firmware => firmware.GetReceivedCodes(CodeChannel.File).Any(code => code.Text == "M606 S1"), FakeFirmwareHost.DefaultTimeout), Is.True);
 
         // InvalidateChannel and the abort keyword abort a job this way
-        await _host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.File);
+        await _host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.File, false);
         await WaitForJobEndAsync();
 
         // RRF never forked, so it sends no abort request for File2 (SbcInterface.cpp:1511). JobProcessor discards the copied state when the job ends,
@@ -74,7 +74,7 @@ public class ForkedJobs
         Assert.That(_host.Firmware.WaitUntil(firmware => firmware.GetReceivedCodes(CodeChannel.File).Count(code => code.Text == "M606 S1") == 2, FakeFirmwareHost.DefaultTimeout), Is.True);
 
         // The fake does not emulate forked input streams, so the forked job cannot finish. Abort it as well, which also discards the state of a fork that RRF made
-        await _host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.File);
+        await _host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.File, false);
         await WaitForJobEndAsync();
         Assert.That(StackDepth(CodeChannel.File2), Is.EqualTo(1));
     }

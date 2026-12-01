@@ -294,16 +294,17 @@ public class JobLifecycleFindings
     }
 
     /// <summary>
-    /// FZ5: <c>abort</c> in a macro makes DSF abort all files of the channel (KeywordHandler.cs:168-171, LinkInterface.cs:564-570), which also cancels
-    /// the codes that other requests have queued on the channel behind the code that started the macro (Processor.cs:1018-1021, :1768-1804). Their
-    /// clients get an empty reply. RRF aborts only the files of the channel (GCodes.cpp:3708-3724, GCodeBuffer.cpp:1207-1232) and then runs the next
-    /// code of the channel; the wiki says that abort terminates "all nested macros and the current print file (if any)"
-    /// (User_manual/Reference/Gcode_meta_commands.md:19-23). Related to K19, the other half: codes still in the early stages go on
+    /// FZ5: <c>abort</c> in a macro makes DSF abort all files of the channel (KeywordHandler.cs:168-171, LinkInterface.cs:564-570). It also cancelled
+    /// the codes that other requests had queued at the base level of the channel behind the code that started the macro, and their clients got an
+    /// empty reply. RRF aborts only the files of the channel (GCodes.cpp:3708-3724, GCodeBuffer.cpp:1207-1232) and then runs the next code of the
+    /// channel; the wiki says that abort terminates "all nested macros and the current print file (if any)"
+    /// (User_manual/Reference/Gcode_meta_commands.md:19-23). Now DSF cancels only what it has sent on the channel, which RRF drops on InvalidateChannel,
+    /// and sends the queued codes in the new epoch. The job waits at gate 3, so that the release of the macro's gate 2 does not end it
     /// </summary>
-    [Test, Explicit("FZ5: abort in a macro also cancels a code that another request has queued on the channel, e.g. an M25 from DWC")]
+    [Test]
     public async Task AbortInAMacroKeepsTheCodesOfOtherRequests()
     {
-        await StartJobAsync("G1 X1\nG4 P1\nG1 X2\n");
+        await StartJobAsync("G1 X1\nG4 P1\nG4 P3\nG1 X2\n");
         Host.WriteMacro("fz5.g", "G4 P2\nabort \"fz5\"\n");
 
         // A macro on HTTP waits at gate 2, an M25 from another request queues behind it
@@ -322,6 +323,96 @@ public class JobLifecycleFindings
         Assert.That(await Host.ExecuteAsync("M24"), Is.EqualTo("Printing resumed\n"));
         Release(int.MaxValue);
         await Invariants.AssertEndAsync(JobFile);
+    }
+
+    /// <summary>
+    /// FZ5 with a code of another request that DSF sent together with the code that started the macro: DSF suspends it at the base level when RRF
+    /// asks for the macro (Processor.Push, Processor.cs:321-349) and sends it again when the macro has ended. The abort keeps it as well, and DSF sends
+    /// it in the new epoch, after RRF has dropped what DSF sent before. The transfers are held until both codes wait at the base level of HTTP, so that
+    /// they go out together
+    /// </summary>
+    [Test]
+    public async Task AbortInAMacroSendsTheSuspendedCodesOfOtherRequestsAgain()
+    {
+        await StartJobAsync("G1 X1\nG4 P1\nG4 P3\nG1 X2\n");
+        Host.WriteMacro("fz5.g", "G4 P2\nabort \"fz5\"\n");
+        DuetControlServer.Link.Channel.Processor http = Host.Services.GetRequiredService<DuetControlServer.Link.Channel.Manager>()[CodeChannel.HTTP];
+
+        Firmware.HoldTransfers();
+        Assert.That(Firmware.WaitUntil(firmware => firmware.IsTransferHeld, FakeFirmwareHost.DefaultTimeout), Is.True, "The transfers were not held");
+        Task<string> macro = Host.StartCode("M98 P\"fz5.g\"");
+        Assert.That(await WaitForBaseLevelAsync(http, level => level.PendingCodes.Reader.Count == 1), Is.True, "The M98 did not wait at the base level");
+        Task<string> m25 = Host.StartCode("M25");
+        Assert.That(await WaitForBaseLevelAsync(http, level => level.PendingCodes.Reader.Count == 2), Is.True, "The M25 did not wait at the base level");
+        Firmware.ReleaseTransfers();
+
+        // RRF asks for the macro, which waits at gate 2, and DSF suspends the M25
+        Assert.That(Firmware.WaitUntil(firmware => firmware.GetCurrentCode(CodeChannel.HTTP)?.Text == "G4 P2", FakeFirmwareHost.DefaultTimeout), Is.True,
+            "The macro did not reach its gate");
+        Assert.That(await WaitForBaseLevelAsync(http, level => level.SuspendedCodes.Any(code => code.ToString() == "M25")), Is.True,
+            "The M25 was not suspended when the macro started");
+
+        // The abort ends the macro, and RRF runs the M25 once
+        Release(2);
+        await macro.WaitAsync(FakeFirmwareHost.DefaultTimeout);
+        Assert.That(await m25.WaitAsync(FakeFirmwareHost.DefaultTimeout), Does.StartWith("Printing paused at"), "The suspended M25 was cancelled");
+        Assert.That(Firmware.GetExecutedCodes(CodeChannel.HTTP).Count(code => code.Text == "M25"), Is.EqualTo(1), "RRF did not run the M25 once");
+        Assert.That(await WaitForAsync(() => Jobs.IsPaused && Firmware.PauseState == FakePauseState.Paused), Is.True, "The job did not pause");
+        Assert.That(await Host.ExecuteAsync("M24"), Is.EqualTo("Printing resumed\n"));
+        Release(int.MaxValue);
+        await Invariants.AssertEndAsync(JobFile);
+    }
+
+    /// <summary>
+    /// FZ5, the other caller: the InvalidateChannel command invalidates "all pending codes and files on a given channel" (DuetAPI
+    /// Commands/Generic/InvalidateChannel.cs), so unlike abort it still cancels the codes that other requests have queued at the base level
+    /// </summary>
+    [Test]
+    public async Task InvalidateChannelCancelsTheCodesOfOtherRequests()
+    {
+        await StartJobAsync("G1 X1\nG4 P1\nG4 P3\nG1 X2\n");
+        Host.WriteMacro("fz5.g", "G4 P2\n");
+
+        Task<string> macro = Host.StartCode("M98 P\"fz5.g\"");
+        Assert.That(Firmware.WaitUntil(firmware => firmware.GetCurrentCode(CodeChannel.HTTP)?.Text == "G4 P2", FakeFirmwareHost.DefaultTimeout), Is.True,
+            "The macro did not reach its gate");
+        Task<string> m25 = Host.StartCode("M25");
+        await Task.Delay(100);
+        Assert.That(m25.IsCompleted, Is.False, "M25 did not queue behind the macro");
+
+        DuetControlServer.Commands.InvalidateChannel command = Host.Services.GetRequiredService<DuetControlServer.Commands.CommandFactory>().Create<DuetControlServer.Commands.InvalidateChannel>();
+        command.Channel = CodeChannel.HTTP;
+        await command.ExecuteAsync().WaitAsync(FakeFirmwareHost.DefaultTimeout);
+
+        Assert.That(await m25.WaitAsync(FakeFirmwareHost.DefaultTimeout), Is.Empty, "The M25 was not cancelled");
+        await macro.WaitAsync(FakeFirmwareHost.DefaultTimeout);
+        Assert.That(Firmware.GetReceivedCodes(CodeChannel.HTTP).Any(code => code.Text == "M25"), Is.False, "DSF sent the M25");
+        Assert.That(Jobs.IsPaused, Is.False, "The job paused");
+        Release(int.MaxValue);
+        await Invariants.AssertEndAsync(JobFile);
+    }
+
+    /// <summary>
+    /// Wait until the base level of a channel matches, checked under the lock of the channel
+    /// </summary>
+    private static async Task<bool> WaitForBaseLevelAsync(DuetControlServer.Link.Channel.Processor channel, Func<DuetControlServer.Link.Channel.StackState, bool> condition)
+    {
+        DateTime deadline = DateTime.UtcNow + FakeFirmwareHost.DefaultTimeout;
+        while (true)
+        {
+            using (await channel.LockAsync())
+            {
+                if (condition(channel.BaseState))
+                {
+                    return true;
+                }
+            }
+            if (DateTime.UtcNow > deadline)
+            {
+                return false;
+            }
+            await Task.Delay(5);
+        }
     }
 
     /// <summary>

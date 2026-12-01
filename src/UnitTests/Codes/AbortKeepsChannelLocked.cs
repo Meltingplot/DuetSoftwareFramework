@@ -220,7 +220,7 @@ public class AbortKeepsChannelLocked
         (Window window, int sentBefore) = await RunInTheWindowAsync(host, http, nesting, releaseG4, () =>
         {
             // Every lock up to the one of the outer macro is free, so this runs on the test thread until it waits for that lock
-            abort = host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP, nesting.Inner.CancellationToken);
+            abort = host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP, true, nesting.Inner.CancellationToken);
             return abort.IsCompleted;
         });
         await FinishAsync(host, invariants, window, sentBefore, abort, m98);

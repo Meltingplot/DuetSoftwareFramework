@@ -950,8 +950,10 @@ public sealed class Processor
     /// <summary>
     /// Abort all files asynchronously
     /// </summary>
+    /// <param name="filesOnly">Whether only the files are aborted, as abort does: then a channel without a job keeps the codes and requests that wait
+    /// at its base level. Else they are cancelled as well, as the InvalidateChannel command does</param>
     /// <returns>Asynchronous task</returns>
-    public async Task AbortAllFilesAsync()
+    public async Task AbortAllFilesAsync(bool filesOnly)
     {
         // Clean up the stack
         Code? startCode = null;
@@ -1018,7 +1020,30 @@ public sealed class Processor
         // Cancel pending codes and requests
         _allFilesAborted = _linkAdapter.ProtocolVersion >= 3;
         MovePartialReplyToStale();
-        InvalidateRegular();
+        if (!filesOnly || Channel is CodeChannel.File or CodeChannel.File2)
+        {
+            // The base level of a job channel runs the job file, which is aborted as well
+            InvalidateRegular();
+        }
+        else
+        {
+            // The abort ends the files of the channel and nothing else: RRF pops them and runs the next code of the channel (GCodes.cpp:3736-3753,
+            // GCodeBuffer.cpp:1227-1257). RRF drops what DSF has sent on the channel when it gets InvalidateChannel, and runs what comes after it
+            // (SbcInterface.cpp:1014-1015, :1954-1957). So cancel the codes DSF has sent and fail the lock request it has written, and keep what other
+            // requests queued at the base level, which goes out in the new epoch
+            foreach (Code bufferedCode in BufferedCodes)
+            {
+                _codeProcessor.CancelCode(bufferedCode);
+            }
+            BufferedCodes.Clear();
+            BytesBuffered = 0;
+
+            if (CurrentState.LockRequests.TryPeek(out LockMovementRequest? lockRequest) && lockRequest.IsLockRequested)
+            {
+                CurrentState.LockRequests.Dequeue();
+                lockRequest.Resolve(false);
+            }
+        }
     }
 
     /// <summary>
@@ -1095,7 +1120,7 @@ public sealed class Processor
         }
 
         // 2. Abort requests. InvalidateChannel carries the new epoch, which is the current one once it is written (CE-13). Nothing of the channel goes
-        // out before it: the abort has failed the lock requests of the old epoch, so one that is queued here came after the abort. Written first, RRF
+        // out before it: the abort has failed the lock request written in the old epoch, so one that is queued here has not been written. Written first, RRF
         // would drop it behind its gate (CE-24) or answer it with a tag that is stale already, and this channel would wait for the answer forever
         if (_allFilesAborted)
         {

@@ -167,7 +167,7 @@ public sealed class KeywordHandler(CodeProcessor codeProcessor, Expressions expr
 
                 if (code.Keyword == KeywordType.Abort)
                 {
-                    await linkInterface.AbortAllAsync(code.Channel, cancellationToken);
+                    await linkInterface.AbortAllAsync(code.Channel, true, cancellationToken);
                 }
                 return new Message(MessageType.Success, result ?? string.Empty);
 

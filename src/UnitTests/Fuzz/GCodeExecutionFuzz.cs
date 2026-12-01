@@ -359,7 +359,7 @@ public class GCodeExecutionFuzz
         if (jobs.IsFileSelected)
         {
             // A file selected by M23 is not running, so the job is aborted as well (JobProcessor.Abort) and not only the File channel
-            await _host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.File);
+            await _host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.File, false);
             using (await jobs.LockAsync())
             {
                 jobs.Abort();
@@ -457,7 +457,7 @@ public class GCodeExecutionFuzz
         catch (TimeoutException) when (mayLoop)
         {
             // A loop may run forever by design. Aborting it must end the code that started it
-            await _host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP);
+            await _host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP, false);
             try
             {
                 reply = await execution.WaitAsync(CodeTimeout);
@@ -494,7 +494,7 @@ public class GCodeExecutionFuzz
                 {
                     throw new FuzzFailure("job hang", $"The job did not end within {CodeTimeout.TotalSeconds} s");
                 }
-                await _host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.File);
+                await _host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.File, false);
                 if (!await WaitForAsync(() => !jobs.IsFileSelected, CodeTimeout))
                 {
                     throw new FuzzFailure("job abort", "The job did not end after it was aborted");

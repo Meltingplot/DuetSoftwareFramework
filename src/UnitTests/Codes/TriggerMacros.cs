@@ -367,7 +367,7 @@ public class TriggerMacros
         _host.Firmware.HoldTransfers();
         AssertWaitUntil(firmware => firmware.IsTransferHeld, "The transfers were not held");
         _host.Firmware.FireTrigger(3);
-        await _host.Services.GetRequiredService<DuetControlServer.Link.LinkInterface>().AbortAllAsync(CodeChannel.Trigger);
+        await _host.Services.GetRequiredService<DuetControlServer.Link.LinkInterface>().AbortAllAsync(CodeChannel.Trigger, false);
 
         // In the next transfer RRF's main task asks for trigger3.g after the SBC task has run, and DSF writes InvalidateChannel for the transfer
         // after it, which reaches RRF before the request has gone out

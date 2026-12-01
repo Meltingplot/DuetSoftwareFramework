@@ -44,7 +44,7 @@ public sealed class ProcessInternally(ChannelProcessor channelProcessor, CodePro
                     {
                         try
                         {
-                            await linkInterface.AbortAllAsync(code.Channel, code.CancellationToken);
+                            await linkInterface.AbortAllAsync(code.Channel, true, code.CancellationToken);
                         }
                         catch (OperationCanceledException)
                         {
