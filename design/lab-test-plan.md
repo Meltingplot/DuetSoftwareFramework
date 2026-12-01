@@ -1108,3 +1108,23 @@ Bewertung:
 
 Entscheidungen Tim, 2026-11-28:
 - Laborlauf mit Druckjob trotz belegtem Bett. Zuerst "dont run start.g or print_start", dann "we can even run start.g on the lab printer i double checked it - but we must not run /sys/meltingplot/print_start or 0:/sys/meltingplot/print/prepare.g", die Auto-Recovery "with Z above 100mm", den Job "do not start the printjob just prepare so that i can double check it on the machine". Den Start hat Tim selbst ausgelöst.
+
+### 2026-12-01: Release-Runde DSF 3.7.1-rc.1+mp.4, DWC und RRF 3.7.1-rc.1+mp.2, Laborlauf offen
+Kandidaten:
+- DSF: `v3.7-dev` mit dem Upstream-Sync #322, danach der Pin auf die getaggten DWC- und RRF-Commits (eigener PR nach den Tags) und die Version `3.7.1-rc.1+mp.4`.
+- RRF: `3.7-dev` 5d8e78c8d mit der Versionszeile `3.7.1-rc.1+mp.2` (Meltingplot/RepRapFirmware#128). Die Gates auf 3df04864b sind bestanden, wie im PR beschrieben.
+- DWC: `v3.7-dev` mit dem Upstream-Sync Meltingplot/DuetWebControl#35 und der Version `3.7.1-rc.1+mp.2` (Meltingplot/DuetWebControl#36).
+- Duet3Expansion bleibt `3.7.1-rc.1+mp.1`, weil es 0 Commits nach dem Tag hat. Die Bibliotheken stehen auf denselben Commits wie bei mp.1.
+
+Entscheidungen Tim, 2026-12-01:
+- DWC bekommt ebenfalls eine neue Version ("DWC auch neue version"): `3.7.1-rc.1+mp.2`.
+- Beide Upstream-Syncs vom 2026-12-01 abends kommen in diesen RC ("ja"):
+  - DSF 24b4ebc6b (pipInstall2.py 2.4.1) und 26818b28f (M38 mit einem Pfad außerhalb des Volumes), in #322;
+  - DWC f05070cb (Überschrift des Job-Zeiten-Panels beim Drucken), in Meltingplot/DuetWebControl#35.
+
+Offen vor den Tags (`src/LabPrinterTests/release-gate.py`):
+- R2: der Release-Smoke auf dem Labordrucker.
+- R3: M-5 mit Tim vor Ort, weil sich der Jobpfad geändert hat.
+- Statt eines Laufs geht auch eine Ausnahme `Ausnahme (R1): <Baum>`, die Tim entscheidet.
+
+Beides braucht Tims Freigabe. Für den RRF-Fix PA1 (Meltingplot/RepRapFirmware#125) gibt es noch keinen Labortest. Seine Prüfung sind der Host-Test `Tools/pause-sequence-aborted-test` und die PA1-Tests in DSF (#300).
