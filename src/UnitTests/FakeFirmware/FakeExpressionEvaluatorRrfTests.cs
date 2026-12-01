@@ -121,7 +121,17 @@ public class FakeExpressionEvaluatorRrfTests
     [SetUp]
     public void SetUp() => _context = new Context();
 
-    private object? Evaluate(string expression) => new FakeExpressionEvaluator(_context).Evaluate(expression);
+    /// <summary>
+    /// Evaluate an expression. A float comes back as a plain float: the digit count of RrfFloat is checked by FakeExpressionEvaluatorDiffTests
+    /// </summary>
+    private object? Evaluate(string expression) => WithoutDigits(new FakeExpressionEvaluator(_context).Evaluate(expression));
+
+    private static object? WithoutDigits(object? value) => value switch
+    {
+        RrfFloat f => f.Value,
+        object?[] array => array.Select(WithoutDigits).ToArray(),
+        _ => value
+    };
 
     private void AssertResult(string expression, object? expected) => AssertValue(Evaluate(expression), expected, expression);
 
@@ -325,11 +335,12 @@ public class FakeExpressionEvaluatorRrfTests
     public void LogicalOperatorErrors(string expression, string message) => AssertError(expression, message);
 
     // ^ concatenates two arrays, anything else is converted with AppendAsString (Concat :740-833, ObjectModel.cpp:29-200): array elements
-    // are quoted, objects are {object}, floats use GetFloatFormatString (RepRapFirmware.cpp:168-204)
+    // are quoted, objects are {object}, floats use GetFloatFormatString (RepRapFirmware.cpp:168-204) with their digit count. 0.05 has 2 digits,
+    // so it is printed with %.2g, which RRFLibraries' printf turns into %.3f (SafeVsnprintf.cpp:480-488)
     [TestCase("\"a\" ^ 1", "a1")]
     [TestCase("1 ^ 2", "12")]
     [TestCase("2.5 ^ \"\"", "2.5")]
-    [TestCase("\"\" ^ 0.05", "0.05")]
+    [TestCase("\"\" ^ 0.05", "0.050")]
     [TestCase("\"\" ^ (1 / 3)", "0.3333333")]
     [TestCase("true ^ null", "truenull")]
     [TestCase("var.c ^ var.s", "xabc")]

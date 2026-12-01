@@ -541,7 +541,7 @@ internal sealed partial class FakeGCodes
         {
             object? value = Evaluate(gb, (string)parameter!);
             FakeExpressionEvaluator.ConvertToFloat(ref value, true);
-            return (float)value!;
+            return ((RrfFloat)value!).Value;
         }
         if (parameter.Type == typeof(float))
         {

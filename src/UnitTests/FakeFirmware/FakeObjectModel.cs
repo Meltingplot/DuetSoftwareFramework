@@ -501,6 +501,7 @@ public sealed class FakeObjectModel
         bool boolValue => JsonValue.Create(boolValue),
         int intValue => JsonValue.Create(intValue),
         uint uintValue => JsonValue.Create(uintValue),
+        RrfFloat rrfFloat => JsonValue.Create(rrfFloat.Value),
         float floatValue => JsonValue.Create(floatValue),
         double doubleValue => JsonValue.Create(doubleValue),
         char charValue => JsonValue.Create(charValue.ToString()),

@@ -22,7 +22,8 @@ public class FakeExpressionEvaluatorTests
         FakeExpressionEvaluator evaluator = new(
             id => Values.TryGetValue(id, out object? value) ? value : throw new FakeExpressionException($"unknown value '{id}'"),
             id => id is "var" or "param" or "global" || Values.ContainsKey(id));
-        return evaluator.Evaluate(expression);
+        object? result = evaluator.Evaluate(expression);
+        return (result is RrfFloat f) ? f.Value : result;       // the digit count is checked by FakeExpressionEvaluatorDiffTests
     }
 
     [TestCase("1 + 2 * 3", 7)]
