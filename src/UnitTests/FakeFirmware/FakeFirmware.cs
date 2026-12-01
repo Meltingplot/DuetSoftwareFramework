@@ -1215,6 +1215,7 @@ public sealed partial class FakeFirmware : ILinkAdapter
         if (_emulatePrinting)
         {
             _gcodes.UpdateJobFileName();
+            _gcodes.UpdateJobLayer();
             _gcodes.UpdateLastDuration();
         }
         if (_emulateMachine)

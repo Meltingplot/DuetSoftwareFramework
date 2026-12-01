@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text.Json.Nodes;
 using DuetAPI.Commands;
@@ -389,15 +390,27 @@ internal sealed partial class FakeGCodes
     }
 
     /// <summary>
-    /// Filament monitor of an extruder that follows the feed. The physics is the test's: the wheel moves by <see cref="Ratio"/> mm per commanded mm. The
-    /// rest is the measurement of the toolboard firmware, in mm of filament instead of revolutions, which cancels the configured mm per revolution
+    /// Filament monitor of an extruder that follows the feed. The physics is the test's: the wheel moves by <see cref="Ratio"/> mm per commanded mm,
+    /// scaled by the e-steps if <see cref="TrueStepsPerMm"/> is set. The rest is the measurement of the toolboard firmware, in mm of filament instead of
+    /// revolutions, which cancels the configured mm per revolution
     /// </summary>
     private sealed class FollowedMonitor
     {
         /// <summary>
-        /// Filament movement the wheel measures per commanded mm, 1 = 100 %
+        /// Filament movement the wheel measures per commanded mm at the true e-steps, 1 = 100 %
         /// </summary>
         public double Ratio { get; set; }
+
+        /// <summary>
+        /// Steps of the extruder driver that move the filament by one mm, or null if the wheel follows <see cref="Ratio"/> alone
+        /// </summary>
+        public double? TrueStepsPerMm { get; set; }
+
+        /// <summary>
+        /// Commanded extrusion over which the toolboard has compared since it calibrated, as RRF last received it (calibrationLength, D3E RMFM:639,
+        /// Duet3DFilamentMonitor.cpp:296-298 at RRF 00da63feb), or null before the first live data
+        /// </summary>
+        public int? TotalExtrusion { get; set; }
 
         /// <summary>
         /// Angle of the wheel in counts, reported as sensors.filamentMonitors[].position (Duet3DFilamentMonitor.cpp:45, D3E RMFM:332, :636)
@@ -440,7 +453,7 @@ internal sealed partial class FakeGCodes
     /// <summary>
     /// Let the filament monitor of an extruder follow the feed, see <see cref="FakeFirmware.FollowFilamentFeed"/>
     /// </summary>
-    public void FollowFilamentFeed(int extruder, double ratio)
+    public void FollowFilamentFeed(int extruder, double ratio, double? trueStepsPerMm)
     {
         if (!_followedMonitors.TryGetValue(extruder, out FollowedMonitor? monitor))
         {
@@ -450,7 +463,18 @@ internal sealed partial class FakeGCodes
             PublishMonitorData(extruder, monitor);
         }
         monitor.Ratio = ratio;
+        monitor.TrueStepsPerMm = trueStepsPerMm;
     }
+
+    /// <summary>
+    /// Filament the wheel of a monitor measures per commanded mm. With true e-steps the extruder driver makes the configured steps per commanded mm
+    /// (move.extruders[].stepsPerMm, M92 E), which move the filament by those steps over the true ones. M92 sets the steps of a driver on a CAN board
+    /// there as well (GCodes2.cpp:1739-1771 at RRF 00da63feb, Move::UpdateRemoteStepsPerMmAndMicrostepping), so the toolboard still converts the steps
+    /// it is commanded into the commanded mm (D3E FM:311, :320), and the monitor sees the wrong e-steps as a feed off by their ratio
+    /// </summary>
+    private double WheelRatio(int extruder, FollowedMonitor monitor) => (monitor.TrueStepsPerMm is double trueStepsPerMm)
+        ? monitor.Ratio * (Model.GetNumber($"move.extruders[{extruder}].stepsPerMm") ?? trueStepsPerMm) / trueStepsPerMm
+        : monitor.Ratio;
 
     /// <summary>
     /// Turn the wheel of a monitor that follows the feed without commanded extrusion, see <see cref="FakeFirmware.FeedFilamentByHand"/>
@@ -506,11 +530,12 @@ internal sealed partial class FakeGCodes
     }
 
     /// <summary>
-    /// Feed the commanded extrusion of an extruder to its monitor, if it follows the feed. The wheel turns with every move. The measurement takes the
-    /// extrusion while the monitor measures (<see cref="IsMeasuring"/>) and the move counts: every extruding move with A1 (allMoves), else only printing
-    /// moves, which move X or Y and extrude forward (DDA.cpp:491, D3E RMFM:344-351). A segment is checked once its commanded extrusion has reached the
-    /// sample distance E (D3E RMFM:465-469); the fake ends segments exactly there, the toolboard when it next spins. Not emulated: the sync with the
-    /// sensor's start bits, the delay after a printing move starts (SyncDelayMillis) and the overdue check (D3E RMFM:470-479)
+    /// Feed the commanded extrusion of an extruder to its monitor, if it follows the feed. The wheel turns with every move (<see cref="WheelRatio"/>).
+    /// The measurement takes the extrusion while the monitor measures (<see cref="IsMeasuring"/>) and the move counts: every extruding move with A1
+    /// (allMoves), else only printing moves, which move X or Y and extrude forward (DDA.cpp:491, D3E RMFM:344-351). A segment is checked once its
+    /// commanded extrusion has reached the sample distance E (D3E RMFM:465-469); the fake ends segments exactly there, the toolboard when it next spins.
+    /// Each check reports its status to RRF (<see cref="ReportFilamentStatus"/>). Not emulated: the sync with the sensor's start bits, the delay after a
+    /// printing move starts (SyncDelayMillis) and the overdue check (D3E RMFM:470-479)
     /// </summary>
     /// <param name="extruder">Extruder</param>
     /// <param name="commanded">Commanded extrusion in mm</param>
@@ -522,8 +547,8 @@ internal sealed partial class FakeGCodes
             return;
         }
 
-        double measured = commanded * monitor.Ratio;
-        TurnWheel(extruder, monitor, measured);
+        double ratio = WheelRatio(extruder, monitor);
+        TurnWheel(extruder, monitor, commanded * ratio);
         if (IsMeasuring(extruder) && (printingMove || (Model.GetBool($"sensors.filamentMonitors[{extruder}].configured.allMoves") ?? false)))
         {
             double sampleDistance = Model.GetNumber($"sensors.filamentMonitors[{extruder}].configured.sampleDistance") ?? DefaultMinimumExtrusionCheckLength;
@@ -532,12 +557,14 @@ internal sealed partial class FakeGCodes
             {
                 double take = (left > 0.0 && monitor.SegmentCommanded + left >= sampleDistance) ? Math.Max(sampleDistance - monitor.SegmentCommanded, 0.0) : left;
                 monitor.SegmentCommanded += take;
-                monitor.SegmentMeasured += take * monitor.Ratio;
+                monitor.SegmentMeasured += take * ratio;
                 left = (take == left) ? 0.0 : left - take;
                 if (monitor.SegmentCommanded >= sampleDistance - 1e-9)
                 {
-                    CheckFilament(monitor, monitor.SegmentCommanded, monitor.SegmentMeasured);
+                    FilamentSensorStatus status = CheckFilament(extruder, monitor, monitor.SegmentCommanded, monitor.SegmentMeasured);
                     monitor.SegmentCommanded = monitor.SegmentMeasured = 0.0;
+                    PublishMonitorData(extruder, monitor);
+                    ReportFilamentStatus(extruder, status);
                 }
             }
         }
@@ -559,12 +586,59 @@ internal sealed partial class FakeGCodes
     }
 
     /// <summary>
-    /// Compare a segment, see RotatingMagnetFilamentMonitor::CheckFilament (D3E RMFM:484-546): the first segment after a reset starts the calibration,
-    /// which ends once 10 mm have been commanded; from then on each segment updates the totals and the last, lowest and highest ratio. The status it
-    /// returns (D3E RMFM:548-584) and the filament_error event that RRF raises from it (FilamentMonitor.cpp:487) are not emulated: tests raise the event
-    /// with <see cref="FakeFirmware.RaiseEvent"/>, which takes the same path (Event::AddEvent)
+    /// Status of a filament monitor, see FilamentSensorStatus (CANlib RRF3Common.h:139-147 at c9120ff14). The value is the P parameter of the
+    /// filament_error event
     /// </summary>
-    private static void CheckFilament(FollowedMonitor monitor, double commanded, double measured)
+    private enum FilamentSensorStatus
+    {
+        NoMonitor,
+        Ok,
+        NoDataReceived,
+        NoFilament,
+        TooLittleMovement,
+        TooMuchMovement,
+        SensorError
+    }
+
+    /// <summary>
+    /// Let RRF handle the status the toolboard reports after a segment check, see FilamentMonitor::Spin (FilamentMonitor.cpp:457-489 at RRF 00da63feb):
+    /// a status other than ok raises the filament_error event with the status as P, the CAN address of the extruder's board as B and the extruder as D,
+    /// if the monitor is enabled always (S2), or enabled while printing (S1) and the print is really printing, and RRF does not simulate. RRF raises it
+    /// when the status it last received from the toolboard (UpdateRemoteFilamentStatus, :533-561) differs from the one it saw before. The toolboard
+    /// returns ok from every poll in which no segment is due (D3E RMFM:456, :465-469) and sends a changed status at once (D3E FM:350-353), so every
+    /// segment that fails starts from ok and raises the event; Event::AddEvent drops it while a similar one is queued or handled (Event.cpp:37-78). On
+    /// the machine RRF sees the failed status only if its main loop reads it before the toolboard's next report of ok has arrived; daemon.g:337-338 of
+    /// the CHX says that about half of the P=4 events of the monitor never reached filament-error.g. The fake loses none
+    /// </summary>
+    private void ReportFilamentStatus(int extruder, FilamentSensorStatus status)
+    {
+        int enableMode = (int)(Model.GetNumber($"sensors.filamentMonitors[{extruder}].enableMode") ?? 0);
+        if (status != FilamentSensorStatus.Ok && !IsSimulating && (enableMode == 2 || (enableMode == 1 && IsReallyPrinting)))
+        {
+            AddEvent(FakeEventType.FilamentError, (uint)status, ExtruderBoardAddress(extruder), (uint)extruder, string.Empty);
+        }
+    }
+
+    /// <summary>
+    /// CAN address of the board of an extruder's driver, see fs.driverId.GetBoardAddress() in FilamentMonitor.cpp:487 at RRF 00da63feb: the part of
+    /// move.extruders[].driver before the dot, 0 for a driver of the main board
+    /// </summary>
+    private uint ExtruderBoardAddress(int extruder)
+    {
+        string driver = Model.GetString($"move.extruders[{extruder}].driver") ?? string.Empty;
+        int dot = driver.IndexOf('.');
+        return (dot > 0 && uint.TryParse(driver[..dot], NumberStyles.None, CultureInfo.InvariantCulture, out uint board)) ? board : 0;
+    }
+
+    /// <summary>
+    /// Compare a segment, see RotatingMagnetFilamentMonitor::CheckFilament (D3E RMFM:484-585): the first segment after a reset starts the calibration,
+    /// which ends once 10 mm have been commanded; from then on each segment updates the totals and the last, lowest and highest ratio. While it compares,
+    /// a monitor that is enabled reports too little movement below the lowest allowed ratio of R and too much above the highest one, already for the
+    /// segment that ends the calibration with the ratio of the calibration (D3E RMFM:548-582). The ratios are in mm of filament per commanded mm, which
+    /// the toolboard gets by multiplying revolutions per mm with the configured mm per revolution (D3E RMFM:513, :543)
+    /// </summary>
+    /// <returns>Status of the segment</returns>
+    private FilamentSensorStatus CheckFilament(int extruder, FollowedMonitor monitor, double commanded, double measured)
     {
         switch (monitor.State)
         {
@@ -609,13 +683,30 @@ internal sealed partial class FakeGCodes
                 monitor.LastRatio = segmentRatio;
                 break;
         }
+
+        string path = $"sensors.filamentMonitors[{extruder}]";
+        if (monitor.State != MonitorMeasurementState.Comparing || (Model.GetNumber($"{path}.enableMode") ?? 0) == 0)
+        {
+            return FilamentSensorStatus.Ok;
+        }
+
+        // minMovementAllowed and maxMovementAllowed are the values of R divided by 100 (D3E RMFM:111-124)
+        double minAllowed = (Model.GetNumber($"{path}.configured.percentMin") ?? 100.0 * DefaultMinMovementAllowed) / 100.0;
+        double maxAllowed = (Model.GetNumber($"{path}.configured.percentMax") ?? 100.0 * DefaultMaxMovementAllowed) / 100.0;
+        return (monitor.LastRatio < minAllowed) ? FilamentSensorStatus.TooLittleMovement
+            : (monitor.LastRatio > maxAllowed) ? FilamentSensorStatus.TooMuchMovement
+            : FilamentSensorStatus.Ok;
     }
 
     /// <summary>
     /// Report the live data of a monitor as RRF does for a monitor on a CAN board (Duet3DFilamentMonitor::UpdateLiveData, Duet3DFilamentMonitor.cpp:
     /// 292-303): the toolboard has live data only while it compares (D3E RMFM:628-651), else avgPercentage, lastPercentage, minPercentage and
     /// maxPercentage are null (Duet3DFilamentMonitor.cpp:41-44). The percentages are rounded like ConvertToPercent (lrintf(100 * f),
-    /// FilamentMonitor.h:166-169). Not emulated: totalExtrusion, calibrated, status, agc and filamentPresent
+    /// FilamentMonitor.h:166-169). totalExtrusion is the commanded extrusion the toolboard sent with its last live data, in whole mm (calibrationLength,
+    /// D3E RMFM:639), and keeps its value without live data. Not emulated: calibrated, status, agc and filamentPresent. For a monitor on a CAN board
+    /// RRF builds calibrated from members of its own monitor object that the live data of the toolboard never sets (totalMovementMeasured,
+    /// minMovementRatio and maxMovementRatio; RotatingMagnetFilamentMonitor.cpp:43-46, :118-126), so the code does not determine its values. No macro of
+    /// the CHX reads it
     /// </summary>
     private void PublishMonitorData(int extruder, FollowedMonitor monitor)
     {
@@ -627,11 +718,19 @@ internal sealed partial class FakeGCodes
 
         static JsonNode? Percent(double ratio) => JsonValue.Create((int)Math.Round(100.0 * ratio, MidpointRounding.ToEven));
         bool comparing = monitor.State == MonitorMeasurementState.Comparing;
+        if (comparing)
+        {
+            monitor.TotalExtrusion = (int)Math.Round(monitor.TotalCommanded, MidpointRounding.ToEven);
+        }
         Model.SetLive($"{path}.position", JsonValue.Create((int)Math.Floor(monitor.Angle)));
         Model.SetLive($"{path}.avgPercentage", comparing ? Percent(monitor.TotalMeasured / monitor.TotalCommanded) : null);
         Model.SetLive($"{path}.lastPercentage", comparing ? Percent(monitor.LastRatio) : null);
         Model.SetLive($"{path}.minPercentage", comparing ? Percent(monitor.MinRatio) : null);
         Model.SetLive($"{path}.maxPercentage", comparing ? Percent(monitor.MaxRatio) : null);
+        if (monitor.TotalExtrusion is int totalExtrusion)
+        {
+            Model.SetLive($"{path}.totalExtrusion", JsonValue.Create(totalExtrusion));
+        }
     }
 
     /// <summary>

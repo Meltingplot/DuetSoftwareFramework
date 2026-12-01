@@ -57,6 +57,12 @@ internal sealed class FakeGCodeBuffer(CodeChannel channel)
     public CodeResult LastResult { get; set; } = CodeResult.Ok;
 
     /// <summary>
+    /// Whether this channel has commanded motion since it last waited for standstill, see GCodeBuffer::motionCommanded (GCodeBuffer.h:343-345, :419),
+    /// set by GCodes::FinaliseMove (GCodes.cpp:3455) and cleared once the wait for standstill has ended (GCodes.cpp:2095)
+    /// </summary>
+    public bool MotionCommanded { get; set; }
+
+    /// <summary>
     /// Value of the last M292 that released this buffer, the named constant input (GCodeBuffer::m291Result, GCodeBuffer.h:397, ExpressionParser.cpp:1884-1893
     /// at RRF 00da63feb). Null until then and after a cancel, the default value after a box timed out
     /// </summary>

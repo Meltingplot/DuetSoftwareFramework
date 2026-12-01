@@ -328,6 +328,24 @@ internal sealed partial class FakeGCodes
             SetClock(_motionEndMs);
         }
     }
+
+    /// <summary>
+    /// Whether the clock is paced by daemon.g (<see cref="FakeFirmware.EmulateDaemon"/>): while daemon.g runs, its dwells move the clock on, a new move
+    /// waits while the queue holds <see cref="LookAheadMilliseconds"/> of motion (<see cref="IsMotionQueueFull"/>), and G4 waits for standstill only after
+    /// motion of its own channel (<see cref="DoDwell"/>). So the job moves on with the time that daemon.g sees, as on the machine
+    /// </summary>
+    private bool IsClockPaced => firmware.EmulateDaemon && this[CodeChannel.Daemon].IsDoingFile;
+
+    /// <summary>
+    /// Motion that the queue takes before a new move waits, see DDARing::CanAddMove (DDARing.cpp:166-184 at RRF 00da63feb): RRF adds a move only while
+    /// the moves it has not yet prepared take less than 2 s
+    /// </summary>
+    private const long LookAheadMilliseconds = 2000;
+
+    /// <summary>
+    /// Whether a new move has to wait for the queue, only while the clock is paced (<see cref="IsClockPaced"/>)
+    /// </summary>
+    private bool IsMotionQueueFull => IsClockPaced && _motionEndMs - _clockMs >= LookAheadMilliseconds;
     #endregion
 
     #region Codes
@@ -480,8 +498,9 @@ internal sealed partial class FakeGCodes
             return HandleResult(gb, CodeResult.Ok, string.Empty);
         }
 
-        // GCodes2.cpp:254-279: G0 and G1 lock the movement but do not wait for standstill
-        if (!LockMovement(gb))
+        // GCodes2.cpp:254-279: G0 and G1 lock the movement but do not wait for standstill. While the clock is paced, a move waits for room in the queue
+        // without the lock, the movement lock is not held across "not finished" either
+        if (IsMotionQueueFull || !LockMovement(gb))
         {
             return ActResult.NotFinished;
         }
@@ -596,19 +615,25 @@ internal sealed partial class FakeGCodes
         if (feedRate > 0.0)
         {
             QueueMotion(length / (feedRate / 60.0));
+            gb.MotionCommanded = true;
         }
         return HandleResult(gb, CodeResult.Ok, string.Empty);
     }
 
     /// <summary>
     /// G4, see GCodes::DoDwell (GCodes.cpp:4100-4133): S in seconds or P in ms, after the queued motion. RRF waits for the motion only if this channel
-    /// has commanded some since it last waited (GCodeBuffer::WasMotionCommanded); the fake has one timeline for all channels and always starts the dwell
-    /// at the end of the queued motion. The dwell itself is not waited for, the clock moves on by it
+    /// has commanded some since it last waited (GCodeBuffer::WasMotionCommanded); the fake has one timeline for all channels and starts the dwell at the
+    /// end of the queued motion, unless the clock is paced (<see cref="IsClockPaced"/>): then it follows RRF, so that the G4 of daemon.g moves the clock
+    /// on while the job's motion runs. The dwell itself is not waited for, the clock moves on by it
     /// </summary>
     private ActResult DoDwell(FakeGCodeBuffer gb, FakeCode code)
     {
         double dwell = code.HasParameter('S') ? GetFloat(gb, code, 'S') * 1000.0 : code.HasParameter('P') ? GetInt(gb, code, 'P') : 0.0;
-        WaitForStandstill();
+        if (!IsClockPaced || gb.MotionCommanded)
+        {
+            WaitForStandstill();
+            gb.MotionCommanded = false;
+        }
         if (dwell > 0.0)
         {
             SetClock(_clockMs + (long)dwell);

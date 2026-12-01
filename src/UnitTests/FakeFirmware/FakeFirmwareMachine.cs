@@ -41,7 +41,7 @@ public sealed partial class FakeFirmware
     /// Not emulated: real motion and its timing (accelerations, M203 limits, moves that a pause skips), axis limits (M208) and M564 (a move of an axis that
     /// is not homed always fails, as with the default H1), tool and workplace offsets (G10 L/P, G92, G53 differences), M92 for axes,
     /// volumetric and cold extrusion, several E values, arcs, G1 H2 to H4, the fallbacks tfree.g, tpre.g and tpost.g, M143, M592, the other filament
-    /// monitor types, the status and the filament_error events of a monitor, heater dynamics and faults, M116 C, the last tool that put a heater on
+    /// monitor types, sensors.filamentMonitors[].status and calibrated, heater dynamics and faults, M116 C, the last tool that put a heater on
     /// standby, the spindle and the updates of inputs[]. Message boxes and their answers do not depend on this switch (FakeGCodesMessageBox.cs,
     /// <see cref="FakeFirmwareHost.AnswerMessageBoxes"/>)
     /// </para>
@@ -68,6 +68,56 @@ public sealed partial class FakeFirmware
         }
     }
     private bool _emulateMachine;
+
+    /// <summary>
+    /// Run daemon.g on the Daemon channel as RRF does (GCodes.cpp:710-728 at RRF 00da63feb, FakeGCodesDaemon.cs): 1 s after the start, and 10 s after
+    /// daemon.g has ended, the clock moving on by the wait. While daemon.g runs, it paces the clock of <see cref="EmulateMachine"/>: G4 waits for
+    /// standstill only after motion of its own channel (GCodes.cpp:4100-4109), so the dwells of daemon.g move the clock on, and a move waits while 2 s of
+    /// motion are queued (DDARing.cpp:166-184). The job then moves on with the time daemon.g sees, as on the machine. Codes that DSF sends on the Daemon
+    /// channel outside daemon.g are not taken, as in RRF. Off by default
+    /// </summary>
+    public bool EmulateDaemon
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _emulateDaemon;
+            }
+        }
+        set
+        {
+            lock (_lock)
+            {
+                _emulateDaemon = value;
+            }
+        }
+    }
+    private bool _emulateDaemon;
+
+    /// <summary>
+    /// Emulate the expression triggers of M581.1 (FakeGCodesDaemon.cs, TriggerItem.cpp at RRF 00da63feb): the main task evaluates them in every spin
+    /// and marks a trigger pending when its expression changes from false to true, so that triggerN.g runs on the Trigger channel. The time of D is
+    /// taken from the clock of <see cref="EmulateMachine"/>. Off by default
+    /// </summary>
+    public bool EmulateExpressionTriggers
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _emulateExpressionTriggers;
+            }
+        }
+        set
+        {
+            lock (_lock)
+            {
+                _emulateExpressionTriggers = value;
+            }
+        }
+    }
+    private bool _emulateExpressionTriggers;
 
     /// <summary>
     /// Replace the object model by a copy of another one, e.g. the model of the lab printer, see <see cref="FakeObjectModel.Load"/>. With
@@ -105,17 +155,22 @@ public sealed partial class FakeFirmware
     /// <summary>
     /// Let the Duet3D rotating magnet filament monitor of an extruder (sensors.filamentMonitors[extruder]) follow the feed: from now on its wheel turns
     /// with every extrusion of the extruder by <paramref name="ratio"/> mm per commanded mm, and the monitor measures it as the toolboard firmware does
-    /// (FakeGCodesFilament.cs): position, avgPercentage, lastPercentage, minPercentage and maxPercentage follow, M591 resets the measurement. Call it
-    /// again to change the ratio, e.g. 0 when the filament has run out. Without this call a monitor keeps the values that
-    /// <see cref="SetFilamentMonitorPercentages"/> sets. The monitor raises no filament error itself, use <see cref="RaiseEvent"/>
+    /// (FakeGCodesFilament.cs): position, avgPercentage, lastPercentage, minPercentage, maxPercentage and totalExtrusion follow, M591 resets the
+    /// measurement. Call it again to change the ratio, e.g. 0 when the filament has run out. Without this call a monitor keeps the values that
+    /// <see cref="SetFilamentMonitorPercentages"/> sets. Like RRF with the toolboard, a monitor that follows the feed raises the filament_error event
+    /// itself when a segment it compares lies outside the range of M591 R and the monitor is enabled (FakeGCodesFilament.cs, ReportFilamentStatus)
     /// </summary>
     /// <param name="extruder">Extruder, which is also the index of its monitor (FilamentMonitor::filamentSensors, FilamentMonitor.cpp:33)</param>
-    /// <param name="ratio">Filament movement the wheel measures per commanded mm, 1 = 100 %, 0 = the filament does not move</param>
-    public void FollowFilamentFeed(int extruder, double ratio)
+    /// <param name="ratio">Filament movement the wheel measures per commanded mm at the steps per mm <paramref name="trueStepsPerMm"/>, 1 = 100 %,
+    /// 0 = the filament does not move</param>
+    /// <param name="trueStepsPerMm">Steps per mm at which the gear moves the filament by the commanded length, or null if the ratio does not depend on
+    /// move.extruders[].stepsPerMm. With a value the wheel turns by <paramref name="ratio"/> times stepsPerMm / trueStepsPerMm per commanded mm, so
+    /// that M92 E changes what the monitor measures, as on the machine where M92 E sets the steps per mm of the toolboard (GCodes2.cpp:1739-1771)</param>
+    public void FollowFilamentFeed(int extruder, double ratio, double? trueStepsPerMm = null)
     {
         lock (_lock)
         {
-            _gcodes.FollowFilamentFeed(extruder, ratio);
+            _gcodes.FollowFilamentFeed(extruder, ratio, trueStepsPerMm);
         }
     }
 

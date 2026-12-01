@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
@@ -7,6 +8,7 @@ using System.Threading.Tasks;
 using DuetAPI;
 using DuetControlServer.Files;
 using DuetControlServer.Link.Protocol.FirmwareRequests;
+using DuetControlServer.Link.Protocol.Shared;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 
@@ -660,6 +662,222 @@ public class FakeFirmwareMachineTests
         await Host.ExecuteAsync("G1 X50 E10");
         Assert.That(Model.Get("sensors.filamentMonitors[0].avgPercentage"), Is.Null, "S1 measured without a print");
         Assert.That(Number("sensors.filamentMonitors[0].position"), Is.EqualTo((148 + 320) % 1024));
+        Assert.That(Firmware.GetUnemulated(), Is.Empty);
+    }
+
+    /// <summary>
+    /// A monitor that follows the feed raises the filament_error event itself, as RRF does with the status of the toolboard (FilamentMonitor.cpp:474-488
+    /// at RRF 00da63feb): P is tooLittleMovement (4) or tooMuchMovement (5) when the ratio of a compared segment lies outside R (D3E RMFM:548-582, also for
+    /// the segment that ends the calibration), B the CAN address of the extruder's driver and D the extruder, and only while the monitor is enabled: S2
+    /// always, S1 only while really printing (the toolboard does not even measure otherwise, D3E FM:318-326), S0 never (D3E RMFM:480). With the true
+    /// steps per mm the ratio follows M92 E, which RRF passes on to the toolboard (GCodes2.cpp:1739-1771). totalExtrusion is the commanded extrusion
+    /// in whole mm (D3E RMFM:639, Duet3DFilamentMonitor.cpp:296)
+    /// </summary>
+    [Test]
+    public async Task FilamentMonitorReportsAFilamentError()
+    {
+        await StartAsync(model =>
+        {
+            model.Set("sensors", JsonNode.Parse("""
+                {
+                    "filamentMonitors": [
+                        {
+                            "configured": { "allMoves": false, "mmPerRev": 25.1, "percentMin": 60, "percentMax": 160, "sampleDistance": 5 },
+                            "enableMode": 0, "enabled": false, "position": 0, "type": "rotatingMagnet"
+                        }
+                    ]
+                }
+                """));
+            model.Set("move.extruders[0].driver", "20.0");
+            model.Set("move.extruders[0].stepsPerMm", 800);
+        });
+        Host.WriteMacro("filament-error.g", "set global.errors = global.errors ^ \" D\" ^ param.D ^ \" B\" ^ param.B ^ \" P\" ^ param.P\n");
+        await Host.ExecuteAsync("global errors = \"\"");
+        string Errors() => Model.GetString("global.errors") ?? "?";
+        Firmware.FollowFilamentFeed(0, 1.0, 800);
+        await Host.ExecuteAsync("T0 P0");
+        await Host.ExecuteAsync("M83");
+
+        // S2: the segment that ends the calibration (two segments of E5) is compared already
+        await Host.ExecuteAsync("M591 D0 S2");
+        await Host.ExecuteAsync("M92 E400");
+        await Host.ExecuteAsync("G1 X10 E10 F600");
+        Assert.That(await WaitForAsync(() => Errors() == " D0 B20 P4"), Is.True, $"Events: {Errors()}");
+        Assert.That(Number("sensors.filamentMonitors[0].lastPercentage"), Is.EqualTo(50), "M92 E400 halves the feed of a gear that needs 800 steps per mm");
+        Assert.That(Number("sensors.filamentMonitors[0].totalExtrusion"), Is.EqualTo(10));
+        await Host.ExecuteAsync("M92 E1600");
+        await Host.ExecuteAsync("G1 X20 E5");
+        Assert.That(await WaitForAsync(() => Errors() == " D0 B20 P4 D0 B20 P5"), Is.True, $"Events: {Errors()}");
+        Assert.That(Number("sensors.filamentMonitors[0].lastPercentage"), Is.EqualTo(200));
+        await Host.ExecuteAsync("M92 E800");
+        await Host.ExecuteAsync("G1 X30 E5");
+        Assert.That(Number("sensors.filamentMonitors[0].lastPercentage"), Is.EqualTo(100));
+        Assert.That(Number("sensors.filamentMonitors[0].totalExtrusion"), Is.EqualTo(20));
+
+        // In a print S0 measures without events and S1 reports
+        System.IO.File.WriteAllText(Path.Combine(Host.BaseDirectory, "gcodes", "job.g"),
+            "M83\nM591 D0 S0\nM92 E400\nG1 X40 E10\nG1 X50 E5\nM591 D0 S1\nG1 X60 E10\nM92 E800\nM591 D0 S0\n");
+        await Host.ExecuteAsync("M32 \"job.g\"");
+        Assert.That(await WaitForAsync(() => !Jobs.IsFileSelected), Is.True, "DSF did not finish the job");
+        Assert.That(await WaitForAsync(() => Errors() == " D0 B20 P4 D0 B20 P5 D0 B20 P4"), Is.True, $"Events: {Errors()}");
+        Assert.That(Firmware.WaitUntil(firmware => firmware.QueuedEventCount == 0, FakeFirmwareHost.DefaultTimeout), Is.True);
+        Assert.That(Errors(), Is.EqualTo(" D0 B20 P4 D0 B20 P5 D0 B20 P4"), "S0 raised an event");
+        Assert.That(Firmware.GetUnemulated(), Is.Empty);
+    }
+
+    /// <summary>
+    /// DSF forwards the comments that contain a chunk of FirmwareComments (Settings.cs:266-278, Code.cs:205-206) as Q0, and RRF takes the layer from
+    /// them (GCodes3.cpp:1249-1370): "LAYER" counts from 0, "layer" from 1, "LAYER_CHANGE" counts up, a negative layer and a start string followed by a
+    /// letter are ignored. job.layer is reported while the print runs and the layer is not 0 (PrintMonitor.cpp:79), and a new print starts at layer 0
+    /// (PrintMonitor.cpp:346-351)
+    /// </summary>
+    [Test]
+    public async Task JobLayerFollowsTheLayerComments()
+    {
+        await StartAsync();
+        int released = 0;
+        Firmware.OnCode("G4", code => (code.Channel == CodeChannel.File && int.Parse(code.Text[4..]) > Volatile.Read(ref released)) ? FakeReply.NotFinished : null);
+        string job = Path.Combine(Host.BaseDirectory, "gcodes", "job.g");
+        System.IO.File.WriteAllText(job, ";LAYER:0\nG4 P1\n; layer 5, z = 1.000\nG4 P2\n;LAYER_CHANGE\n;LAYER:-1\n;LAYERS:9\nG4 P3\n");
+        await Host.ExecuteAsync("M32 \"job.g\"");
+        Assert.That(await WaitForAsync(() => Model.GetNumber("job.layer") == 1), Is.True, $"job.layer {Model.Get("job.layer")}");
+        Volatile.Write(ref released, 1);
+        Assert.That(await WaitForAsync(() => Model.GetNumber("job.layer") == 5), Is.True, $"job.layer {Model.Get("job.layer")}");
+        Volatile.Write(ref released, 2);
+        Assert.That(Firmware.WaitUntil(firmware => firmware.GetExecutedCodes(CodeChannel.File).Any(code => code.Text == "G4 P3"), FakeFirmwareHost.DefaultTimeout), Is.True);
+        Assert.That(Number("job.layer"), Is.EqualTo(6));
+        Volatile.Write(ref released, 3);
+        Assert.That(await WaitForAsync(() => !Jobs.IsFileSelected), Is.True, "DSF did not finish the job");
+        Assert.That(Firmware.WaitUntil(firmware => !firmware.IsPrinting, FakeFirmwareHost.DefaultTimeout), Is.True);
+        Assert.That(await WaitForAsync(() => !Model.HasValue("job.layer")), Is.True, "job.layer after the print");
+
+        System.IO.File.WriteAllText(job, "G4 P4\n");
+        Volatile.Write(ref released, 3);
+        await Host.ExecuteAsync("M32 \"job.g\"");
+        Assert.That(Firmware.WaitUntil(firmware => firmware.GetExecutedCodes(CodeChannel.File).Any(code => code.Text == "G4 P4"), FakeFirmwareHost.DefaultTimeout), Is.True);
+        Assert.That(Firmware.IsPrinting, Is.True);
+        Assert.That(Model.HasValue("job.layer"), Is.False, "The layer of the last print");
+        Volatile.Write(ref released, 4);
+        Assert.That(await WaitForAsync(() => !Jobs.IsFileSelected), Is.True, "DSF did not finish the job");
+        Assert.That(Firmware.GetUnemulated(), Is.Empty);
+    }
+
+    /// <summary>
+    /// With EmulateDaemon the fake runs daemon.g on the Daemon channel 1 s after the start as an asynchronous system macro (GCodes.cpp:710-728), and
+    /// daemon.g paces the clock: its G4 waits for no motion because daemon.g commanded none (GCodes.cpp:4100-4109), and a move waits while 2 s of motion
+    /// are queued (DDARing.cpp:166-184). A G4 after a move of its own channel waits for standstill
+    /// </summary>
+    [Test]
+    public async Task DaemonPacesTheClock()
+    {
+        await StartAsync();
+        Host.WriteMacro("daemon.g", "while true\n  set global.ticks = global.ticks + 1\n  G4 P100\n");
+        await Host.ExecuteAsync("global ticks = 0");
+        long start = Firmware.MachineClockMilliseconds;
+        Firmware.EmulateDaemon = true;
+        Assert.That(await WaitForAsync(() => Model.GetNumber("global.ticks") >= 3), Is.True, "daemon.g does not run");
+        Assert.That(MacroRequests(CodeChannel.Daemon), Is.EqualTo(new[] { "daemon.g" }));
+        Assert.That(Firmware.WaitUntil(firmware =>
+        {
+            long ticks = (long)(firmware.ObjectModel.GetNumber("global.ticks") ?? 0);
+            long elapsed = firmware.MachineClockMilliseconds - start - 1000;
+            return elapsed == 100 * ticks || elapsed == 100 * (ticks - 1);
+        }, FakeFirmwareHost.DefaultTimeout), Is.True, "Each pass of daemon.g did not move the clock on by its G4 P100");
+
+        // 10 s of motion: the second move waits until the clock has run 8 s of the first one. The clock is taken when the fake processes each move,
+        // because daemon.g moves it on in the meantime
+        Dictionary<string, long> processed = [];
+        Firmware.OnCode("G1", code =>
+        {
+            if (code.Channel == CodeChannel.HTTP)
+            {
+                processed[code.ToString()] = Firmware.MachineClockMilliseconds;
+            }
+            return null;
+        });
+        await Host.ExecuteAsync("G1 X100 F600");
+        await Host.ExecuteAsync("G1 X0");
+        long first = processed.Single(entry => entry.Key.Contains("X100", StringComparison.Ordinal)).Value;
+        long second = processed.Single(entry => !entry.Key.Contains("X100", StringComparison.Ordinal)).Value;
+        Assert.That(second - first, Is.InRange(8000, 8100), "The second move did not wait for room in the queue");
+        await Host.ExecuteAsync("G4 P0");
+        Assert.That(Firmware.MachineClockMilliseconds - first, Is.GreaterThanOrEqualTo(20000), "G4 after a move did not wait for standstill");
+        Assert.That(Firmware.GetUnemulated(), Is.Empty);
+    }
+
+    /// <summary>
+    /// M118 sends the S text with a line feed to the destination of P, generic by default (GCodes2.cpp:2233-2344, MessageType.h:62)
+    /// </summary>
+    [Test]
+    public async Task M118SendsItsTextAsAMessage()
+    {
+        await StartAsync();
+        Assert.That(await Host.ExecuteAsync("M118 S\"first\""), Is.EqualTo("\n"));
+        Assert.That(await Host.ExecuteAsync("M118 P3 S{\"second \" ^ 2}"), Is.EqualTo("\n"));
+        Assert.That(await Host.ExecuteAsync("M118 P9 S\"third\""), Does.Contain("Invalid message type: 9"));
+        FakePacket[] messages = [.. Firmware.GetSentPackets().Where(packet => packet.Request == Request.Message && packet.Text is "first\n" or "second 2\n")];
+        Assert.That(messages.Select(packet => packet.Text), Is.EqualTo(new[] { "first\n", "second 2\n" }));
+        Assert.That(messages.Select(packet => packet.MessageType), Is.EqualTo(new[] { MessageTypeFlags.GenericMessage, MessageTypeFlags.HttpMessage }));
+    }
+
+    /// <summary>
+    /// M118 L sets the log level of the message, and without P the message goes to the log only (GCodes2.cpp:2289-2313, MessageType.h:76-101). In
+    /// SBC mode RRF sends it to DSF unless it is neither generic nor logged (Platform.cpp:3319-3330)
+    /// </summary>
+    [Test]
+    public async Task M118LogLevelSetsTheLogFlags()
+    {
+        await StartAsync();
+        Assert.That(await Host.ExecuteAsync("M118 L1 S\"log warn\""), Is.EqualTo("\n"));
+        Assert.That(await Host.ExecuteAsync("M118 P0 L2 S\"generic info\""), Is.EqualTo("\n"));
+        Assert.That(await Host.ExecuteAsync("M118 P0 L0 S\"generic unlogged\""), Is.EqualTo("\n"));
+        Assert.That(await Host.ExecuteAsync("M118 L0 S\"nowhere\""), Is.EqualTo("\n"));
+        Assert.That(await Host.ExecuteAsync("M118 L4 S\"too high\""), Does.Contain("parameter 'L' too high"));
+        FakePacket[] messages = [.. Firmware.GetSentPackets().Where(packet => packet.Request == Request.Message &&
+            packet.Text is "log warn\n" or "generic info\n" or "generic unlogged\n" or "nowhere\n" or "too high\n")];
+        Assert.That(messages.Select(packet => packet.Text), Is.EqualTo(new[] { "log warn\n", "generic info\n", "generic unlogged\n" }));
+        Assert.That(messages.Select(packet => packet.MessageType), Is.EqualTo(new[]
+        {
+            MessageTypeFlags.LogWarn, MessageTypeFlags.GenericMessage | MessageTypeFlags.LogInfo, MessageTypeFlags.GenericMessage | MessageTypeFlags.LogOff
+        }));
+        Assert.That(Firmware.GetUnemulated(), Is.Empty);
+    }
+
+    /// <summary>
+    /// With EmulateExpressionTriggers, M581.1 configures a trigger on an expression (TriggerItem.cpp:196-420) that fires when the expression changes from
+    /// false to true, checked in every spin of the main task (GCodes.cpp:1017-1025, TriggerItem.cpp:149-193), and R1 lets it fire only while printing
+    /// </summary>
+    [Test]
+    public async Task ExpressionTriggerFiresOnTheRisingEdge()
+    {
+        await StartAsync();
+        Firmware.EmulateExpressionTriggers = true;
+        Host.WriteMacro("trigger7.g", "set global.fired = global.fired + 1\n");
+        await Host.ExecuteAsync("global fired = 0");
+        await Host.ExecuteAsync("global until = 0");
+        Assert.That(await Host.ExecuteAsync("M581.1 T7 P\"global.until > 0 && state.upTime >= global.until\" R0"), Is.EqualTo("\n"));
+
+        await Host.ExecuteAsync("set global.until = state.upTime + 2");
+        await Host.ExecuteAsync("G4 S1");
+        Assert.That(Number("global.fired"), Is.Zero, "The trigger fired early");
+        await Host.ExecuteAsync("G4 S2");
+        Assert.That(await WaitForAsync(() => Number("global.fired") == 1), Is.True, "The trigger did not fire");
+        await Host.ExecuteAsync("G4 S1");
+        Assert.That(Number("global.fired"), Is.EqualTo(1), "The trigger fired again without a new edge");
+
+        await Host.ExecuteAsync("set global.until = 0");
+        await Host.ExecuteAsync("G4 P10");
+        await Host.ExecuteAsync("set global.until = 1");
+        Assert.That(await WaitForAsync(() => Number("global.fired") == 2), Is.True, "The trigger did not fire on the second edge");
+
+        // R1: only while printing
+        await Host.ExecuteAsync("M581.1 T7 R1");
+        await Host.ExecuteAsync("set global.until = 0");
+        await Host.ExecuteAsync("G4 P10");
+        await Host.ExecuteAsync("set global.until = 1");
+        await Host.ExecuteAsync("G4 P10");
+        Assert.That(Firmware.TriggersPending, Is.Zero);
+        Assert.That(Number("global.fired"), Is.EqualTo(2), "R1 fired without a print");
         Assert.That(Firmware.GetUnemulated(), Is.Empty);
     }
 
