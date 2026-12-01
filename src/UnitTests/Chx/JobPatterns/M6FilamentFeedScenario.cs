@@ -78,6 +78,13 @@ public class M6FilamentFeedScenario : ChxJobScenario
     private const string M6JobEnd = "m6 scenario: job end reached";
 
     /// <summary>
+    /// Known warning H2 of DSF (design/sbc-link-v8-catalogue.md, Q12 of design/sbc-link-v8-requirements.md: watched, not fixed), as in J9: a code that
+    /// DSF read ahead in a macro asks for a flush after M99 has ended the macro, finds no stack level of its file and falls back to the caller's
+    /// (Link/Channel/Processor.cs:724-763). Here it comes on Autopause after the M99 of filament-error.g:158 in part D, in some runs only
+    /// </summary>
+    private const string FlushFallbackWarning = "Failed to find suitable stack level for flush request, falling back to current one";
+
+    /// <summary>
     /// Squares of the test position, see squares() of mfm-recovery-job.py: 1.2 mm of filament per 40 mm side
     /// </summary>
     private static void Squares(StringBuilder job, int count, int feedRate)
@@ -214,7 +221,6 @@ public class M6FilamentFeedScenario : ChxJobScenario
         Assert.That(WaitForMessage(PartDone('A')), Is.True, $"Part A did not end, RRF is {Firmware.ObjectModel.GetString("state.status")}");
         Assert.Multiple(() =>
         {
-            Assert.That(Number("job.layer"), Is.EqualTo(1), ";LAYER:0");
             Assert.That(Number("sensors.filamentMonitors[0].avgPercentage"), Is.EqualTo(100));
             Assert.That(Number("sensors.filamentMonitors[0].lastPercentage"), Is.EqualTo(100));
             Assert.That(Firmware.GetSentPackets().Any(packet => packet.Request == Request.ExecuteMacro && packet.Text.EndsWith("filament-error.g")), Is.False);
@@ -235,6 +241,7 @@ public class M6FilamentFeedScenario : ChxJobScenario
             Assert.That(Number("sensors.filamentMonitors[0].minPercentage"), Is.GreaterThanOrEqualTo(60).Or.NaN, "The monitor fell below 60 % in part B");
             Assert.That(messages, Has.One.EqualTo("MFM: auto-recovery OK (avg 65%, last 65%) — false positive"), "mfm-recovery.g:48-50");
             Assert.That(Number("global.mfm_recovery_result"), Is.Zero);
+            Assert.That(Number("job.layer"), Is.EqualTo(2), ";LAYER:1; ;LAYER:2 follows the M400 of part B, while a check after part A would race the read-ahead to ;LAYER:1");
         });
         lock (sync)
         {
@@ -302,7 +309,8 @@ public class M6FilamentFeedScenario : ChxJobScenario
         Assert.That(Firmware.WaitUntil(f => f.IsIdle(CodeChannel.Daemon), FakeFirmwareHost.DefaultTimeout), Is.True, "daemon.g did not end");
         await Invariants.AssertEndAsync(JobFile);
 
-        TestContext.Out.WriteLine($"Scenario time {(DateTime.UtcNow - started).TotalSeconds:0.0} s, clock {Firmware.MachineClockMilliseconds / 1000.0:0.0} s");
+        TestContext.Out.WriteLine($"Scenario time {(DateTime.UtcNow - started).TotalSeconds:0.0} s, clock {Firmware.MachineClockMilliseconds / 1000.0:0.0} s, " +
+            $"{Log.Entries.Count(entry => entry.Message.TrimEnd() == FlushFallbackWarning)} x H2");
         Assert.Multiple(() =>
         {
             Assert.That(Messages, Has.One.EqualTo(PartDone('D')));
@@ -317,7 +325,8 @@ public class M6FilamentFeedScenario : ChxJobScenario
             Assert.That(answerer.Fault, Is.Null);
             Assert.That(Firmware.GetUnemulated(), Is.Empty);
             Assert.That(Log.Entries.Where(entry => entry.ToString().Contains("TaskCanceledException", StringComparison.Ordinal)), Is.Empty);
-            Assert.That(Log.Entries.Where(entry => entry.Level >= Microsoft.Extensions.Logging.LogLevel.Warning).Select(entry => entry.ToString()), Is.Empty);
+            Assert.That(Log.Entries.Where(entry => entry.Level >= Microsoft.Extensions.Logging.LogLevel.Warning && entry.Message.TrimEnd() != FlushFallbackWarning)
+                .Select(entry => entry.ToString()), Is.Empty);
         });
     }
 }
