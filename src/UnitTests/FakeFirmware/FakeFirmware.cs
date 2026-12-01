@@ -1255,6 +1255,7 @@ public sealed partial class FakeFirmware : ILinkAdapter
             {
                 if (request.Request == SbcRequest.Code)
                 {
+                    request.Code!.ReceivedTimestamp = Stopwatch.GetTimestamp();
                     _receivedCodes.Add(request.Code!);
                     _discardedCodes.Add(request.Code!);
                 }
@@ -1976,6 +1977,7 @@ public sealed partial class FakeFirmware : ILinkAdapter
     /// <param name="tag">Tag of the Code packet, which passed the filter</param>
     private bool StoreCode(FakeCode code, FakeGCodeBuffer gb, ushort tag, ref bool codeBufferAvailable)
     {
+        code.ReceivedTimestamp = Stopwatch.GetTimestamp();
         _receivedCodes.Add(code);
 
         // Don't deal with codes that will be thrown away

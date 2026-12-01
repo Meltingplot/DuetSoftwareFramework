@@ -117,6 +117,11 @@ public sealed class FakeCode
     public byte? Stamp { get; internal set; }
 
     /// <summary>
+    /// <see cref="System.Diagnostics.Stopwatch"/> timestamp of the receipt of the code (<see cref="FakeFirmware.GetReceivedCodes"/>)
+    /// </summary>
+    public long ReceivedTimestamp { get; internal set; }
+
+    /// <summary>
     /// <see cref="System.Diagnostics.Stopwatch"/> timestamp of the spin of the emulated main task that started to execute the code, 0 if it has not been
     /// executed (<see cref="FakeFirmware.GetExecutedCodes"/>)
     /// </summary>

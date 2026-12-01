@@ -59,7 +59,9 @@ public sealed record JobInvariantViolation(string Invariant, string Message)
 /// <para>
 /// I3 (<see cref="AssertEndAsync(string)"/>): a job that DSF finished normally ("Finished job file", JobProcessor.cs:858) has had every G/M/T-code of
 /// its file from the last rewind on executed by RRF after that rewind. The rewind is the entry "Job on File has been paused at byte N"
-/// (JobProcessor.cs:687) after the last "Starting file print" (JobProcessor.cs:797), the start of the file if there is none. When RRF reported a
+/// (JobProcessor.cs:687) after the last "Starting file print" (JobProcessor.cs:797), the start of the file if there is none. A print that chained to
+/// another file with M32 runs that file from the hand-over "Finished job file, the print goes on with {File}" (JobProcessor.cs:1018) on, so for it the
+/// hand-over takes the place of the start, because both files have codes at the same positions. When RRF reported a
 /// position that DSF must take (LinkService.cs:1040-1043), the rewind must be at that position. Codes of the File channel count when they carry a file
 /// position and do not come from a macro, compared by file position. Meta keywords of the file do not count, DSF runs them itself
 /// (Codes/Handlers/KeywordHandler.cs, Files/CodeFile.cs:504-651). A G/M/T-code inside an if, elif, else or while block from the rewind on is refused,
@@ -102,6 +104,7 @@ public sealed class JobInvariants
     private const string FinishedTemplate = "Finished job file";
     private const string AbortedTemplate = "Aborted job file";
     private const string CancelledTemplate = "Cancelled job file";
+    private const string ChainedTemplate = "Finished job file, the print goes on with {File}";
 
     private readonly FakeFirmwareHost _host;
     private readonly LogRecorder _log = new();
@@ -271,7 +274,8 @@ public sealed class JobInvariants
             }
             else
             {
-                violations.AddRange(await CheckI3Async(jobFile, start));
+                LogRecord? handOver = _log.Records.LastOrDefault(record => record.Timestamp > start.Timestamp && record.Is<JobProcessor>(ChainedTemplate));
+                violations.AddRange((handOver is null) ? await CheckI3Async(jobFile, start, "the start of the job") : await CheckI3Async(jobFile, handOver, $"the hand-over to {jobFile}"));
             }
         }
         else if (_log.Records.FirstOrDefault(record => record.Is<JobProcessor>(FinishedTemplate)) is not null)
@@ -310,26 +314,51 @@ public sealed class JobInvariants
         }
         else
         {
-            IReadOnlyList<JobFileCode> fileCodes = await ReadJobFileAsync(Path.Combine(_host.BaseDirectory, "gcodes", jobFile));
-            if (fileCodes.FirstOrDefault(code => code.InMetaBlock && (stopPosition is null || code.Position <= stopPosition)) is JobFileCode conditional)
-            {
-                throw new NotSupportedException($"I3 cannot tell whether DSF had to send line {conditional.LineNumber} \"{conditional.Text}\" (byte {conditional.Position}), it is inside a meta block before the stop");
-            }
-            HashSet<long> executed = [.. Firmware.GetExecutedCodes(CodeChannel.File)
-                .Where(code => !code.IsFromMacro && code.FilePosition is not null && code.ExecutedTimestamp > start.Timestamp)
-                .Select(code => code.FilePosition!.Value)];
-            JobFileCode[] missing = [.. fileCodes.Where(code => stopPosition is not null && code.Position <= stopPosition && !executed.Contains(code.Position))];
-            if (missing.Length > 0)
-            {
-                violations.Add(new JobInvariantViolation("I3", "RRF did not execute these codes before the stop: " +
-                    string.Join(", ", missing.Select(code => $"line {code.LineNumber} \"{code.Text}\" (byte {code.Position})"))));
-            }
-            FakeCode[] afterStop = [.. Firmware.GetReceivedCodes(CodeChannel.File)
-                .Where(code => !code.IsFromMacro && code.FilePosition is long position && (stopPosition is null || position > stopPosition))];
-            if (afterStop.Length > 0)
-            {
-                violations.Add(new JobInvariantViolation("I3", "Job codes after the stop reached RRF: " + string.Join(", ", afterStop.Select(code => $"\"{code.Text}\" (byte {code.FilePosition})"))));
-            }
+            violations.AddRange(await CheckI3UpToAsync(jobFile, stopPosition, start.Timestamp, long.MaxValue, "the stop"));
+        }
+
+        violations.AddRange(CheckI4(true));
+        violations.AddRange(await CheckI5Async(false));
+        return violations;
+    }
+
+    /// <summary>
+    /// Check I3, I4 and I5 at the end of a test whose job chained to another file with M32 and whose print then finished normally: I3 for the job file
+    /// up to the M32 as for a stop code (<see cref="CheckEndStoppedByCodeAsync"/>) until DSF went on with the chained file ("Finished job file, the print
+    /// goes on with {File}", JobProcessor.cs:1018), and I3 for the chained file from there on (<see cref="CheckEndAsync"/>). DSF cancels the rest of the
+    /// job file when it selects the chained file (JobProcessor.cs:331-341), as RRF replaces the print file in standalone mode (GCodes.cpp:4075-4076)
+    /// </summary>
+    /// <param name="jobFile">Job file, relative to the gcodes directory</param>
+    /// <param name="chainPosition">Byte of the M32 in the job file</param>
+    /// <param name="chainedFile">Chained file, relative to the gcodes directory</param>
+    /// <returns>Violations</returns>
+    public async Task<IReadOnlyList<JobInvariantViolation>> CheckEndChainedAsync(string jobFile, long chainPosition, string chainedFile)
+    {
+        List<JobInvariantViolation> violations = [];
+        if (!await WaitForAsync(() => !Jobs.IsFileSelected && (!Firmware.EmulatePrinting || !Firmware.IsPrinting)))
+        {
+            violations.Add(new JobInvariantViolation("I5", $"The job has not ended. {DescribeState()}"));
+        }
+
+        LogRecord? start = _log.Records.LastOrDefault(record => record.Is<JobProcessor>(StartTemplate));
+        LogRecord? end = (start is null) ? null : _log.Records.LastOrDefault(record => record.Timestamp > start.Timestamp && record.Is<JobProcessor>(FinishedTemplate, AbortedTemplate, CancelledTemplate));
+        LogRecord? handOver = (start is null) ? null : _log.Records.LastOrDefault(record => record.Timestamp > start.Timestamp && record.Is<JobProcessor>(ChainedTemplate));
+        if (start is null)
+        {
+            violations.Add(new JobInvariantViolation("I3", "DSF logged no job start (\"Starting file print\") since JobInvariants.Attach"));
+        }
+        else if (end is null || end.Template != FinishedTemplate)
+        {
+            violations.Add(new JobInvariantViolation("I3", $"The chained print did not finish normally, DSF logged {((end is null) ? "no end" : $"\"{end.Message}\"")}"));
+        }
+        else if (handOver is null || handOver.Value("File") is not string file || (file != chainedFile && !file.EndsWith("/" + chainedFile, StringComparison.Ordinal)))
+        {
+            violations.Add(new JobInvariantViolation("I3", $"DSF finished the print without going on with {chainedFile}" + ((handOver is null) ? string.Empty : $", it logged \"{handOver.Message}\"")));
+        }
+        else
+        {
+            violations.AddRange(await CheckI3UpToAsync(jobFile, chainPosition, start.Timestamp, handOver.Timestamp, "the M32"));
+            violations.AddRange(await CheckI3Async(chainedFile, handOver, $"the hand-over to {chainedFile}"));
         }
 
         violations.AddRange(CheckI4(true));
@@ -425,13 +454,52 @@ public sealed class JobInvariants
     }
 
     /// <summary>
+    /// I3 up to a code that ended the job file: every code of the file up to that code has been executed by RRF and none after it has reached RRF,
+    /// between two times
+    /// </summary>
+    /// <param name="jobFile">Job file, relative to the gcodes directory</param>
+    /// <param name="stopPosition">Byte of the code that ended the file, or null if a macro ended it before its first code</param>
+    /// <param name="from"><see cref="Stopwatch"/> timestamp of the start of the file</param>
+    /// <param name="until"><see cref="Stopwatch"/> timestamp of the end of the file</param>
+    /// <param name="stop">Name of the code that ended the file for the messages</param>
+    /// <returns>Violations</returns>
+    /// <exception cref="NotSupportedException">A G/M/T-code up to the stop is inside a meta block</exception>
+    private async Task<IReadOnlyList<JobInvariantViolation>> CheckI3UpToAsync(string jobFile, long? stopPosition, long from, long until, string stop)
+    {
+        List<JobInvariantViolation> violations = [];
+        IReadOnlyList<JobFileCode> fileCodes = await ReadJobFileAsync(Path.Combine(_host.BaseDirectory, "gcodes", jobFile));
+        if (fileCodes.FirstOrDefault(code => code.InMetaBlock && (stopPosition is null || code.Position <= stopPosition)) is JobFileCode conditional)
+        {
+            throw new NotSupportedException($"I3 cannot tell whether DSF had to send line {conditional.LineNumber} \"{conditional.Text}\" (byte {conditional.Position}), it is inside a meta block before {stop}");
+        }
+        HashSet<long> executed = [.. Firmware.GetExecutedCodes(CodeChannel.File)
+            .Where(code => !code.IsFromMacro && code.FilePosition is not null && code.ExecutedTimestamp > from && code.ExecutedTimestamp < until)
+            .Select(code => code.FilePosition!.Value)];
+        JobFileCode[] missing = [.. fileCodes.Where(code => stopPosition is not null && code.Position <= stopPosition && !executed.Contains(code.Position))];
+        if (missing.Length > 0)
+        {
+            violations.Add(new JobInvariantViolation("I3", $"RRF did not execute these codes of {jobFile} up to {stop}: " +
+                string.Join(", ", missing.Select(code => $"line {code.LineNumber} \"{code.Text}\" (byte {code.Position})"))));
+        }
+        FakeCode[] afterStop = [.. Firmware.GetReceivedCodes(CodeChannel.File)
+            .Where(code => !code.IsFromMacro && code.FilePosition is long position && (stopPosition is null || position > stopPosition) &&
+                code.ReceivedTimestamp > from && code.ReceivedTimestamp < until)];
+        if (afterStop.Length > 0)
+        {
+            violations.Add(new JobInvariantViolation("I3", $"Codes of {jobFile} after {stop} reached RRF: " + string.Join(", ", afterStop.Select(code => $"\"{code.Text}\" (byte {code.FilePosition})"))));
+        }
+        return violations;
+    }
+
+    /// <summary>
     /// I3: every code of the job file from the last rewind on has been executed by RRF after that rewind
     /// </summary>
     /// <param name="jobFile">Job file, relative to the gcodes directory</param>
-    /// <param name="start">Log entry of the start of the job</param>
+    /// <param name="start">Log entry of the start of the job, or of the hand-over to the chained file that it finished</param>
+    /// <param name="startName">Name of that start for the messages</param>
     /// <returns>Violations</returns>
     /// <exception cref="NotSupportedException">A G/M/T-code from the rewind on is inside a meta block</exception>
-    private async Task<IReadOnlyList<JobInvariantViolation>> CheckI3Async(string jobFile, LogRecord start)
+    private async Task<IReadOnlyList<JobInvariantViolation>> CheckI3Async(string jobFile, LogRecord start, string startName)
     {
         List<JobInvariantViolation> violations = [];
         IReadOnlyList<JobFileCode> fileCodes = await ReadJobFileAsync(Path.Combine(_host.BaseDirectory, "gcodes", jobFile));
@@ -471,7 +539,7 @@ public sealed class JobInvariants
         if (fileCodes.FirstOrDefault(code => code.Position >= rewindPosition && code.InMetaBlock) is JobFileCode conditional)
         {
             throw new NotSupportedException($"I3 cannot tell whether DSF had to send line {conditional.LineNumber} \"{conditional.Text}\" (byte {conditional.Position}), " +
-                $"it is inside a meta block after {((rewind is null) ? "the start of the job" : $"the rewind to byte {rewindPosition}")}");
+                $"it is inside a meta block after {((rewind is null) ? startName : $"the rewind to byte {rewindPosition}")}");
         }
         HashSet<long> executedPositions = [.. Firmware.GetExecutedCodes(CodeChannel.File)
             .Where(code => !code.IsFromMacro && code.FilePosition is not null && code.ExecutedTimestamp > boundary)
@@ -479,7 +547,7 @@ public sealed class JobInvariants
         JobFileCode[] missing = [.. fileCodes.Where(code => code.Position >= rewindPosition && !executedPositions.Contains(code.Position))];
         if (missing.Length > 0)
         {
-            string since = (rewind is null) ? "the start of the job" : $"the rewind to byte {rewindPosition}";
+            string since = (rewind is null) ? startName : $"the rewind to byte {rewindPosition}";
             violations.Add(new JobInvariantViolation("I3", $"DSF finished the job, but RRF did not execute these codes after {since}: " +
                 string.Join(", ", missing.Select(code => $"line {code.LineNumber} \"{code.Text}\" (byte {code.Position})"))));
         }

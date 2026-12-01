@@ -131,7 +131,14 @@ public enum JobLineKind
     MacroM226,
 
     /// <summary>M0, which ends the print from the job file (GCodes2.cpp:818-834). The move after it must never run</summary>
-    Stop
+    Stop,
+
+    /// <summary>
+    /// M32 of a second file with a move, a gate and a move, which the print goes on with instead of the rest of the job file: DSF cancels the rest when
+    /// it selects the second file (JobProcessor.cs:331-341), as RRF replaces the print file in standalone mode (GCodes.cpp:4075-4076). The gate of the
+    /// second file comes after every gate of the job file
+    /// </summary>
+    Chain
 }
 
 /// <summary>
@@ -289,23 +296,24 @@ public sealed record LifecycleStep(LifecycleStepKind Kind, LifecycleOrigin Origi
 
 /// <summary>
 /// Input of <see cref="JobLifecycleFuzz"/>: the machine set-up, the job file and the steps. Its text form (<see cref="ToString"/>, <see cref="Parse"/>)
-/// replays it, e.g. "buf1 homed pause resume | X G M226 G | http:M25@settle event:M25M24+m99!@settle release@o5"
+/// replays it, e.g. "buf1 homed pause+abort resume | X G M226 G M32 X | http:M25@settle event:M25M24+m99!@settle release@o5"
 /// </summary>
 /// <param name="BufferOne">Whether DSF buffers one print code (Settings.BufferedPrintCodes = 1) instead of the default 32</param>
 /// <param name="Homed">Whether all axes are homed, which pause.g and resume.g need (GCodes4.cpp:558-567, GCodes2.cpp:1271-1276)</param>
 /// <param name="PauseMacro">Whether sys/pause.g exists</param>
+/// <param name="PauseSuffix">What follows the first code of sys/pause.g</param>
 /// <param name="ResumeMacro">Whether sys/resume.g exists</param>
 /// <param name="CancelMacro">Whether sys/cancel.g exists, else M0 runs stop.g (GCodes2.cpp:853-862)</param>
 /// <param name="StopMacro">Whether sys/stop.g exists</param>
 /// <param name="Job">Lines of the job file</param>
 /// <param name="Steps">Steps</param>
-public sealed record JobLifecycleSequence(bool BufferOne, bool Homed, bool PauseMacro, bool ResumeMacro, bool CancelMacro, bool StopMacro,
-    IReadOnlyList<JobLineKind> Job, IReadOnlyList<LifecycleStep> Steps)
+public sealed record JobLifecycleSequence(bool BufferOne, bool Homed, bool PauseMacro, LifecycleSuffix PauseSuffix, bool ResumeMacro, bool CancelMacro,
+    bool StopMacro, IReadOnlyList<JobLineKind> Job, IReadOnlyList<LifecycleStep> Steps)
 {
     /// <summary>
-    /// Number of gates of the job
+    /// Number of gates of the job file and the second file, whose gate is the last one
     /// </summary>
-    public int GateCount => Job.Count(line => line is JobLineKind.Gate or JobLineKind.Macro or JobLineKind.MacroM226);
+    public int GateCount => Job.Count(line => line is JobLineKind.Gate or JobLineKind.Macro or JobLineKind.MacroM226) + (Job.Contains(JobLineKind.Chain) ? 1 : 0);
 
     /// <inheritdoc />
     public override string ToString()
@@ -313,7 +321,7 @@ public sealed record JobLifecycleSequence(bool BufferOne, bool Homed, bool Pause
         List<string> options = [];
         if (BufferOne) options.Add("buf1");
         if (Homed) options.Add("homed");
-        if (PauseMacro) options.Add("pause");
+        if (PauseMacro) options.Add("pause" + PauseSuffix switch { LifecycleSuffix.M99 => "+m99", LifecycleSuffix.Abort => "+abort", _ => string.Empty });
         if (ResumeMacro) options.Add("resume");
         if (CancelMacro) options.Add("cancel");
         if (StopMacro) options.Add("stop");
@@ -325,6 +333,7 @@ public sealed record JobLifecycleSequence(bool BufferOne, bool Homed, bool Pause
             JobLineKind.M226P0 => "M226P0",
             JobLineKind.Macro => "MAC",
             JobLineKind.MacroM226 => "MAC226",
+            JobLineKind.Chain => "M32",
             _ => "M0"
         }));
         return $"{string.Join(' ', options)} | {job} | {string.Join(' ', Steps)}";
@@ -341,7 +350,7 @@ public sealed record JobLifecycleSequence(bool BufferOne, bool Homed, bool Pause
             throw new FormatException("Expected options, job and steps separated by '|'");
         }
         HashSet<string> options = [.. sections[0].Split(' ', StringSplitOptions.RemoveEmptyEntries)];
-        foreach (string option in options.Where(option => option is not ("buf1" or "homed" or "pause" or "resume" or "cancel" or "stop")))
+        foreach (string option in options.Where(option => option is not ("buf1" or "homed" or "pause" or "pause+m99" or "pause+abort" or "resume" or "cancel" or "stop")))
         {
             throw new FormatException($"Unknown option {option}");
         }
@@ -354,11 +363,13 @@ public sealed record JobLifecycleSequence(bool BufferOne, bool Homed, bool Pause
             "MAC" => JobLineKind.Macro,
             "MAC226" => JobLineKind.MacroM226,
             "M0" => JobLineKind.Stop,
+            "M32" => JobLineKind.Chain,
             _ => throw new FormatException($"Unknown job line {token}")
         })];
         LifecycleStep[] steps = [.. sections[2].Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(LifecycleStep.Parse)];
-        return new JobLifecycleSequence(options.Contains("buf1"), options.Contains("homed"), options.Contains("pause"), options.Contains("resume"),
-            options.Contains("cancel"), options.Contains("stop"), job, steps);
+        LifecycleSuffix pauseSuffix = options.Contains("pause+m99") ? LifecycleSuffix.M99 : options.Contains("pause+abort") ? LifecycleSuffix.Abort : LifecycleSuffix.None;
+        return new JobLifecycleSequence(options.Contains("buf1"), options.Contains("homed"), options.Overlaps(["pause", "pause+m99", "pause+abort"]), pauseSuffix,
+            options.Contains("resume"), options.Contains("cancel"), options.Contains("stop"), job, steps);
     }
 
     #region Generator
@@ -370,18 +381,18 @@ public sealed record JobLifecycleSequence(bool BufferOne, bool Homed, bool Pause
     {
         // Known open findings of design/open-findings.md are left out, so that the fuzz stays green in CI:
         // - TK3 (M260/M261 with V can leave the new local variable untracked): no M260 or M261 anywhere
-        // - PA1 (a pause whose pause.g is aborted settles to paused in RRF without telling DSF): M99 and abort go into the step macros only,
-        //   never into pause.g (JobLifecycleRun.SetUpAsync writes pause.g)
-        // - CM5 (the end of a job that chains with M32 also ends the chained print in RRF): no M32 in the job file
         // - TK4 (M37 P in a job file is dropped before it reaches RRF): no M37
         // - FZ6 (DSF ends the job without an M0 that follows a macro of the job when RRF pauses after that macro): see the stop code below
+        // - FZ9 (DSF goes on with the file of an M32 that RRF dropped with a pause): see the M32 below
         // The other findings of this fuzz depend on the state when a step is due, so JobLifecycleRun keeps them out: it skips or holds back the steps
-        // of FZ1, FZ2, FZ4, FZ5 and FZ7 and accepts the log entries of FZ3 (see the remarks of JobLifecycleFuzz)
+        // of FZ1, FZ2, FZ4, FZ5, FZ7, FZ9 and FZ10, accepts the log entries of FZ3 and the replies of FZ8 (see the remarks of JobLifecycleFuzz)
 
-        // The job starts with a move and a gate, so that the first step finds the print running. A stop code is rare, because it ends the job early
+        // The job starts with a move and a gate, so that the first step finds the print running. A stop code is rare, because it ends the job early.
+        // An M32 of a second file ends the job file as well, but the print goes on with the second file
         List<JobLineKind> job = [JobLineKind.Move, JobLineKind.Gate];
         int lines = random.Next(1, 7);
-        bool stop = random.Next(10) == 0;
+        int ending = random.Next(10);
+        bool stop = ending == 0, chain = ending is >= 1 and <= 3;
         for (int i = 0; i < lines; i++)
         {
             job.Add(random.Next(12) switch
@@ -403,12 +414,27 @@ public sealed record JobLifecycleSequence(bool BufferOne, bool Homed, bool Pause
             List<int> positions = [.. Enumerable.Range(2, job.Count - 1).Where(position => job[position - 1] is not (JobLineKind.Macro or JobLineKind.MacroM226))];
             job.Insert(positions[random.Next(positions.Count)], JobLineKind.Stop);
         }
+        else if (chain)
+        {
+            // The M32 comes after the last gate of the job file, so that the gate of the second file is the next one the print reaches. FZ9
+            // (design/open-findings.md): DSF acts on the M32 in its handler (MCodeHandler.cs:257-292, JobProcessor.cs:331-341), and a pause that RRF
+            // takes before it has executed the M32 drops it, e.g. the deferred pause of an M226 at the end of a macro (GCodes2.cpp:1341-1349,
+            // GCodes.cpp:1413-1419) or the pause of an M226 right before it. So the M32 follows a move or a gate
+            int lastGate = job.FindLastIndex(line => line is JobLineKind.Gate or JobLineKind.Macro or JobLineKind.MacroM226);
+            List<int> positions = [.. Enumerable.Range(lastGate + 1, job.Count - lastGate).Where(position => job[position - 1] is JobLineKind.Move or JobLineKind.Gate)];
+            if (positions.Count == 0)
+            {
+                job.Add(JobLineKind.Move);
+                positions.Add(job.Count);
+            }
+            job.Insert(positions[random.Next(positions.Count)], JobLineKind.Chain);
+        }
         job.Add(JobLineKind.Move);
 
         // Steps with a rough model of the pause state of RRF
         List<LifecycleStep> steps = [];
         bool paused = false, ended = false;
-        int gates = job.Count(line => line is JobLineKind.Gate or JobLineKind.Macro or JobLineKind.MacroM226), released = 0;
+        int gates = job.Count(line => line is JobLineKind.Gate or JobLineKind.Macro or JobLineKind.MacroM226) + (chain ? 1 : 0), released = 0;
         int count = random.Next(2, 9);
         for (int i = 0; i < count; i++)
         {
@@ -477,7 +503,9 @@ public sealed record JobLifecycleSequence(bool BufferOne, bool Homed, bool Pause
             });
         }
 
-        return new JobLifecycleSequence(random.Next(2) == 0, random.Next(10) < 7, random.Next(10) < 7, random.Next(10) < 7, random.Next(2) == 0,
+        bool pauseMacro = random.Next(10) < 7;
+        LifecycleSuffix pauseSuffix = pauseMacro ? random.Next(5) switch { < 3 => LifecycleSuffix.None, 3 => LifecycleSuffix.M99, _ => LifecycleSuffix.Abort } : LifecycleSuffix.None;
+        return new JobLifecycleSequence(random.Next(2) == 0, random.Next(10) < 7, pauseMacro, pauseSuffix, random.Next(10) < 7, random.Next(2) == 0,
             random.Next(10) < 7, job, steps);
     }
     #endregion
@@ -504,11 +532,11 @@ public sealed record JobLifecycleSequence(bool BufferOne, bool Homed, bool Pause
             }
         }
 
-        // Shorter job: drop a line other than the first move and gate, a gate only together with a release step
+        // Shorter job: drop a line other than the first move and gate, a gate or the M32 of the second file with its gate only together with a release step
         for (int i = input.Job.Count - 1; i >= 2; i--)
         {
             JobLineKind line = input.Job[i];
-            bool isGate = line is JobLineKind.Gate or JobLineKind.Macro or JobLineKind.MacroM226;
+            bool isGate = line is JobLineKind.Gate or JobLineKind.Macro or JobLineKind.MacroM226 or JobLineKind.Chain;
             JobLineKind[] job = [.. input.Job.Where((_, j) => j != i)];
             if (!isGate)
             {
@@ -527,7 +555,8 @@ public sealed record JobLifecycleSequence(bool BufferOne, bool Homed, bool Pause
 
         // Fewer options
         if (!input.BufferOne) yield return input with { BufferOne = true };
-        if (input.PauseMacro) yield return input with { PauseMacro = false };
+        if (input.PauseSuffix != LifecycleSuffix.None) yield return input with { PauseSuffix = LifecycleSuffix.None };
+        if (input.PauseMacro) yield return input with { PauseMacro = false, PauseSuffix = LifecycleSuffix.None };
         if (input.ResumeMacro) yield return input with { ResumeMacro = false };
         if (input.CancelMacro) yield return input with { CancelMacro = false };
         if (input.StopMacro) yield return input with { StopMacro = false };

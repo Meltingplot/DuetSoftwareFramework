@@ -272,6 +272,49 @@ public class JobInvariantsTests
     }
 
     /// <summary>
+    /// I3 of a print that chained to another file with M32 counts the codes of the chained file from the hand-over on (JobProcessor.cs:1018), because
+    /// both files have codes at the same positions: here the job file's "G1 X2" was executed at byte 6, where the chained file has the code that DSF
+    /// resolves itself
+    /// </summary>
+    [Test]
+    public async Task I3OfAChainedPrintCountsTheChainedFileFromTheHandOverOn()
+    {
+        await StartAsync(emulatePrinting: true);
+        System.IO.File.WriteAllText(Path.Combine(Host.BaseDirectory, "gcodes", "second.g"), "G1 Y5\nG1 Y6\n");
+        _resolveInDsf = code => code.Channel == CodeChannel.File && code.ToString() == "G1 Y6";
+        await StartJobAsync("G1 X1\nG1 X2\nM32 \"second.g\"\n");
+        Assert.That(await WaitForAsync(() => !Jobs.IsFileSelected), Is.True, "The print did not finish");
+
+        IReadOnlyList<JobInvariantViolation> violations = await Invariants.CheckEndAsync("second.g");
+        Assert.That(violations.Select(item => item.ToString()), Is.EqualTo(new[] { "I3: DSF finished the job, but RRF did not execute these codes after the hand-over to second.g: line 2 \"G1 Y6\" (byte 6)" }));
+    }
+
+    /// <summary>
+    /// The end check of a chained print checks the job file up to its M32 like a stop code and the chained file from the hand-over on. The test lets DSF
+    /// resolve a code of the job file before the M32 itself, and the code after the M32 must not reach RRF (JobProcessor.cs:331-341)
+    /// </summary>
+    [Test]
+    public async Task EndCheckOfAChainedPrintChecksTheJobFileUpToTheM32()
+    {
+        await StartAsync(emulatePrinting: true);
+        System.IO.File.WriteAllText(Path.Combine(Host.BaseDirectory, "gcodes", "second.g"), "G1 Y5\nG1 Y6\n");
+        const string content = "G1 X1\nG1 X2\nM32 \"second.g\"\nG1 X3\n";
+        long chainPosition = content.IndexOf("M32", StringComparison.Ordinal);
+        await StartJobAsync(content);
+        Assert.That(await WaitForAsync(() => !Jobs.IsFileSelected), Is.True, "The print did not finish");
+        Assert.That(await Invariants.CheckEndChainedAsync("job.g", chainPosition, "second.g"), Is.Empty);
+        Assert.That((await Invariants.CheckEndChainedAsync("job.g", chainPosition, "other.g")).Select(item => item.ToString()),
+            Is.EqualTo(new[] { "I3: DSF finished the print without going on with other.g, it logged \"Finished job file, the print goes on with second.g\"" }));
+
+        // A second print whose job file loses a code before the M32
+        _resolveInDsf = code => code.Channel == CodeChannel.File && code.ToString() == "G1 X2";
+        await StartJobAsync(content);
+        Assert.That(await WaitForAsync(() => !Jobs.IsFileSelected), Is.True, "The second print did not finish");
+        IReadOnlyList<JobInvariantViolation> violations = await Invariants.CheckEndChainedAsync("job.g", chainPosition, "second.g");
+        Assert.That(violations.Select(item => item.ToString()), Is.EqualTo(new[] { "I3: RRF did not execute these codes of job.g up to the M32: line 2 \"G1 X2\" (byte 6)" }));
+    }
+
+    /// <summary>
     /// I3 needs the job file of a job that finished normally, so the end check without a file name does not pass such a job silently
     /// </summary>
     [Test]
