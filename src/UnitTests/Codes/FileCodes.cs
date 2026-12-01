@@ -324,6 +324,17 @@ public class FileCodes
     }
 
     [Test]
+    public async Task ChecksumOfPathOutsideTheVolume()
+    {
+        // FilePathResolver refuses a path that escapes its volume (FilePathResolver.cs:70). Since upstream 26818b28f M38 resolves the path inside
+        // its try block and reports that like a file it cannot read (MCodeHandler.cs:626), with the code in front like any DSF error (Executed.cs:103-107)
+        Message? result = await _host.ExecuteCodeAsync("M38 \"0:/../outside.g\"");
+        Assert.That(result?.Type, Is.EqualTo(MessageType.Error));
+        Assert.That(result?.Content, Is.EqualTo("M38: Could not compute CRC32 checksum for file 0:/../outside.g: Path ../outside.g escapes the volume root directory\n"));
+        Assert.That(Received(), Is.Empty);
+    }
+
+    [Test]
     public async Task SdCardInfoWithoutVolume()
     {
         // Same replies as the M39 case in GCodes2.cpp for a slot that does not exist
