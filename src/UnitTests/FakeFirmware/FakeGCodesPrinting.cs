@@ -754,8 +754,10 @@ internal sealed partial class FakeGCodes
     }
 
     /// <summary>
-    /// Settle a pause sequence that an abort tears down, see GCodes::PauseSequenceAborted (GCodes.cpp:3727-3746). Like RRF it does not report the pause
-    /// to the SBC
+    /// Settle a pause sequence that an abort tears down, see GCodes::PauseSequenceAborted (GCodes.cpp:3741-3770 of the RRF fork branch
+    /// fix/pause-sequence-aborted-report, 77160749c, the fix of PA1 in design/open-findings.md). The pause is reported to the SBC if the abort discards
+    /// the frame of the pause sequence on a channel other than File and File2. A frame at the base level survives the abort (AbortFile(true)) and
+    /// reports the pause itself, and the abort of a file channel ends the print
     /// </summary>
     private void PauseSequenceAborted(FakeGCodeBuffer gb)
     {
@@ -768,6 +770,10 @@ internal sealed partial class FakeGCodes
             if (ms.State is FakeMachineState.MachineStateKind.Pausing2 or FakeMachineState.MachineStateKind.EventPausing2)
             {
                 Pause = FakePauseState.Paused;
+                if (ms.Previous is not null && !gb.IsFileChannel)
+                {
+                    ReportPause();
+                }
                 return;
             }
         }

@@ -35,8 +35,10 @@ namespace UnitTests.Codes;
 /// <item>An M25 at the base level of its channel, e.g. from DWC's pause button (DWC JobControlPanel.vue:13), keeps its pausing2 frame, which goes on
 /// with its next step (SbcInterface.cpp:1980-1983): RRF reports the pause as usual.</item>
 /// <item>An M25 in a macro (an M98 macro from HTTP, filament-error.g of a filament error event) loses its pausing2 frame. PauseSequenceAborted sets
-/// paused (GCodes.cpp:3731-3747) but nothing sets reportPause, so DSF never learns of the pause (PA1). The tests of this case are explicit until RRF
-/// reports the pause there.</item>
+/// paused (GCodes.cpp:3731-3747) but nothing sets reportPause, so DSF never learns of the pause (PA1). The RRF fork fixes this on the branch
+/// fix/pause-sequence-aborted-report (77160749c): PauseSequenceAborted reports the pause when the abort discards the pausing2 frame on a channel other
+/// than File and File2 (GCodes.cpp:3741-3770 there), and the fake firmware does the same. A pausing2 frame at the base level is not reported there,
+/// because it reports the pause itself, so every test checks that RRF asks for one report only.</item>
 /// <item>A failure that ends only pause.g leaves the pausing2 frame as well: an error in a condition (DSF aborts that macro alone and tells RRF with
 /// MacroCompleted, MacroFile.cs:415-431, :460-474, Processor.cs:1155-1160), M99 and a cancelled message box (RRF aborts the last file,
 /// GCodes.cpp:627-648, :3894-3918), or an error that RRF reports for a code parameter (DSF evaluates only expressions with SBC fields itself, Code.cs:245-249,
@@ -246,12 +248,14 @@ public class PauseSequenceAborted
     }
 
     /// <summary>
-    /// RRF has reported the pause and DSF has paused the job at the dropped dwell
+    /// RRF has reported the pause once and DSF has paused the job at the dropped dwell. RRF writes two requests for one pause as two PrintPaused if
+    /// the SBC task runs between them (SbcInterface.cpp:1813-1819), so the requests are counted as well as the packets
     /// </summary>
     private async Task AssertPauseReportedAsync()
     {
         await Invariants.AssertStepAsync("pause.g failed");
         Assert.That(await WaitForAsync(() => Jobs.IsPaused && !Jobs.IsProcessing), Is.True, "DSF did not pause the job");
+        Assert.That(Firmware.PauseReportRequests, Is.EqualTo(1), "RRF did not ask for one pause report");
         FakePacket paused = SentPackets(Request.PrintPaused).Single();
         Assert.That(paused.FilePosition, Is.EqualTo((uint)JobContent.IndexOf("G4 P10", StringComparison.Ordinal)));
         Assert.That(paused.PauseReason, Is.EqualTo(PrintPausedReason.User));
@@ -286,7 +290,8 @@ public class PauseSequenceAborted
     /// <summary>
     /// An M25 at the base level of HTTP keeps its pausing2 frame when DSF aborts pause.g and all files of HTTP, because AbortFile(true) does not pop the
     /// base frame (GCodeBuffer.cpp:1207-1225, SbcInterface.cpp:1980-1983). PauseSequenceAborted settles the pause (GCodes.cpp:3731-3747), and pausing2
-    /// still runs and reports it (GCodes4.cpp:584-600, :2032-2043). M24 then resumes the job from the dropped dwell
+    /// still runs and reports it (GCodes4.cpp:584-600, :2032-2043). With the fix of PA1 PauseSequenceAborted does not report a base frame, so the pause
+    /// is reported once. M24 then resumes the job from the dropped dwell
     /// </summary>
     [Test]
     public async Task PauseOfACodeAtTheBaseLevelIsReportedAfterAnAbort([Values(PauseMacroFailure.Abort, PauseMacroFailure.AbortInNestedMacro, PauseMacroFailure.KeywordExpressionError)] PauseMacroFailure failure)
@@ -332,10 +337,10 @@ public class PauseSequenceAborted
 
     /// <summary>
     /// PA1: an M25 in a macro loses its pausing2 frame when DSF aborts all files of the channel, and PauseSequenceAborted settles the pause without
-    /// reportPause (GCodes.cpp:3731-3747, SbcInterface.cpp:1994). The test expects the pause to be reported as at the base level. Today I2 fails: DSF keeps
-    /// the job processing while RRF is paused
+    /// reportPause (GCodes.cpp:3731-3747, SbcInterface.cpp:1994). The test expects the pause to be reported as at the base level. Without the fix of the
+    /// RRF fork (see the class remarks) I2 fails: DSF keeps the job processing while RRF is paused
     /// </summary>
-    [Test, Explicit("PA1: RRF settles an aborted pause sequence to paused without reporting PrintPaused (GCodes.cpp:3731-3747), so DSF keeps the job processing while RRF is paused")]
+    [Test]
     public async Task AbortedPauseOfAMacroIsReported(
         [Values(PauseOrigin.HttpMacro, PauseOrigin.EventMacro)] PauseOrigin origin,
         [Values(PauseMacroFailure.Abort, PauseMacroFailure.AbortInNestedMacro, PauseMacroFailure.KeywordExpressionError)] PauseMacroFailure failure)
@@ -347,11 +352,11 @@ public class PauseSequenceAborted
     }
 
     /// <summary>
-    /// PA1, M24 after the aborted pause: RRF resumes, but DSF still waits for the reply of the dwell that RRF dropped when it paused (GCodes.cpp:1332-1337),
-    /// so the job stalls (I1). With one buffered print code no job code follows the dwell; with 32 RRF first runs the codes it still holds after the dwell,
-    /// which is not run again, and then the job stalls as well
+    /// PA1, M24 after the aborted pause. Without the fix: RRF resumes, but DSF still waits for the reply of the dwell that RRF dropped when it paused
+    /// (GCodes.cpp:1332-1337), so the job stalls (I1). With one buffered print code no job code follows the dwell; with 32 RRF first runs the codes it still
+    /// holds after the dwell, which is not run again, and then the job stalls as well
     /// </summary>
-    [Test, Explicit("PA1: after an aborted pause that RRF did not report, M24 resumes RRF but the job stalls, because DSF still waits for the job code that RRF dropped when it paused")]
+    [Test]
     public async Task M24ResumesTheJobAfterAnAbortedPauseOfAMacro([Values(PauseOrigin.HttpMacro, PauseOrigin.EventMacro)] PauseOrigin origin, [Values(1, 32)] int bufferedPrintCodes)
     {
         await StartJobAsync(PauseMacroFailure.Abort, bufferedPrintCodes);
@@ -360,10 +365,11 @@ public class PauseSequenceAborted
     }
 
     /// <summary>
-    /// PA1, M0 after the aborted pause: DSF does not see the job paused and refuses M0 from a channel other than File with "Pause the print before
-    /// attempting to cancel it", because RRF reports paused and not held (MCodeHandler.cs:111-121). DWC's cancel button sends M0 (DWC JobControlPanel.vue:32)
+    /// PA1, M0 after the aborted pause. Without the fix DSF does not see the job paused and refuses M0 from a channel other than File with "Pause the
+    /// print before attempting to cancel it", because RRF reports paused and not held (MCodeHandler.cs:111-121). DWC's cancel button sends M0 (DWC
+    /// JobControlPanel.vue:32)
     /// </summary>
-    [Test, Explicit("PA1: after an aborted pause that RRF did not report, DSF refuses M0 with \"Pause the print before attempting to cancel it\"")]
+    [Test]
     public async Task M0CancelsTheJobAfterAnAbortedPauseOfAMacro([Values(PauseOrigin.HttpMacro, PauseOrigin.EventMacro)] PauseOrigin origin)
     {
         await StartJobAsync(PauseMacroFailure.Abort);
