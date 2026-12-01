@@ -5,19 +5,24 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using DuetAPI;
+using DuetAPI.Commands;
+using DuetAPI.ObjectModel;
+using DuetControlServer.Codes;
+using DuetControlServer.Codes.Handlers;
 using DuetControlServer.Files;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 using UnitTests.FakeFirmware;
 using FirmwareRequest = DuetControlServer.Link.Protocol.FirmwareRequests.Request;
 using SbcRequest = DuetControlServer.Link.Protocol.SbcRequests.Request;
+using Code = DuetControlServer.Commands.Code;
 
 namespace UnitTests.Fuzz;
 
 /// <summary>
-/// Minimal repros of the findings FZ1 to FZ7 of the job lifecycle fuzz (<see cref="JobLifecycleFuzz"/>), section "Found by the job lifecycle fuzz
+/// Minimal repros of the findings FZ1 to FZ9 of the job lifecycle fuzz (<see cref="JobLifecycleFuzz"/>), section "Found by the job lifecycle fuzz
 /// (U7, 2026-12-01)" of design/open-findings.md. Each test expects the behaviour that the finding misses and fails while the finding is open; all
-/// of them deterministically except the one of FZ7, see there. The fuzz excludes the sequences of each finding, see the FZ comments in
+/// of them deterministically except the one of FZ7, see there. The fuzz excludes the sequences of each open finding, see the FZ comments in
 /// <see cref="JobLifecycleRun"/>
 /// </summary>
 /// <remarks>
@@ -60,11 +65,29 @@ public class JobLifecycleFindings
     }
 
     /// <summary>
+    /// The M-code handler of DCS, which completes a task when its ProcessAsync has returned for the first code that matches
+    /// </summary>
+    private sealed class SignallingCodeHandler(ICodeHandler handler, Func<Code, bool> match, TaskCompletionSource processed) : ICodeHandler
+    {
+        public async ValueTask<Message?> ProcessAsync(Code code, CancellationToken cancellationToken)
+        {
+            Message? result = await handler.ProcessAsync(code, cancellationToken);
+            if (match(code))
+            {
+                processed.TrySetResult();
+            }
+            return result;
+        }
+
+        public ValueTask CodeExecutedAsync(Code code, CancellationToken cancellationToken) => handler.CodeExecutedAsync(code, cancellationToken);
+    }
+
+    /// <summary>
     /// Start a host that emulates printing, write the job file and start it with M32 from HTTP, and wait until the job is at its first gate
     /// </summary>
-    private async Task StartJobAsync(string job, bool homed = false)
+    private async Task StartJobAsync(string job, bool homed = false, Action<IServiceCollection>? configureServices = null)
     {
-        _host = await FakeFirmwareHost.StartAsync(configureFirmware: firmware => firmware.EmulatePrinting = true);
+        _host = await FakeFirmwareHost.StartAsync(configureFirmware: firmware => firmware.EmulatePrinting = true, configureServices: configureServices);
         _invariants = JobInvariants.Attach(Host);
         Firmware.OnCode("G4", code =>
         {
@@ -302,22 +325,21 @@ public class JobLifecycleFindings
     }
 
     /// <summary>
-    /// FZ6: DSF acts on an M0 of the job file in its handler, before RRF has executed it: once the codes before it are done, it cancels the job, which
-    /// closes the file (MCodeHandler.cs:94-139, JobProcessor.cs:1022-1044). After a macro of the job RRF can take a deferred pause first, here that of
-    /// the M226 in the macro (GCodes2.cpp:1341-1349, GCodes.cpp:1413-1419). Its pause.g runs on File, so the handler waits until RRF has closed
-    /// pause.g, and RRF reports the pause in its next spin of File (GCodes.cpp:806-828, :656-659, GCodes4.cpp:584-599). When DSF handles the close
-    /// first, RRF drops the M0 with the pause report (GCodes4.cpp:2033-2042, SbcInterface.cpp:1661-1670), and after the resume DSF rewinds the closed
-    /// file, reads nothing more and ends the job as finished (JobProcessor.cs:677-739, :846-858), so RRF never runs the M0 (I3). The fake firmware
-    /// sends both in one transfer, where the handler and DSF's handling of PrintPaused race; BreakAfterMacroFileClosed puts PrintPaused into a later
-    /// transfer, as RRF's SBC task can, and holds it until the handler has run. If the handler runs after DSF has the pause, Cancel marks the job
-    /// cancelled (JobProcessor.cs:1033) and DSF logs "Cancelled job file", while RRF runs the M0 after the resume and reports "Finished printing file"
-    /// (GCodes2.cpp:818-833)
+    /// FZ6: an M0 right after a macro of the job, when RRF takes the deferred pause of an M226 in that macro first (GCodes2.cpp:1341-1349,
+    /// GCodes.cpp:1413-1419). pause.g runs on File, so the M0 handler waits until RRF has closed pause.g, and RRF reports the pause in its next spin of
+    /// File (GCodes.cpp:806-828, :656-659, GCodes4.cpp:584-599), dropping the M0 with the other File codes in flight (GCodes4.cpp:2033-2042,
+    /// SbcInterface.cpp:1661-1670). DSF used to cancel the job in the handler, so after the resume it rewound a closed file and ended the job without the
+    /// M0 (I3). Now the job follows the M0 once RRF has executed it (MCodeHandler.CodeExecutedAsync), and the job file sends the dropped M0 again after
+    /// the resume. The fake firmware sends the close and the pause in one transfer, where the handler and DSF's handling of PrintPaused race;
+    /// BreakAfterMacroFileClosed puts PrintPaused into a later transfer, as RRF's SBC task can, and holds it until the M0 handler has returned
     /// </summary>
-    [Test, Explicit("FZ6: an M0 right after a macro of the job whose M226 RRF defers to the end of the macro never runs in RRF")]
+    [Test]
     public async Task M0AfterAMacroWithAnM226RunsInRrf()
     {
         const string job = "G1 X1\nG4 P1\nM98 P\"fz6.g\"\nM0\nG1 X2\n";
-        await StartJobAsync(job, homed: true);
+        TaskCompletionSource m0Processed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await StartJobAsync(job, homed: true, services => services.AddKeyedSingleton<ICodeHandler>(Keys.MCodes, (provider, _) => new SignallingCodeHandler(
+            ActivatorUtilities.CreateInstance<MCodeHandler>(provider), code => code.Channel == CodeChannel.File && code.Type == CodeType.MCode && code.MajorNumber == 0, m0Processed)));
         Host.WriteMacro("fz6.g", "G1 Y1\nM226\nG1 Y2\n");
         Host.WriteMacro("pause.g", "G4 P9\n");
 
@@ -328,10 +350,11 @@ public class JobLifecycleFindings
 
         // pause.g ends. DSF waits with the M0 until pause.g has been closed (MCodeHandler.cs:97), and RRF reports the pause in its next spin of File
         // (GCodes.cpp:806-828, :656-659, GCodes4.cpp:584-599). Its SBC task can exchange data in between, so that the close reaches DSF first; the
-        // fake firmware stops there and holds the transfers until the M0 handler of DSF has cancelled the job
+        // fake firmware stops there and holds the transfers until the M0 handler of DSF has returned
         Firmware.BreakAfterMacroFileClosed(CodeChannel.File);
         Release(9);
-        Assert.That(await WaitForAsync(() => Jobs.IsStoppedByCode), Is.True, "The M0 handler of DSF did not cancel the job when pause.g had been closed");
+        Assert.That(await Task.WhenAny(m0Processed.Task, Task.Delay(FakeFirmwareHost.DefaultTimeout)), Is.SameAs(m0Processed.Task),
+            "The M0 handler of DSF did not return when pause.g had been closed");
         Firmware.ReleaseTransfers();
         Assert.That(await WaitForAsync(() => Jobs.IsPaused && Firmware.PauseState == FakePauseState.Paused), Is.True, "The job did not take the pause of its macro");
         Assert.That(await Host.ExecuteAsync("M24"), Is.EqualTo("Printing resumed\n"));
@@ -392,14 +415,14 @@ public class JobLifecycleFindings
     }
 
     /// <summary>
-    /// FZ9: DSF acts on an M32 of the job file in its handler, before RRF has executed it: it cancels the rest of the job file and keeps the chained file
-    /// pending (MCodeHandler.cs:257-292, JobProcessor.cs:331-341). RRF's M32 waits for the moves to stop first (DoSync, GCodes2.cpp:1159-1224), and a
-    /// pause meanwhile drops it with the other File codes in flight and reports its position (GCodes.cpp:1243-1410). After the resume, Resume starts the
-    /// pending file whether RRF has executed the M32 or not (JobProcessor.cs:1078-1083), so DSF goes on with the chained file while RRF never ran the
-    /// M32 and its StartPrinting (GCodes.cpp:4017-4090). The same as FZ6 for M0. The test holds the M32 in RRF, as DoSync does, until RRF has paused. Fails with
-    /// "RRF never completed the M32 of the job file"
+    /// FZ9: RRF's M32 waits for the moves to stop first (DoSync, GCodes2.cpp:1159-1224), and a pause meanwhile drops it with the other File codes in
+    /// flight and reports its position (GCodes.cpp:1243-1410). DSF used to act on the M32 in its handler: it closed the job file and kept the chained
+    /// file pending, which Resume then started whether RRF had executed the M32 or not, so DSF went on with the chained file while RRF never ran the M32
+    /// and its StartPrinting (GCodes.cpp:4017-4090). Now the job selects the chained file once RRF has executed the M32 (MCodeHandler.CodeExecutedAsync),
+    /// and the job file sends the dropped M32 again after the resume. The same as FZ6 for M0. The test holds the M32 in RRF, as DoSync does, until RRF
+    /// has paused. Failed with "RRF never completed the M32 of the job file" before the fix
     /// </summary>
-    [Test, Explicit("FZ9: DSF goes on with the file of an M32 that RRF dropped with a pause")]
+    [Test]
     public async Task M32DroppedByAPauseRunsInRrfAfterTheResume()
     {
         const string job = "G1 X1\nG4 P1\nM32 \"fz9.g\"\nG1 X2\n";

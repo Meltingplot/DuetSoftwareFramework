@@ -6,6 +6,7 @@ using Nito.AsyncEx;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -305,7 +306,7 @@ public class JobProcessor : BackgroundService, IAsyncDiagnostics
     /// <param name="virtualFile">File to print</param>
     /// <param name="physicalFile">Physical file to print</param>
     /// <param name="simulating">Whether the file is being simulated</param>
-    /// <param name="fromJobFile">Whether the job file being printed is selecting this file</param>
+    /// <param name="fromJobFile">Whether RRF has executed the M23 or M32 of the job file being printed that selects this file</param>
     /// <param name="cancellationToken">Optional cancellation token</param>
     /// <returns>Task that completes when the firmware has been told about the file, to be awaited after releasing the lock</returns>
     /// <exception cref="ArgumentException">The name of the file is too long or the file is too big</exception>
@@ -314,7 +315,53 @@ public class JobProcessor : BackgroundService, IAsyncDiagnostics
     /// </remarks>
     public async Task<Task> SelectFileAsync(string virtualFile, string physicalFile, bool simulating = false, bool fromJobFile = false, CancellationToken cancellationToken = default)
     {
-        // Analyze and open the file. RRF keeps its path for the object model and resurrect.g and cannot hold a longer one
+        if (fromJobFile && IsFileSelected && _file!.IsClosed)
+        {
+            // The job has been aborted or cancelled since RRF executed the code, which has ended the print that the code started in RRF as well.
+            // The next file goes with that job, as in Abort and Cancel
+            return Task.CompletedTask;
+        }
+
+        GCodeFileInfo info = await ParseFileToPrintAsync(physicalFile);
+        CodeFile file = _fileFactory.Create(virtualFile, physicalFile, CodeChannel.File);
+
+        // A file being printed may start another file print
+        if (IsFileSelected)
+        {
+            if (fromJobFile)
+            {
+                // RRF has executed the M23 or M32 of the job file that selects this file. M32 replaces the file being printed (GCodes2.cpp:1131-1190) and DSF
+                // ends the job at M23 as well, so no more codes are read from it. The print loop starts this file or selects it when the task of that file has
+                // ended, which waits for a resume first if RRF has paused meanwhile. Waiting for that task here would deadlock, because the code selecting this
+                // file is still being executed
+                _cancellationTokenSource.Cancel();
+                _cancellationTokenSource.Dispose();
+                _cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.ApplicationStopping);
+
+                _file!.Close();
+                _file2?.Close();
+
+                _pendingFile = file;
+                _pendingFileInfo = info;
+                _pendingFileSimulating = simulating;
+                return Task.CompletedTask;
+            }
+            Cancel();
+            await _finished.WaitAsync(_lifetime.ApplicationStopping);
+        }
+
+        return await ApplyFileSelectionAsync(file, info, simulating, cancellationToken);
+    }
+
+    /// <summary>
+    /// Analyze a file to print and check that it can be printed
+    /// </summary>
+    /// <param name="physicalFile">Physical file to print</param>
+    /// <returns>Information about the file</returns>
+    /// <exception cref="ArgumentException">The name of the file is too long or the file is too big</exception>
+    public async Task<GCodeFileInfo> ParseFileToPrintAsync(string physicalFile)
+    {
+        // Analyze the file. RRF keeps its path for the object model and resurrect.g and cannot hold a longer one
         GCodeFileInfo info = await _fileInfoParser.ParseAsync(physicalFile, true);
         if (Encoding.UTF8.GetByteCount(info.FileName) > Consts.MaxFilePathLength)
         {
@@ -325,25 +372,7 @@ public class JobProcessor : BackgroundService, IAsyncDiagnostics
             // RepRapFirmware has 32-bit file positions, which it reports back when the job is paused, and does not take larger files either
             throw new ArgumentException($"File too big (max {uint.MaxValue} bytes)");
         }
-        CodeFile file = _fileFactory.Create(virtualFile, physicalFile, CodeChannel.File);
-
-        // A file being printed may start another file print
-        if (IsFileSelected)
-        {
-            Cancel();
-            if (fromJobFile)
-            {
-                // The code selecting this file is still being executed by the job that was just cancelled, so waiting
-                // for that job here would deadlock. The print loop starts this file when the current print has ended
-                _pendingFile = file;
-                _pendingFileInfo = info;
-                _pendingFileSimulating = simulating;
-                return Task.CompletedTask;
-            }
-            await _finished.WaitAsync(_lifetime.ApplicationStopping);
-        }
-
-        return await ApplyFileSelectionAsync(file, info, simulating, cancellationToken);
+        return info;
     }
 
     /// <summary>
@@ -462,6 +491,14 @@ public class JobProcessor : BackgroundService, IAsyncDiagnostics
     }
 
     /// <summary>
+    /// Check if a code ends the file it comes from once RRF has executed it: M0/M1/M2 stop the print (GCodes2.cpp:787-806), M32 replaces
+    /// the file being printed (GCodes2.cpp:1131-1190), and DSF ends the job at M23 as well (see SelectFileAsync)
+    /// </summary>
+    /// <param name="code">Code read from the file</param>
+    /// <returns>Whether the code ends the file</returns>
+    private static bool EndsFile(Code code) => code.Type == CodeType.MCode && code.MajorNumber is 0 or 1 or 2 or 23 or 32;
+
+    /// <summary>
     /// Print from the given file and send resulting codes to the specified channel
     /// </summary>
     /// <param name="file">File to read from</param>
@@ -499,8 +536,9 @@ public class JobProcessor : BackgroundService, IAsyncDiagnostics
         bool readFailed = false;
         do
         {
-            // Fill up the code buffer
-            while (codePool.TryDequeue(out Code? sharedCode))
+            // Fill up the code buffer, but do not read past a code that ends the file before it is done. The codes after it are not part of the print,
+            // and a pause before RRF has executed it drops it, so this file has to send it again after the resume
+            while (!codes.Any(EndsFile) && codePool.TryDequeue(out Code? sharedCode))
             {
                 // Stop reading codes if the print has been paused or aborted
                 using (await LockAsync())

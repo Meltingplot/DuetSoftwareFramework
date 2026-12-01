@@ -72,6 +72,18 @@ public class MCodeHandler(
     private readonly SemaphoreSlim _macroStartLock = new(1, 1);
 
     private MessageLoggerProvider? _messageLoggerProvider;
+
+    /// <summary>
+    /// Check whether a code comes from the job file itself and not from a macro the job has called
+    /// </summary>
+    /// <param name="code">Code to check</param>
+    /// <returns>Whether DSF acts on the M0/M1/M2 or M23/M32 when RRF has executed it</returns>
+    /// <remarks>
+    /// The job file does not read past such a code until it is done, so a pause that drops it lets the job file send it again after the resume.
+    /// A macro cannot hold back the codes of the job read before it was called, so these codes still cancel or end the job in the handler, as before
+    /// </remarks>
+    private static bool IsFromJobFile(Commands.Code code) => code.Channel == CodeChannel.File && !code.Flags.HasFlag(CodeFlags.IsFromMacro);
+
     /// <summary>
     /// Process an M-code that should be interpreted by the control server
     /// </summary>
@@ -96,8 +108,9 @@ public class MCodeHandler(
             case 2:
                 if (await codeProcessor.FlushAsync(code, syncFileStreams: true, cancellationToken: cancellationToken))
                 {
-                    // Attempt to cancel the print from any channel other than File2
-                    if (code.Channel != CodeChannel.File2)
+                    // Attempt to cancel the print from any channel other than File2. M0/M1/M2 of the job file itself stops the print when RRF executes it,
+                    // and the job follows then (see CodeExecutedAsync), because a pause before that drops the code, which the job file sends again after the resume
+                    if (code.Channel != CodeChannel.File2 && !IsFromJobFile(code))
                     {
                         bool fileSelected, jobPaused;
                         using (await jobProcessor.LockAsync(cancellationToken))
@@ -138,8 +151,8 @@ public class MCodeHandler(
                         }
                     }
 
-                    // Reassign the code's cancellation token to ensure M0/M1/M2 is forwarded to RRF
-                    if (code.IsFromFileChannel)
+                    // Reassign the code's cancellation token to ensure M0/M1/M2 is forwarded to RRF. A code of the job file itself keeps the token of the job, so that a pause cancels it
+                    if (code.IsFromFileChannel && !IsFromJobFile(code))
                     {
                         code.ResetCancellationToken();
                     }
@@ -270,6 +283,14 @@ public class MCodeHandler(
                         if (!File.Exists(physicalFile))
                         {
                             return new Message(MessageType.Error, $"Could not find file {fileName}");
+                        }
+
+                        if (IsFromJobFile(code))
+                        {
+                            // The job selects the file when RRF has executed the code (see CodeExecutedAsync), and a pause before that drops the code, which the
+                            // job file sends again after the resume. Check the file now, so that a file that cannot be printed fails the code before RRF has it
+                            await jobProcessor.ParseFileToPrintAsync(physicalFile);
+                            break;
                         }
 
                         Task fileInfoSent;
@@ -1478,11 +1499,48 @@ public class MCodeHandler(
 
         switch (code.MajorNumber)
         {
-            // Resume print
+            // Set file to print
             // Select file and start SD print
+            case 23:
+            case 32:
+                if (IsFromJobFile(code) && !jobProcessor.IsSimulating)
+                {
+                    // RRF has executed the code, so the job must follow even if a pause has cancelled the codes of the job since then
+                    code.ResetCancellationToken();
+                    cancellationToken = code.CancellationToken;
+
+                    // M32 replaces the file being printed in RRF (GCodes2.cpp:1131-1190), and the job ends at M23 as well, so select the file now
+                    try
+                    {
+                        string fileName = code.GetUnprecedentedString();
+                        string physicalFile = await filePathResolver.ToPhysicalAsync(fileName, FileDirectory.GCodes, cancellationToken);
+                        Task fileInfoSent;
+                        using (await jobProcessor.LockAsync(cancellationToken))
+                        {
+                            fileInfoSent = await jobProcessor.SelectFileAsync(fileName, physicalFile, false, true, cancellationToken);
+                        }
+                        await fileInfoSent;
+                    }
+                    catch (Exception e) when (e is not OperationCanceledException)
+                    {
+                        // The file cannot be selected any more, e.g. because it was deleted after ProcessAsync checked it. End the job instead of going on with its file
+                        using (await jobProcessor.LockAsync(cancellationToken))
+                        {
+                            jobProcessor.Abort();
+                        }
+                        throw;
+                    }
+                }
+
+                if (code.MajorNumber == 32)
+                {
+                    goto case 24;
+                }
+                break;
+
+            // Resume print
             // Simulate file
             case 24:
-            case 32:
             case 37:
                 // RRF has executed the code, so the job must follow even if the macro that sent it is aborted right after it, e.g. by M99
                 code.ResetCancellationToken();
@@ -1509,6 +1567,14 @@ public class MCodeHandler(
                 }
                 goto case 0;
 
+            // Program End
+            case 2:
+                if (!IsFromJobFile(code))
+                {
+                    break;
+                }
+                goto case 0;
+
             // Stop or Unconditional stop
             // Sleep or Conditional stop
             case 0:
@@ -1519,6 +1585,12 @@ public class MCodeHandler(
 
                 using (await jobProcessor.LockAsync(cancellationToken))
                 {
+                    if (code.MajorNumber is 0 or 1 or 2 && IsFromJobFile(code))
+                    {
+                        // RRF has stopped the print with this code of the job (GCodes2.cpp:787-806), so invalidate the print file and make sure no more codes are read from it
+                        jobProcessor.Cancel(true);
+                    }
+
                     // Start sending file instructions to RepRapFirmware or finish the cancellation process
                     jobProcessor.Resume();
                 }
