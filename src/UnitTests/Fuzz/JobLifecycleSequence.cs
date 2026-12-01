@@ -382,10 +382,8 @@ public sealed record JobLifecycleSequence(bool BufferOne, bool Homed, bool Pause
         // Known open findings of design/open-findings.md are left out, so that the fuzz stays green in CI:
         // - TK3 (M260/M261 with V can leave the new local variable untracked): no M260 or M261 anywhere
         // - TK4 (M37 P in a job file is dropped before it reaches RRF): no M37
-        // - FZ6 (DSF ends the job without an M0 that follows a macro of the job when RRF pauses after that macro): see the stop code below
-        // - FZ9 (DSF goes on with the file of an M32 that RRF dropped with a pause): see the M32 below
         // The other findings of this fuzz depend on the state when a step is due, so JobLifecycleRun keeps them out: it skips or holds back the steps
-        // of FZ1, FZ2, FZ4, FZ5, FZ7, FZ9 and FZ10, accepts the log entries of FZ3 and the replies of FZ8 (see the remarks of JobLifecycleFuzz)
+        // of FZ1, FZ2, FZ4, FZ5, FZ7 and FZ10, accepts the log entries of FZ3 and the replies of FZ8 (see the remarks of JobLifecycleFuzz)
 
         // The job starts with a move and a gate, so that the first step finds the print running. A stop code is rare, because it ends the job early.
         // An M32 of a second file ends the job file as well, but the print goes on with the second file
@@ -408,26 +406,16 @@ public sealed record JobLifecycleSequence(bool BufferOne, bool Homed, bool Pause
         }
         if (stop)
         {
-            // FZ6 (design/open-findings.md): DSF acts on an M0 in its handler, before RRF has executed it (MCodeHandler.cs:94-139). Right after a
-            // macro of the job RRF takes a deferred pause first and drops the M0, and DSF then ends the job without it. So the stop code never
-            // follows a macro line
-            List<int> positions = [.. Enumerable.Range(2, job.Count - 1).Where(position => job[position - 1] is not (JobLineKind.Macro or JobLineKind.MacroM226))];
-            job.Insert(positions[random.Next(positions.Count)], JobLineKind.Stop);
+            // The stop code may also follow a macro whose M226 RRF defers to the end of the macro and takes before the stop code (FZ6, fixed)
+            job.Insert(random.Next(2, job.Count + 1), JobLineKind.Stop);
         }
         else if (chain)
         {
-            // The M32 comes after the last gate of the job file, so that the gate of the second file is the next one the print reaches. FZ9
-            // (design/open-findings.md): DSF acts on the M32 in its handler (MCodeHandler.cs:257-292, JobProcessor.cs:331-341), and a pause that RRF
+            // The M32 comes after the last gate of the job file, so that the gate of the second file is the next one the print reaches. A pause that RRF
             // takes before it has executed the M32 drops it, e.g. the deferred pause of an M226 at the end of a macro (GCodes2.cpp:1341-1349,
-            // GCodes.cpp:1413-1419) or the pause of an M226 right before it. So the M32 follows a move or a gate
+            // GCodes.cpp:1413-1419) or the pause of an M226 right before it (FZ9, fixed)
             int lastGate = job.FindLastIndex(line => line is JobLineKind.Gate or JobLineKind.Macro or JobLineKind.MacroM226);
-            List<int> positions = [.. Enumerable.Range(lastGate + 1, job.Count - lastGate).Where(position => job[position - 1] is JobLineKind.Move or JobLineKind.Gate)];
-            if (positions.Count == 0)
-            {
-                job.Add(JobLineKind.Move);
-                positions.Add(job.Count);
-            }
-            job.Insert(positions[random.Next(positions.Count)], JobLineKind.Chain);
+            job.Insert(random.Next(lastGate + 1, job.Count + 1), JobLineKind.Chain);
         }
         job.Add(JobLineKind.Move);
 
