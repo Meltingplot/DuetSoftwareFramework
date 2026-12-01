@@ -1,12 +1,15 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using DuetAPI;
 using DuetControlServer.Files;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 using UnitTests.FakeFirmware;
+using FirmwareRequest = DuetControlServer.Link.Protocol.FirmwareRequests.Request;
 using SbcRequest = DuetControlServer.Link.Protocol.SbcRequests.Request;
 
 namespace UnitTests.Fuzz;
@@ -367,5 +370,57 @@ public class JobLifecycleFindings
         Assert.That(Firmware.WaitUntil(firmware => !firmware.IsPrinting, FakeFirmwareHost.DefaultTimeout), Is.True, "RRF did not stop the print");
         Assert.That(await WaitForAsync(() => !Jobs.IsFileSelected), Is.True,
             $"DSF kept the job after the lost connection: paused {Jobs.IsPaused}, aborted {Jobs.IsAborted}; RRF {Firmware.PauseState}, printing {Firmware.IsPrinting}");
+    }
+
+    /// <summary>
+    /// FZ8: when an abort ends pause.g, DSF completes the code that started the macro once the aborted macro has finished (Processor.cs:958-990), here
+    /// the M25 from HTTP, with an empty reply. RRF keeps that M25 on the base frame of the channel, which the abort does not pop (GCodeBuffer.cpp:1207-1225,
+    /// SbcInterface.cpp:1980-1983), finishes its pause sequence and replies "Printing paused at" (GCodes4.cpp:584-599), which DSF then logs as a message.
+    /// The wiki: abort terminates "all nested macros and the current print file (if any)" (User_manual/Reference/Gcode_meta_commands.md:19-23)
+    /// </summary>
+    [Test, Explicit("FZ8: when abort ends pause.g, DSF completes the M25 that started it with an empty reply")]
+    public async Task M25WhosePauseGAbortsGetsThePauseReply()
+    {
+        await StartJobAsync("G1 X1\nG4 P1\nG1 X2\n", homed: true);
+        Host.WriteMacro("pause.g", "M118 S\"pause.g\"\nabort \"fz8\"\n");
+
+        Assert.That(await Host.ExecuteAsync("M25"), Does.StartWith("Printing paused at"), "The M25 did not get RRF's reply");
+        Assert.That(await WaitForAsync(() => Jobs.IsPaused && Firmware.PauseState == FakePauseState.Paused), Is.True, "The job did not pause");
+        Release(int.MaxValue);
+        Assert.That(await Host.ExecuteAsync("M24"), Is.EqualTo("Printing resumed\n"));
+        await Invariants.AssertEndAsync(JobFile);
+    }
+
+    /// <summary>
+    /// FZ9: DSF acts on an M32 of the job file in its handler, before RRF has executed it: it cancels the rest of the job file and keeps the chained file
+    /// pending (MCodeHandler.cs:257-292, JobProcessor.cs:331-341). RRF's M32 waits for the moves to stop first (DoSync, GCodes2.cpp:1159-1224), and a
+    /// pause meanwhile drops it with the other File codes in flight and reports its position (GCodes.cpp:1243-1410). After the resume, Resume starts the
+    /// pending file whether RRF has executed the M32 or not (JobProcessor.cs:1078-1083), so DSF goes on with the chained file while RRF never ran the
+    /// M32 and its StartPrinting (GCodes.cpp:4017-4090). The same as FZ6 for M0. The test holds the M32 in RRF, as DoSync does, until RRF has paused. Fails with
+    /// "RRF never completed the M32 of the job file"
+    /// </summary>
+    [Test, Explicit("FZ9: DSF goes on with the file of an M32 that RRF dropped with a pause")]
+    public async Task M32DroppedByAPauseRunsInRrfAfterTheResume()
+    {
+        const string job = "G1 X1\nG4 P1\nM32 \"fz9.g\"\nG1 X2\n";
+        await StartJobAsync(job);
+        System.IO.File.WriteAllText(Path.Combine(Host.BaseDirectory, "gcodes", "fz9.g"), "G1 Y1\nG1 Y2\n");
+        bool holdM32 = true;
+        Firmware.OnCode("M32", _ => Volatile.Read(ref holdM32) ? FakeReply.NotFinished : null);
+
+        Release(1);
+        Assert.That(Firmware.WaitUntil(firmware => firmware.GetCurrentCode(CodeChannel.File)?.Text.StartsWith("M32", StringComparison.Ordinal) == true,
+            FakeFirmwareHost.DefaultTimeout), Is.True, "The M32 did not reach RRF");
+        await PauseAsync();
+        Volatile.Write(ref holdM32, false);
+        Assert.That(await Host.ExecuteAsync("M24"), Is.EqualTo("Printing resumed\n"));
+
+        // RRF runs the M32 after the resume and replies to it (FakeGCodesPrinting.SelectFileToPrint, GCodes2.cpp:1159-1224), and the print goes on with
+        // fz9.g. The fake counts the dropped M32 as executed, because it had started (FakeCode.ExecutedTimestamp), so I3 alone does not see it
+        Assert.That(await WaitForAsync(() => !Jobs.IsFileSelected), Is.True, "The print did not end");
+        Assert.That(Firmware.GetSentPackets().Any(packet => packet.Request == FirmwareRequest.Message && packet.Text.StartsWith("File fz9.g selected for printing", StringComparison.Ordinal)),
+            Is.True, "RRF never completed the M32 of the job file, but DSF went on with fz9.g");
+        IReadOnlyList<JobInvariantViolation> violations = await Invariants.CheckEndChainedAsync(JobFile, job.IndexOf("M32", StringComparison.Ordinal), "fz9.g");
+        Assert.That(violations, Is.Empty, string.Join("\n", violations));
     }
 }
