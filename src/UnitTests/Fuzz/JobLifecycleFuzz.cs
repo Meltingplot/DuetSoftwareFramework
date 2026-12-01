@@ -585,7 +585,7 @@ internal sealed class JobLifecycleRun(JobLifecycleSequence input) : IAsyncDispos
             (step.Command is LifecycleCommand.Pause or LifecycleCommand.PauseResume &&
                 !await WaitForAnyAsync(() => !Jobs.IsPaused || Firmware.PauseState != FakePauseState.NotPaused, StepTimeout)))
         {
-            // FZ1 (design/open-findings.md): DSF resumes the job only in the Executed handler of M24, after an update (MCodeHandler.cs:1479-1505).
+            // FZ1 (design/open-findings.md): DSF resumes the job only in the Executed handler of M24, after an update (MCodeHandler.cs:1480-1506).
             // Until then M0 from another channel cancels the job in DSF, which RRF refuses (MCodeHandler.cs:94-139, GCodes2.cpp:835-869), and a
             // pause that RRF reports can be undone by that handler's resume
             Trace($"step {index} {step}: skipped, DSF has the job paused but RRF is {Firmware.PauseState} (FZ1)");

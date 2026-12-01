@@ -128,7 +128,7 @@ public class JobLifecycleFindings
 
     /// <summary>
     /// FZ1: the Executed handler of M24 from a channel other than File waits for an update before it resumes the job in DSF
-    /// (MCodeHandler.cs:1479-1505), while RRF has resumed the print already (GCodes2.cpp:1258-1277, GCodes4.cpp:614-753). An M0 from another channel
+    /// (MCodeHandler.cs:1480-1506), while RRF has resumed the print already (GCodes2.cpp:1258-1277, GCodes4.cpp:614-753). An M0 from another channel
     /// in that window finds DSF's job paused and cancels it (MCodeHandler.cs:94-139), but RRF refuses the M0 because the print is no longer paused
     /// (GCodes2.cpp:835-869). RRF then prints on with no job in DSF, the same end state as ST1. The other case of FZ1, a pause that the handler's
     /// resume undoes, lies inside the handler and has no deterministic repro; ReplayJobLifecycle with the input of seed 4, iteration 45 shows it
@@ -200,7 +200,7 @@ public class JobLifecycleFindings
 
     /// <summary>
     /// FZ3: a link reset cancels the codes of every channel (Processor.cs:1814-1859). A code that is in a handler then, here the Executed handler of
-    /// M24 waiting for an update (MCodeHandler.cs:1496), ends with an OperationCanceledException, which PipelineStackItem logs as "Failed to process
+    /// M24 waiting for an update (MCodeHandler.cs:1497), ends with an OperationCanceledException, which PipelineStackItem logs as "Failed to process
     /// code in stage Executed" at level Error (PipelineStackItem.cs:84-88). The same entry stood in the journal of ST1. Codes that are cancelled
     /// before their stage are dropped without a log entry (PipelineStackItem.cs:75-79)
     /// </summary>
