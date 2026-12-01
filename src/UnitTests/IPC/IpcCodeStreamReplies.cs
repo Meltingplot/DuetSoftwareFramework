@@ -109,10 +109,11 @@ public class IpcCodeStreamReplies
     {
         // With a buffer of one code each code waits for the previous one, so the replies come in order (CodeStream.cs:161-168, 212-219).
         // An empty line holds no code and gets no reply, a code without reply text gets an empty line (Executed.cs:153-156 makes an empty result "\n"),
-        // and a code that fails with an ArgumentException is reported as "Error: ..." (CodeStream.cs:195-197; FilePathResolver.cs:118 refuses drive 9).
+        // and a code that fails with an ArgumentException is reported as "Error: ..." (CodeStream.cs:248-260). fileread of a drive without a volume
+        // throws one (Functions.cs:112, FilePathResolver.cs:119), and the wiki says the command containing the fileread call is aborted (Gcode_meta_commands.md:499).
         // The failing code comes last, see FailedCodeKeepsTheReplyOfTheNextCode
         using Stream stream = await ConnectAsync(1);
-        await stream.WriteAsync("M7600 P1\n\n; comment\nM7600 P2\nM470 P\"9:/new\"\n");
+        await stream.WriteAsync("M7600 P1\n\n; comment\nM7600 P2\necho fileread(\"9:/new\", 0, 1, ',')\n");
         Assert.That(await stream.ReadLineAsync(), Is.EqualTo("M7600 P1"));
         Assert.That(await stream.ReadLineAsync(), Is.Empty);
         Assert.That(await stream.ReadLineAsync(), Is.EqualTo("M7600 P2"));
@@ -134,7 +135,7 @@ public class IpcCodeStreamReplies
         using Stream stream = await ConnectAsync(1);
         for (int i = 0; i < 50; i++)
         {
-            await stream.WriteAsync($"M470 P\"9:/new\"\nM7600 P{i}\n");
+            await stream.WriteAsync($"echo fileread(\"9:/new\", 0, 1, ',')\nM7600 P{i}\n");
             Assert.That(await stream.ReadLineAsync(), Is.EqualTo("Error: Invalid drive index"), $"Round {i}");
             Assert.That(await stream.ReadLineAsync(TimeSpan.FromSeconds(2)), Is.EqualTo($"M7600 P{i}"), $"Round {i}");
         }
@@ -143,7 +144,7 @@ public class IpcCodeStreamReplies
     [Test]
     public async Task MarlinClientsGetAnOkAfterAFailedCode()
     {
-        // In Marlin and NanoDLP emulation an error is followed by "ok" (CodeStream.cs:198-205)
+        // In Marlin and NanoDLP emulation an error is followed by "ok" (CodeStream.cs:253-257)
         using (await _host.Model.AccessReadWriteAsync())
         {
             _host.Model.Inputs[CodeChannel.USB]!.Compatibility = Compatibility.Marlin;
@@ -151,7 +152,7 @@ public class IpcCodeStreamReplies
         try
         {
             using Stream stream = await ConnectAsync(1, CodeChannel.USB);
-            await stream.WriteAsync("M470 P\"9:/new\"\n");
+            await stream.WriteAsync("echo fileread(\"9:/new\", 0, 1, ',')\n");
             Assert.That(await stream.ReadLineAsync(), Is.EqualTo("Error: Invalid drive index"));
             Assert.That(await stream.ReadLineAsync(), Is.EqualTo("ok"));
         }
