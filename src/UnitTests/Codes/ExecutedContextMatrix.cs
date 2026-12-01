@@ -158,6 +158,10 @@ public class ExecutedContextMatrix
         {
             return "When M0/M1 completes RRF has stopped the print (StopPrint in GCodes2.cpp:833 and :849), so a pause is refused (GCodes2.cpp:1378-1382)";
         }
+        if (code is "M0" or "M1" && origin != Origin.JobFile && nesting == Nesting.UpdateHeld)
+        {
+            return "M0/M1 from a channel other than File waits for a full update before it cancels the paused job (MCodeHandler.cs:114-116, FZ1), so its Executed handler cannot run while the update cycle is held";
+        }
         if (code is "M0" or "M1" && origin == Origin.JobFile && nesting == Nesting.FileAborted)
         {
             return "M0/M1 in the job file has closed the print file when it completes (StopPrint, GCodes2.cpp:833, GCodes.cpp:4972-4975), so an abort of all files of File finds none (GCodeBuffer.cpp:1207-1209)";

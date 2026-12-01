@@ -130,10 +130,11 @@ public class JobLifecycleFindings
     /// FZ1: the Executed handler of M24 from a channel other than File waits for an update before it resumes the job in DSF
     /// (MCodeHandler.cs:1480-1506), while RRF has resumed the print already (GCodes2.cpp:1258-1277, GCodes4.cpp:614-753). An M0 from another channel
     /// in that window finds DSF's job paused and cancels it (MCodeHandler.cs:94-139), but RRF refuses the M0 because the print is no longer paused
-    /// (GCodes2.cpp:835-869). RRF then prints on with no job in DSF, the same end state as ST1. The other case of FZ1, a pause that the handler's
-    /// resume undoes, lies inside the handler and has no deterministic repro; ReplayJobLifecycle with the input of seed 4, iteration 45 shows it
+    /// (GCodes2.cpp:835-869). RRF then prints on with no job in DSF, the same end state as ST1. Now the M0 handler also checks RRF's status for a paused
+    /// job, as RRF does (GCodes2.cpp:835-836), and refuses the M0. The other case of FZ1, a pause that the handler's resume undoes, lies inside the
+    /// handler and has no deterministic repro; ReplayJobLifecycle with the input of seed 4, iteration 45 shows it
     /// </summary>
-    [Test, Explicit("FZ1: M0 right after M24 cancels the job in DSF, while RRF has resumed the print and refuses the M0")]
+    [Test]
     public async Task M0RightAfterTheResumeKeepsTheJob()
     {
         await StartJobAsync("G1 X1\nG4 P1\nG1 X2\n");
@@ -145,10 +146,12 @@ public class JobLifecycleFindings
         Assert.That(await WaitForAsync(() => Firmware.PauseState == FakePauseState.NotPaused), Is.True, "RRF did not resume the print");
         Assert.That(Jobs.IsPaused, Is.True, "DSF resumed the job before its update cycle went on, the window of FZ1 is closed");
 
-        // M0 from Telnet: RRF refuses it, the print goes on
-        string m0 = await Host.ExecuteAsync("M0", CodeChannel.Telnet);
-        Assert.That(m0, Does.Contain("Pause the print before attempting to cancel it"));
+        // M0 from Telnet while DSF still has the job paused. The handler now waits for the held update cycle and then finds RRF printing. Without
+        // the check it cancels the job at once, so give it time to do that before the cycle goes on; the outcome with the check does not depend on it
+        Task<string> m0 = Host.StartCode("M0", CodeChannel.Telnet);
+        await Task.WhenAny(m0, Task.Delay(TimeSpan.FromSeconds(1)));
         Firmware.ReleaseObjectModelReplies();
+        Assert.That(await m0.WaitAsync(FakeFirmwareHost.DefaultTimeout), Does.Contain("Pause the print before attempting to cancel it"));
         Assert.That(await m24.WaitAsync(FakeFirmwareHost.DefaultTimeout), Is.EqualTo("Printing resumed\n"));
 
         // RRF prints on, so DSF must still have the job (I1)
