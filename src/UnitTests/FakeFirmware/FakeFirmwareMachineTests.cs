@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
@@ -783,13 +784,24 @@ public class FakeFirmwareMachineTests
             return elapsed == 100 * ticks || elapsed == 100 * (ticks - 1);
         }, FakeFirmwareHost.DefaultTimeout), Is.True, "Each pass of daemon.g did not move the clock on by its G4 P100");
 
-        // 10 s of motion: the second move waits until the clock has run 8 s of the first one
+        // 10 s of motion: the second move waits until the clock has run 8 s of the first one. The clock is taken when the fake processes each move,
+        // because daemon.g moves it on in the meantime
+        Dictionary<string, long> processed = [];
+        Firmware.OnCode("G1", code =>
+        {
+            if (code.Channel == CodeChannel.HTTP)
+            {
+                processed[code.ToString()] = Firmware.MachineClockMilliseconds;
+            }
+            return null;
+        });
         await Host.ExecuteAsync("G1 X100 F600");
-        long queued = Firmware.MachineClockMilliseconds;
         await Host.ExecuteAsync("G1 X0");
-        Assert.That(Firmware.MachineClockMilliseconds - queued, Is.InRange(8000, 8200), "The second move did not wait for room in the queue");
+        long first = processed.Single(entry => entry.Key.Contains("X100", StringComparison.Ordinal)).Value;
+        long second = processed.Single(entry => !entry.Key.Contains("X100", StringComparison.Ordinal)).Value;
+        Assert.That(second - first, Is.InRange(8000, 8100), "The second move did not wait for room in the queue");
         await Host.ExecuteAsync("G4 P0");
-        Assert.That(Firmware.MachineClockMilliseconds - queued, Is.GreaterThanOrEqualTo(20000), "G4 after a move did not wait for standstill");
+        Assert.That(Firmware.MachineClockMilliseconds - first, Is.GreaterThanOrEqualTo(20000), "G4 after a move did not wait for standstill");
         Assert.That(Firmware.GetUnemulated(), Is.Empty);
     }
 
