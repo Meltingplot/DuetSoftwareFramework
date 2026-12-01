@@ -172,7 +172,18 @@ public class MCodeHandler(
                             virtualDirectory = model.Directories.GCodes;
                         }
                     }
-                    string physicalDirectory = await filePathResolver.ToPhysicalAsync(virtualDirectory, cancellationToken: cancellationToken);
+
+                    // RRF lists nothing for a directory it cannot open and reports err 2 in JSON (GCodes2.cpp:1110-1130, RepRap.cpp:1413-1416).
+                    // A path that does not resolve to a directory of a volume is treated the same way
+                    string? physicalDirectory = null;
+                    try
+                    {
+                        physicalDirectory = await filePathResolver.ToPhysicalAsync(virtualDirectory, cancellationToken: cancellationToken);
+                    }
+                    catch (ArgumentException e)
+                    {
+                        logger.LogDebug(e, "Failed to resolve directory {Directory}", virtualDirectory);
+                    }
 
                     // Make sure to stay within limits if it is a request from the firmware
                     int maxSize = -1;
@@ -185,12 +196,13 @@ public class MCodeHandler(
                     int startAt = Math.Max(code.GetInt('R', 0), 0), type = code.GetInt('S', 0), maxItems = code.GetInt('C', -1);
                     if (type == 2)
                     {
-                        string json = FileLists.GetFiles(virtualDirectory, physicalDirectory, startAt, true, maxSize, maxItems, code.ExplicitLineNumber);
+                        // As FileLists does for a directory it cannot read (FileLists.cs:104-110, :255-261)
+                        string json = (physicalDirectory is null) ? "{\"err\":2}" : FileLists.GetFiles(virtualDirectory, physicalDirectory, startAt, true, maxSize, maxItems, code.ExplicitLineNumber);
                         return new Message(MessageType.Success, json);
                     }
                     if (type == 3)
                     {
-                        string json = FileLists.GetFileList(virtualDirectory, physicalDirectory, startAt, maxSize, maxItems, code.ExplicitLineNumber);
+                        string json = (physicalDirectory is null) ? "{\"err\":2}" : FileLists.GetFileList(virtualDirectory, physicalDirectory, startAt, maxSize, maxItems, code.ExplicitLineNumber);
                         return new Message(MessageType.Success, json);
                     }
 
@@ -212,7 +224,8 @@ public class MCodeHandler(
                     }
 
                     bool itemFound = false;
-                    foreach (string file in Directory.EnumerateFileSystemEntries(physicalDirectory).Order(StringComparer.Ordinal))
+                    IEnumerable<string> files = Directory.Exists(physicalDirectory) ? Directory.EnumerateFileSystemEntries(physicalDirectory) : [];
+                    foreach (string file in files.Order(StringComparer.Ordinal))
                     {
                         string filename = Path.GetFileName(file);
                         if (maxSize > 0 && result.Length + filename.Length + 3 > maxSize)
@@ -924,9 +937,10 @@ public class MCodeHandler(
             case 470:
                 if (await codeProcessor.FlushAsync(code, cancellationToken: cancellationToken))
                 {
-                    string path = code.GetString('P'), physicalPath = await filePathResolver.ToPhysicalAsync(path, cancellationToken: cancellationToken);
+                    string path = code.GetString('P');
                     try
                     {
+                        string physicalPath = await filePathResolver.ToPhysicalAsync(path, cancellationToken: cancellationToken);
                         Directory.CreateDirectory(physicalPath);
                         return new Message();
                     }
@@ -981,19 +995,20 @@ public class MCodeHandler(
             case 472:
                 if (await codeProcessor.FlushAsync(code, cancellationToken: cancellationToken))
                 {
-                    string path = code.GetString('P'), physicalPath = await filePathResolver.ToPhysicalAsync(path, cancellationToken: cancellationToken);
-                    if (await filePathResolver.IsVolumeRootAsync(physicalPath, cancellationToken))
-                    {
-                        return new Message(MessageType.Error, $"Cannot delete {path} because it is the root directory of a volume");
-                    }
-                    if (!Path.Exists(physicalPath))
-                    {
-                        // File.Delete does not fail if the file does not exist, but RRF does
-                        return new Message(MessageType.Error, $"Failed to delete file or directory {path}: file or directory not found");
-                    }
-
+                    string path = code.GetString('P');
                     try
                     {
+                        string physicalPath = await filePathResolver.ToPhysicalAsync(path, cancellationToken: cancellationToken);
+                        if (await filePathResolver.IsVolumeRootAsync(physicalPath, cancellationToken))
+                        {
+                            return new Message(MessageType.Error, $"Cannot delete {path} because it is the root directory of a volume");
+                        }
+                        if (!Path.Exists(physicalPath))
+                        {
+                            // File.Delete does not fail if the file does not exist, but RRF does
+                            return new Message(MessageType.Error, $"Failed to delete file or directory {path}: file or directory not found");
+                        }
+
                         if (Directory.Exists(physicalPath))
                         {
                             _ = code.TryGetBool('R', out bool recursive);
