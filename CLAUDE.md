@@ -15,6 +15,14 @@ Do not guess. This applies to everything: G-code semantics, parameters and repli
 
 If the code and the docs disagree, or neither covers the case, say so explicitly instead of filling the gap with an assumption.
 
+## Reuse
+
+Do not solve a problem a second time. Before writing new code (a helper, a wait, a parser, a test fixture, a fake firmware part, a fix), search DSF, the RRF fork and `src/UnitTests` for a solution that already exists.
+
+- If one exists, use it or extend it. Do not copy it with changes, and do not write a second version next to it.
+- If it cannot be used, say why in the commit or PR: name the existing solution (file and line) and the constraint that stops it.
+- If that constraint is a gap or a defect of the existing solution, fix it there and use it. If that does not fit into the same PR, record the duplication and the constraint in `design/open-findings.md`.
+
 ## Bug fixes
 
 Write fixes the way upstream (Christian Hammacher) would. Upstream usually fixes the same bug soon after us, and a fix built the same way merges cleanly or can be replaced by upstream's without surprises.
@@ -27,6 +35,7 @@ Write fixes the way upstream (Christian Hammacher) would. Upstream usually fixes
 6. Commit title `Fixed <symptom> [when <condition>]`, one body line per change, forum thread if there is one.
 7. Every fix comes with unit tests in fork-only files under `src/UnitTests`, so an upstream fix for the same bug can be checked against them.
 8. When upstream fixes the same bug, switch to upstream's fix. If a case is still broken, fix that case at its source; do not keep the old fork fix on top as a safety net.
+9. Model the unit that RRF has. When RRF treats several steps as one (for example one print over the files chained with M32), make them one unit in DSF too: one loop pass, one object, one end path. A flag carried from one pass or object to the next, or a second copy of an end or cleanup path, shows that DSF splits where RRF does not. Restructure instead of bridging the gap (#313).
 
 ## Git workflow
 
