@@ -450,6 +450,18 @@ public class JobProcessor : BackgroundService, IAsyncDiagnostics
     }
 
     /// <summary>
+    /// Check if the object model reports that RRF is pausing, i.e. running pause.g before it reports the pause
+    /// </summary>
+    /// <returns>Whether RRF is pausing</returns>
+    private async Task<bool> IsFirmwarePausingAsync()
+    {
+        using (await _model.AccessReadOnlyAsync(_lifetime.ApplicationStopping))
+        {
+            return _model.State.Status == MachineStatus.Pausing;
+        }
+    }
+
+    /// <summary>
     /// Print from the given file and send resulting codes to the specified channel
     /// </summary>
     /// <param name="file">File to read from</param>
@@ -634,6 +646,18 @@ public class JobProcessor : BackgroundService, IAsyncDiagnostics
                         // A pause deferred behind that wait executes the moment it completes and its pause
                         // notification trails the M400 reply on the link, so process past it before deciding
                         await _model.WaitForFullUpdateAsync(_lifetime.ApplicationStopping);
+
+                        // RRF reports a pause only once pause.g has run (GCodes4.cpp:584-599), so a pause that it takes after that wait is
+                        // still in progress while it reports pausing. Wait until it is done, and for one more update to process its notification
+                        if (await IsFirmwarePausingAsync())
+                        {
+                            do
+                            {
+                                await _model.WaitForFullUpdateAsync(_lifetime.ApplicationStopping);
+                            }
+                            while (await IsFirmwarePausingAsync());
+                            await _model.WaitForFullUpdateAsync(_lifetime.ApplicationStopping);
+                        }
                     }
                     catch (OperationCanceledException)
                     {

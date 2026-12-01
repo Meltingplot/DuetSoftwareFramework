@@ -166,9 +166,9 @@ public class JobLifecycleFindings
     /// channel that RRF takes after the M400 is still pausing when that update cycle ends. DSF sends PrintStopped and deselects the job
     /// (JobProcessor.cs:846-858); RRF only marks the print file finished, which a paused print does not act on (SbcInterface.cpp:584-613,
     /// GCodes.cpp:680-690), and ends up paused with a print that DSF has deselected. M24 is then refused by DSF (MCodeHandler.cs:295-314), where
-    /// RRF alone would resume the print and end it (GCodes.cpp:778-806)
+    /// RRF alone would resume the print and end it (GCodes.cpp:778-806). Fixed: DSF waits while RRF reports pausing (JobProcessor.DoFilePrint)
     /// </summary>
-    [Test, Explicit("FZ2: an M25 that RRF takes after the final M400 of the job leaves RRF paused with a print that DSF has finished and M24 cannot resume")]
+    [Test]
     public async Task PauseAtTheEndOfTheJobCanBeResumed()
     {
         await StartJobAsync("G1 X1\nG4 P1\nG1 X2\n", homed: true);
@@ -185,10 +185,11 @@ public class JobLifecycleFindings
         Assert.That(Firmware.WaitUntil(firmware => firmware.PauseState == FakePauseState.Pausing && firmware.GetCurrentCode(CodeChannel.HTTP)?.Text == "G4 P9",
             FakeFirmwareHost.DefaultTimeout), Is.True, "RRF did not run pause.g");
 
-        // The update cycle ends while RRF is still pausing: DSF counts the job as finished and sends PrintStopped
+        // The update cycle ends while RRF is still pausing. Without the fix DSF counts the job as finished then and sends PrintStopped
         Firmware.ReleaseObjectModelReplies();
-        Assert.That(Firmware.WaitUntil(firmware => firmware.GetReceivedRequests().Any(request => request.Request == SbcRequest.PrintStopped), FakeFirmwareHost.DefaultTimeout),
-            Is.True, "DSF did not end the job");
+        await Host.Model.WaitForFullUpdateAsync().WaitAsync(FakeFirmwareHost.DefaultTimeout);
+        await Host.Model.WaitForFullUpdateAsync().WaitAsync(FakeFirmwareHost.DefaultTimeout);
+        Assert.That(Firmware.GetReceivedRequests().Any(request => request.Request == SbcRequest.PrintStopped), Is.False, "DSF ended the job while RRF was pausing");
 
         // pause.g ends, RRF is paused
         Release(9);
