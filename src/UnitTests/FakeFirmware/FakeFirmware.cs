@@ -53,7 +53,8 @@ namespace UnitTests.FakeFirmware;
 /// and with <see cref="EmulatePrinting"/> the print codes M0, M1, M2, M23, M24, M25, M25.1, M26, M32, M37 P, M226 and M601: pause.g and resume.g only
 /// when all axes are homed, deferred pauses while the print file runs a macro, the pausing and resuming states, PrintPaused with the file positions and
 /// the reason, PrintStopped, the end of a print (resurrect.g, stop.g), cancelling a paused or held print (cancel.g or stop.g), simulating a file and
-/// the print states of state.status.
+/// the print states of state.status. The pause positions and the M25 reason of upstream 98f07e791 (in the RRF fork from 2943dcaab) are followed: the
+/// job file position at the start of a print and after an asynchronous pause, and M25 in the print file pausing with reason gcode.
 /// Not emulated: file requests other than those, motion and positions (the pause coordinates come from move.axes[].userPosition), heaters, M600, the
 /// resume file (SaveResumeInfo), restartable macros, a forked File2 stream (M606), the simulation modes of M37 S, the voltage monitor, timeouts, the
 /// binary protocol and its transfer buffer limits. Codes without a test handler succeed with an empty reply

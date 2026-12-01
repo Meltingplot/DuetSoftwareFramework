@@ -20,7 +20,7 @@ using Code = DuetControlServer.Commands.Code;
 namespace UnitTests.Fuzz;
 
 /// <summary>
-/// Minimal repros of the findings FZ1 to FZ9 of the job lifecycle fuzz (<see cref="JobLifecycleFuzz"/>), section "Found by the job lifecycle fuzz
+/// Minimal repros of the findings FZ1 to FZ10 of the job lifecycle fuzz (<see cref="JobLifecycleFuzz"/>), section "Found by the job lifecycle fuzz
 /// (U7, 2026-12-01)" of design/open-findings.md. Each test expects the behaviour that the finding misses and fails while the finding is open; all
 /// of them deterministically except the one of FZ7, see there. The fuzz excludes the sequences of each open finding, see the FZ comments in
 /// <see cref="JobLifecycleRun"/>
@@ -444,6 +444,35 @@ public class JobLifecycleFindings
         Assert.That(Firmware.GetSentPackets().Any(packet => packet.Request == FirmwareRequest.Message && packet.Text.StartsWith("File fz9.g selected for printing", StringComparison.Ordinal)),
             Is.True, "RRF never completed the M32 of the job file, but DSF went on with fz9.g");
         IReadOnlyList<JobInvariantViolation> violations = await Invariants.CheckEndChainedAsync(JobFile, job.IndexOf("M32", StringComparison.Ordinal), "fz9.g");
+        Assert.That(violations, Is.Empty, string.Join("\n", violations));
+    }
+
+    /// <summary>
+    /// FZ10, fixed in RRF by upstream 98f07e791, which the fake firmware follows: StartPrinting sets the position of the binary parser to the start of the
+    /// new print (GCodes.cpp:4083-4085 at RRF 2943dcaab). Before, StartNewFile left the position of the M32 in the old file there (GCodeBuffer.cpp:422-430
+    /// at 00da63feb), a pause before RRF had started the first code of the chained file reported it, and DSF rewound the chained file to that byte. DSF
+    /// holds the first code of the chained file until RRF has paused. Fails without the fake following 98f07e791: the pause reports the byte of the M32,
+    /// which is past the end of the chained file, and DSF ends the print without its codes
+    /// </summary>
+    [Test]
+    public async Task PauseBeforeTheFirstCodeOfAChainedFileResumesItFromItsStart()
+    {
+        TaskCompletionSource held = new(TaskCreationOptions.RunContinuationsAsynchronously), release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        const string job = "G1 X1\nG4 P1\nM32 \"fz10.g\"\n";
+        await StartJobAsync(job, configureServices: services => services.AddKeyedSingleton<ICodeHandler>(Keys.GCodes, (provider, _) => new HoldingCodeHandler(
+            ActivatorUtilities.CreateInstance<GCodeHandler>(provider), code => code.Channel == CodeChannel.File && code.ToString() == "G1 Y1", held, release.Task)));
+        System.IO.File.WriteAllText(Path.Combine(Host.BaseDirectory, "gcodes", "fz10.g"), "G1 Y1\nG1 Y2\n");
+
+        Release(1);
+        Assert.That(await Task.WhenAny(held.Task, Task.Delay(FakeFirmwareHost.DefaultTimeout)), Is.SameAs(held.Task), "DSF did not start the chained file");
+        await PauseAsync();
+        Assert.That(Firmware.GetSentPackets().Single(packet => packet.Request == FirmwareRequest.PrintPaused).FilePosition, Is.EqualTo(0u),
+            "The pause did not report the start of the chained file");
+
+        release.SetResult();
+        Assert.That(await Host.ExecuteAsync("M24"), Is.EqualTo("Printing resumed\n"));
+        Assert.That(await WaitForAsync(() => !Jobs.IsFileSelected), Is.True, "The print did not end");
+        IReadOnlyList<JobInvariantViolation> violations = await Invariants.CheckEndChainedAsync(JobFile, job.IndexOf("M32", StringComparison.Ordinal), "fz10.g");
         Assert.That(violations, Is.Empty, string.Join("\n", violations));
     }
 }

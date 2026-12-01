@@ -383,7 +383,7 @@ public sealed record JobLifecycleSequence(bool BufferOne, bool Homed, bool Pause
         // - TK3 (M260/M261 with V can leave the new local variable untracked): no M260 or M261 anywhere
         // - TK4 (M37 P in a job file is dropped before it reaches RRF): no M37
         // The other findings of this fuzz depend on the state when a step is due, so JobLifecycleRun keeps them out: it skips or holds back the steps
-        // of FZ1, FZ2, FZ4, FZ5, FZ7 and FZ10, accepts the log entries of FZ3 and the replies of FZ8 (see the remarks of JobLifecycleFuzz)
+        // of FZ1, FZ2, FZ4, FZ5 and FZ7, accepts the log entries of FZ3 and the replies of FZ8 (see the remarks of JobLifecycleFuzz)
 
         // The job starts with a move and a gate, so that the first step finds the print running. A stop code is rare, because it ends the job early.
         // An M32 of a second file ends the job file as well, but the print goes on with the second file

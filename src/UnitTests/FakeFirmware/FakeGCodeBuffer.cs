@@ -457,6 +457,30 @@ internal sealed class FakeGCodeBuffer(CodeChannel channel)
     public void SavePrintingFilePosition() => PrintFilePositionAtMacroStart = GetParserFilePosition();
 
     /// <summary>
+    /// Set the file position that a pause reports until DSF sends the next code, see GCodeBuffer::SetSbcJobFilePosition (GCodeBuffer.cpp:1599-1610 at
+    /// RRF 2943dcaab, from upstream 98f07e791). It changes the header of the binary parser only (BinaryParser::SetFilePosition, BinaryParser.cpp:793-807)
+    /// </summary>
+    /// <param name="position">File position or null for noFilePosition</param>
+    public void SetSbcJobFilePosition(long? position)
+    {
+        if (_isBinary && _hasBinaryHeader)
+        {
+            _binaryFilePosition = position;
+        }
+    }
+
+    /// <summary>
+    /// Drop the code in the buffer because DSF replays the print file from a position, see GCodeBuffer::RestartFrom in SBC mode (GCodeBuffer.cpp:1584-1597
+    /// at RRF 2943dcaab, from upstream 98f07e791): a pause before the first code from there arrives reports this position again
+    /// </summary>
+    /// <param name="position">File position or null for noFilePosition</param>
+    public void RestartFrom(long? position)
+    {
+        SetSbcJobFilePosition(position);
+        Init();
+    }
+
+    /// <summary>
     /// Mark the frames that run the print file as finished, see GCodeBuffer::SetPrintFinished (GCodeBuffer.cpp:1312-1328)
     /// </summary>
     public void SetPrintFinished()

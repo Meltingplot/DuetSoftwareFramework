@@ -5,6 +5,10 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using DuetAPI;
+using DuetAPI.Commands;
+using DuetAPI.ObjectModel;
+using DuetControlServer.Codes;
+using DuetControlServer.Codes.Handlers;
 using DuetControlServer.Files;
 using DuetControlServer.Link;
 using DuetControlServer.Link.Protocol.FirmwareRequests;
@@ -55,9 +59,11 @@ public class FakeFirmwarePrintingTests
     /// has finished and a held code stops the job
     /// </summary>
     /// <param name="homed">Whether to home all axes first (G1 H1, see FakeGCodes.HandleCode)</param>
-    private async Task StartAsync(bool homed = true)
+    /// <param name="configureServices">Optional change of the services of DCS</param>
+    private async Task StartAsync(bool homed = true, Action<IServiceCollection>? configureServices = null)
     {
-        _host = await FakeFirmwareHost.StartAsync(configureFirmware: firmware => firmware.EmulatePrinting = true, configureSettings: settings => settings.BufferedPrintCodes = 1);
+        _host = await FakeFirmwareHost.StartAsync(configureFirmware: firmware => firmware.EmulatePrinting = true, configureSettings: settings => settings.BufferedPrintCodes = 1,
+            configureServices: configureServices);
         _invariants = JobInvariants.Attach(Host);
         if (homed)
         {
@@ -248,11 +254,14 @@ public class FakeFirmwarePrintingTests
 
     /// <summary>
     /// M226 in the job file pauses synchronously with reason gcode at the position of the M226 (GCodes2.cpp:1331-1361, GCodes.cpp:1179-1238). DSF ignores
-    /// that position for this reason (LinkService.cs:1040-1043), so the job goes on after the M226. M226 P0 skips pause.g (pausing2, GCodes2.cpp:1351-1356)
+    /// that position for this reason (LinkService.cs:1040-1043), so the job goes on after the M226. M226 P0 skips pause.g (pausing2, GCodes2.cpp:1351-1356).
+    /// M25 in the job file does the same since upstream 98f07e791 (GCodes2.cpp:1383-1390 at RRF 2943dcaab). With reason user, as before, DSF went back to
+    /// the M25 and sent it again, so the print paused again after every resume
     /// </summary>
     [TestCase("M226", "pause.g")]
     [TestCase("M226 P0", null)]
     [TestCase("M601", "pause.g")]
+    [TestCase("M25", "pause.g")]
     public async Task M226InTheJobFilePausesWithReasonGCode(string pauseCode, string? pauseMacro)
     {
         await StartAsync();
@@ -274,6 +283,53 @@ public class FakeFirmwarePrintingTests
         // pause.g runs on File, nested in the job file
         string[] expected = (pauseMacro is null) ? ["G1 X1", pauseCode, "G1 X2", "M400"] : ["G1 X1", pauseCode, "M118 S\"pause\"", "G1 X2", "M400"];
         Assert.That(ExecutedCodes(CodeChannel.File), Is.EqualTo(expected));
+        Assert.That(SentPackets(Request.PrintPaused), Has.Length.EqualTo(1), "The print paused again");
+        await Invariants.AssertEndAsync("job.g");
+    }
+
+    /// <summary>
+    /// An asynchronous pause in SBC mode sets the job file position to the position it reports (RestartFrom, GCodes.cpp:1343-1348 and GCodeBuffer.cpp:1584-1610
+    /// at RRF 2943dcaab, from upstream 98f07e791), so a second pause before DSF has sent the next code reports that position again. Before, the binary
+    /// parser kept the position of the last code it had received, here G4 P10 at byte 0 of the macro, which the first pause had dropped with the macro
+    /// (GCodes.cpp:1306-1331 at 2943dcaab). The default pause of a filament error pops the macro of the job (GCodes4.cpp:1988-2003 at RRF 00da63feb), and DSF holds the
+    /// M98 that it sends again after the resume until RRF has paused a second time. Fails without the fake following 98f07e791: the second pause reports
+    /// byte 0, and DSF prints the job from its start again
+    /// </summary>
+    [Test]
+    public async Task SecondPauseBeforeTheNextCodeReportsThePositionOfTheFirst()
+    {
+        TaskCompletionSource held = new(TaskCreationOptions.RunContinuationsAsynchronously), release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool holdM98 = false;
+        await StartAsync(configureServices: services => services.AddKeyedSingleton<ICodeHandler>(Keys.MCodes, (provider, _) => new HoldingCodeHandler(
+            ActivatorUtilities.CreateInstance<MCodeHandler>(provider),
+            code => Volatile.Read(ref holdM98) && code.Channel == CodeChannel.File && code.Type == CodeType.MCode && code.MajorNumber == 98, held, release.Task)));
+        Host.WriteMacro("pause.g", "M118 S\"pause\"\n");
+        Host.WriteMacro("resume.g", "M118 S\"resume\"\n");
+        Host.WriteMacro("sub.g", "G4 P10\nG1 X5\n");
+        HoldCode("G4");
+        const string content = "G1 X1\nM98 P\"sub.g\"\nG1 X2\n";
+        uint macroCall = (uint)content.IndexOf("M98", StringComparison.Ordinal);
+        await StartJobAsync(content);
+        Assert.That(WaitForFirmware(firmware => firmware.GetCurrentCode(CodeChannel.File)?.Text == "G4 P10"), Is.True, "The job did not run its macro");
+
+        Assert.That(Firmware.RaiseEvent(FakeEventType.FilamentError, 0), Is.True);
+        Assert.That(await WaitForAsync(() => Jobs.IsPaused && Firmware.PauseState == FakePauseState.Paused), Is.True, "The filament error did not pause the job");
+        Assert.That(SentPackets(Request.PrintPaused).Single().FilePosition, Is.EqualTo(macroCall), "The first pause did not report the macro call");
+        await Invariants.AssertStepAsync("paused by a filament error in a macro");
+
+        Volatile.Write(ref holdM98, true);
+        Assert.That(await Host.ExecuteAsync("M24"), Is.EqualTo("Printing resumed\n"));
+        Assert.That(await Task.WhenAny(held.Task, Task.Delay(FakeFirmwareHost.DefaultTimeout)), Is.SameAs(held.Task), "DSF did not send the macro call again");
+        Assert.That(await Host.ExecuteAsync("M25"), Does.StartWith("Printing paused at"));
+        Assert.That(await WaitForAsync(() => Jobs.IsPaused && Firmware.PauseState == FakePauseState.Paused), Is.True, "The M25 did not pause the job");
+        Assert.That(SentPackets(Request.PrintPaused).Last().FilePosition, Is.EqualTo(macroCall), "The second pause did not report the position of the first");
+        await Invariants.AssertStepAsync("paused by M25 before the next code");
+
+        release.SetResult();
+        Release();
+        Assert.That(await Host.ExecuteAsync("M24"), Is.EqualTo("Printing resumed\n"));
+        await WaitForEndOfPrintAsync();
+        Assert.That(ExecutedCodes(CodeChannel.File).Count(code => code == "G1 X1"), Is.EqualTo(1), "DSF printed the job from its start again");
         await Invariants.AssertEndAsync("job.g");
     }
 

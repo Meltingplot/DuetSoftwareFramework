@@ -366,6 +366,11 @@ internal sealed partial class FakeGCodes
             FileOffsetToPrint = 0;
         }
 
+        // A pause before DSF sends the first code of this print reports the position it starts from, not that of the last code of the previous print
+        // (GCodes.cpp:4083-4085 at RRF 2943dcaab, from upstream 98f07e791, FZ10 in design/open-findings.md)
+        FakeGCodeBuffer fileGb = this[CodeChannel.File];
+        fileGb.SetSbcJobFilePosition(FileOffsetToPrint);
+
         // PrintMonitor::StartedPrint (PrintMonitor.cpp:346-351) and FileGCode()->StartNewFile (GCodes.cpp:4080-4082). "Started printing file" is a
         // MessageF(LogWarn), which does not go to the SBC (GCodes.cpp:4083, Platform.cpp:3270-3282)
         IsPrinting = true;
@@ -375,7 +380,6 @@ internal sealed partial class FakeGCodes
         {
             StartPrintingMachine(fromStart);
         }
-        FakeGCodeBuffer fileGb = this[CodeChannel.File];
         fileGb.StartNewFile(_fileNameBeingPrinted ?? string.Empty);
         if (!fromStart)
         {
@@ -614,7 +618,9 @@ internal sealed partial class FakeGCodes
         }
         if (gb.IsFileChannel)
         {
-            return DoSynchronousPause(gb, code, PrintPausedReason.User, FakeMachineState.MachineStateKind.Pausing1)
+            // Reported like M226, else DSF goes back to the position of this code and sends it again (GCodes2.cpp:1383-1390 at RRF 2943dcaab, from
+            // upstream 98f07e791; before, M25 in the job file paused the print again after every resume)
+            return DoSynchronousPause(gb, code, PrintPausedReason.GCode, FakeMachineState.MachineStateKind.Pausing1)
                 ? HandleResult(gb, CodeResult.Ok, string.Empty) : ActResult.NotFinished;
         }
 
@@ -725,7 +731,9 @@ internal sealed partial class FakeGCodes
     /// <summary>
     /// Pause because of a code from another channel or an event, see GCodes::DoAsynchronousPause (GCodes.cpp:1243-1410). There is no motion, so no move
     /// is skipped: the position of each print file channel is its printing file position, the one before its macro while one runs. Its macros are popped
-    /// without telling DSF and its code is dropped (Init) in SBC mode. The resume file (SaveResumeInfo) and the wait for temperatures are not emulated
+    /// without telling DSF, and in SBC mode its code is dropped and that position becomes its job file position (RestartFrom, GCodes.cpp:1343-1348 at RRF
+    /// 2943dcaab, from upstream 98f07e791), so a second pause before DSF sends the next code reports it again. The resume file (SaveResumeInfo) and the
+    /// wait for temperatures are not emulated
     /// </summary>
     /// <returns>Whether the pause has started, false if the movement lock is taken</returns>
     private bool DoAsynchronousPause(FakeGCodeBuffer gb, FakeCode? code, PrintPausedReason reason, FakeMachineState.MachineStateKind newState)
@@ -748,7 +756,7 @@ internal sealed partial class FakeGCodes
             {
                 fgb.PopState(false);
             }
-            fgb.Init();
+            fgb.RestartFrom(positions[i]);
             UnlockAll(fgb);
         }
         SavePauseCoordinates();
