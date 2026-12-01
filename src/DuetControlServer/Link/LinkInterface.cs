@@ -558,14 +558,15 @@ public sealed partial class LinkInterface(
     /// Abort all files in RRF on the given channel asynchronously
     /// </summary>
     /// <param name="channel">Channel where all the files have been aborted</param>
-    /// <param name="cancellationToken">Optional cancellation token</param>
+    /// <param name="cancellationToken">Optional cancellation token for the wait for the channel. Once started, the abort runs to its end under the lock
+    /// of the channel, because it cancels the token of the file it aborts, which is the token that abort passes here</param>
     /// <returns>Asynchronous task</returns>
     /// <exception cref="InvalidOperationException">Not connected over SPI</exception>
     public async Task AbortAllAsync(CodeChannel channel, CancellationToken cancellationToken = default)
     {
         using (await channels[channel].LockAsync(cancellationToken))
         {
-            await channels[channel].AbortAllFilesAsync().WaitAsync(cancellationToken);
+            await channels[channel].AbortAllFilesAsync();
         }
     }
 
