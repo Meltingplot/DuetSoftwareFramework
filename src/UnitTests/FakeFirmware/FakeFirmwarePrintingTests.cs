@@ -278,6 +278,39 @@ public class FakeFirmwarePrintingTests
     }
 
     /// <summary>
+    /// RRF closes pause.g in one spin of File and reports the pause in the next one (GCodes.cpp:806-828, :656-659, GCodes4.cpp:584-599), and its SBC
+    /// task can exchange data in between. With BreakAfterMacroFileClosed the fake firmware delivers MacroFileClosed in one transfer and holds the next
+    /// one, which carries PrintPaused, until ReleaseTransfers
+    /// </summary>
+    [Test]
+    public async Task PrintPausedCanFollowTheCloseOfPauseGInALaterTransfer()
+    {
+        await StartAsync();
+        Host.WriteMacro("pause.g", "G4 P10\n");
+        HoldCode("G4");
+        await StartJobAsync("G1 X1\nM226\nG1 X2\n");
+        Assert.That(WaitForFirmware(firmware => firmware.PauseState == FakePauseState.Pausing && firmware.GetCurrentCode(CodeChannel.File)?.Text == "G4 P10"),
+            Is.True, "RRF did not run pause.g");
+
+        Firmware.BreakAfterMacroFileClosed(CodeChannel.File);
+        Release();
+        Assert.That(WaitForFirmware(firmware => firmware.IsTransferHeld), Is.True, "The transfers were not held");
+        FakePacket closed = SentPackets(Request.MacroFileClosed).Last(packet => packet.Channel == CodeChannel.File);
+        Assert.That(Firmware.PauseState, Is.EqualTo(FakePauseState.Paused), "RRF did not take the next step of File after the transfer");
+        Assert.That(SentPackets(Request.PrintPaused), Is.Empty, "PrintPaused went out with the close of pause.g");
+
+        Firmware.ReleaseTransfers();
+        Assert.That(await WaitForAsync(() => Jobs.IsPaused), Is.True, "DSF did not pause the job");
+        Assert.That(SentPackets(Request.PrintPaused).Single().Transfer, Is.GreaterThan(closed.Transfer));
+        await Invariants.AssertStepAsync("paused by M226");
+
+        Assert.That(await Host.ExecuteAsync("M24"), Is.EqualTo("Printing resumed\n"));
+        await WaitForEndOfPrintAsync();
+        Assert.That(ExecutedCodes(CodeChannel.File), Is.EqualTo(new[] { "G1 X1", "M226", "G4 P10", "G1 X2", "M400" }));
+        await Invariants.AssertEndAsync("job.g");
+    }
+
+    /// <summary>
     /// M25 from a macro of another channel pauses like one from HTTP: pause.g runs on that channel, nested in the macro (GCodes2.cpp:1403-1406)
     /// </summary>
     [Test]
@@ -320,9 +353,11 @@ public class FakeFirmwarePrintingTests
         await Task.Delay(200);
         Assert.That(m25.IsCompleted, Is.False, "M25 completed before the job file took the deferred pause");
         Assert.That(Firmware.PauseState, Is.EqualTo(FakePauseState.NotPaused));
+        Assert.That(Firmware.IsDeferredPausePending, Is.True);
 
         Release();
         Assert.That(await m25.WaitAsync(FakeFirmwareHost.DefaultTimeout), Is.EqualTo("\n"));
+        Assert.That(Firmware.IsDeferredPausePending, Is.False);
         Assert.That(await WaitForAsync(() => Jobs.IsPaused), Is.True);
         FakePacket paused = SentPackets(Request.PrintPaused).Single();
         Assert.That(paused.FilePosition, Is.EqualTo(Consts.NoFilePosition));
