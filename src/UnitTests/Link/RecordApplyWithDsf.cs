@@ -69,7 +69,7 @@ public class RecordApplyWithDsf
         }
         Step(host);
         host.Firmware.FailBufferLocks(CodeChannel.HTTP, 5);
-        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP);
+        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP, false);
         Task<string> next = host.StartCode("G4 P2");
         host.Firmware.ReleaseTransfers();
         await IgnoreCancellation(m98);
@@ -110,7 +110,7 @@ public class RecordApplyWithDsf
             services.AddKeyedSingleton<ICodeHandler>(Keys.MCodes, (provider, _) => new HoldingMCodeHandler(ActivatorUtilities.CreateInstance<MCodeHandler>(provider), release.Task)));
         host.Firmware.PassCodeToSbc(CodeChannel.Aux, "M111 P-1");
         Assert.That(host.Firmware.WaitUntil(firmware => firmware.GetSentPackets().Any(packet => packet.Request == FirmwareRequest.DoCode), Timeout), Is.True);
-        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.Aux);
+        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.Aux, false);
         Assert.That(host.Firmware.WaitUntil(firmware => firmware.GetReceivedRequests().Any(request => request.Request == SbcRequest.InvalidateChannel), Timeout), Is.True);
 
         bool idle = host.Firmware.WaitUntil(firmware => firmware.IsIdle(CodeChannel.Aux), TimeSpan.FromSeconds(free ? 10 : 1));
@@ -140,7 +140,7 @@ public class RecordApplyWithDsf
         // The next code waits in DSF before InvalidateChannel goes out. Else the final reply of M291 can come before DSF has sent G4 P5 (UT2), and DSF
         // logs it as an out-of-order reply (Processor.HandleReply)
         HoldTransfers(host);
-        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP);
+        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP, false);
         await IgnoreCancellation(box);
         Task<string> next = host.StartCode("G4 P5");
         Stopwatch stopwatch = Stopwatch.StartNew();
@@ -168,7 +168,7 @@ public class RecordApplyWithDsf
         host.WriteMacro("daemon.g", "G4 P1\n");
         HoldTransfers(host);
         host.Firmware.RequestMacro(CodeChannel.Daemon, "daemon.g");
-        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.Daemon);
+        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.Daemon, false);
         host.Firmware.ReleaseTransfers();
 
         Task<string> probe = host.StartCode("G4 P2", CodeChannel.Daemon);

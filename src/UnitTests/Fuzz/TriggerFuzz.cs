@@ -353,7 +353,7 @@ public class TriggerFuzz
                     // Like GCodeExecutionFuzz.ResetAsync and the cancel of a job
                     if (jobs.IsFileSelected)
                     {
-                        await link.AbortAllAsync(CodeChannel.File);
+                        await link.AbortAllAsync(CodeChannel.File, false);
                         using (await jobs.LockAsync())
                         {
                             jobs.Abort();
@@ -537,7 +537,7 @@ public class TriggerFuzz
         Step(host);
 
         // DSF aborts the channel before it reads the request that is on its way
-        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP);
+        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP, false);
         host.Firmware.ReleaseTransfers();
         try
         {
@@ -576,7 +576,7 @@ public class TriggerFuzz
         {
             Step(host);
         }
-        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP);
+        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP, false);
         host.Firmware.ReleaseTransfers();
         try
         {
@@ -633,7 +633,7 @@ public class TriggerFuzz
     /// </summary>
     private static async Task AbortAndCheckChannelAsync(FakeFirmwareHost host, Task<string> m98)
     {
-        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP);
+        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP, false);
         Assert.That(DsfStackDepth(host, CodeChannel.HTTP), Is.EqualTo(1), "The abort left the macro on the stack of DSF");
         host.Firmware.ReleaseTransfers();
         try
@@ -725,7 +725,7 @@ public class TriggerFuzz
         }
         Step(host);
         host.Firmware.FailBufferLocks(CodeChannel.HTTP, 1);
-        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP);
+        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP, false);
         return m98;
     }
 
@@ -804,7 +804,7 @@ public class TriggerFuzz
         host.WriteMacro("trigger5.g", "G4 P90006\n");
         host.Firmware.HoldTransfers();
         Assert.That(host.Firmware.WaitUntil(firmware => firmware.IsTransferHeld, Timeout), Is.True, "The transfers were not held");
-        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.Trigger);
+        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.Trigger, false);
         for (int i = 0; i < 10 && InvalidateChannelTransfers(host, CodeChannel.Trigger).Length == 0; i++)
         {
             Step(host);
@@ -868,7 +868,7 @@ public class TriggerFuzz
         Step(host);
 
         // DSF aborts HTTP, and the next code waits in DSF at least until InvalidateChannel has gone out (Processor.Spin)
-        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP);
+        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP, false);
         Task<string> next = host.StartCode("G4 P2");
         host.Firmware.ReleaseTransfers();
         try
@@ -928,7 +928,7 @@ public class TriggerFuzz
     private static async Task<string> AbortWhileM400RunsAsync(FakeFirmwareHost host, ManualResetEventSlim release, Task<string> started)
     {
         Assert.That(host.Firmware.WaitUntil(firmware => firmware.GetCurrentCode(CodeChannel.HTTP)?.Text == "M400", Timeout), Is.True, "M400 did not start");
-        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP);
+        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP, false);
         Assert.That(host.Firmware.WaitUntil(firmware => firmware.GetReceivedRequests().Any(request => request.Request == SbcRequest.InvalidateChannel), Timeout), Is.True,
             "RRF did not get the abort");
         try

@@ -237,7 +237,7 @@ public class EmergencyStopEpoch
         // the next first packet carries the marker
         await using FakeFirmwareHost host = await FakeFirmwareHost.StartAsync();
         await host.ExecuteAsync("G4 P1");
-        await Link(host).AbortAllAsync(CodeChannel.HTTP);
+        await Link(host).AbortAllAsync(CodeChannel.HTTP, false);
         await host.ExecuteAsync("G4 P2");
         Assert.That(Epoch(host, CodeChannel.HTTP), Is.EqualTo(1));
         Hold(host);

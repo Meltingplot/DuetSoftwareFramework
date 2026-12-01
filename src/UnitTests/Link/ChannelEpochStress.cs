@@ -603,7 +603,7 @@ public class ChannelEpochStress
         private async Task AbortAsync(CodeChannel channel)
         {
             Counters.Aborts++;
-            await _host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(channel).WaitAsync(Timeout);
+            await _host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(channel, false).WaitAsync(Timeout);
         }
 
         private void Hold(int id)

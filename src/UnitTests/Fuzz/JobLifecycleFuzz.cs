@@ -62,10 +62,10 @@ namespace UnitTests.Fuzz;
 /// <see cref="JobLifecycleFindings"/>: FZ1 (b) - M25 waits until DSF's pause state no longer lags behind RRF's; FZ2 - no M25 once the job can end;
 /// FZ8 - an M25 whose pause.g ends with abort may reply "";
 /// FZ3 - the error entries of cancelled codes are accepted (codes of a macro whose stack level has gone, and after a link reset codes cancelled in
-/// their handler); FZ4 (RRF) - no default event pause while a deferred pause may be pending or the job file could run into a macro; FZ5 - a macro
-/// with abort does not share its channel with another step; FZ7 (RRF) - no lost connection while a pause sequence runs. FZ6 and FZ9 are fixed, so the
-/// stop code and the M32 of the job may follow a macro and pauses may drop them. FZ10 is fixed in RRF (upstream 98f07e791), which the fake firmware
-/// follows, so pauses may also come between the M32 and the first code of the second file.
+/// their handler); FZ4 (RRF) - no default event pause while a deferred pause may be pending or the job file could run into a macro; FZ7 (RRF) - no
+/// lost connection while a pause sequence runs. FZ6 and FZ9 are fixed, so the stop code and the M32 of the job may follow a macro and pauses may drop
+/// them. FZ10 is fixed in RRF (upstream 98f07e791), which the fake firmware follows, so pauses may also come between the M32 and the first code of the
+/// second file. FZ5 is fixed, so a macro with abort may share its channel with other steps.
 /// </para>
 /// <para>
 /// Size: <see cref="JobLifecycle"/> runs <see cref="Fuzzer.Scale"/>(<see cref="InputsAtDefault"/>) inputs for DSF_FUZZ_SEED (default 1), like the
@@ -578,14 +578,6 @@ internal sealed class JobLifecycleRun(JobLifecycleSequence input) : IAsyncDispos
         if (step.Origin is LifecycleOrigin.Event or LifecycleOrigin.EventDefault && !await WaitForRunningAsync(r => r.IsEvent))
         {
             Trace($"step {index} {step}: skipped, another event runs");
-            return null;
-        }
-        if ((step.Suffix == LifecycleSuffix.Abort && !await WaitForRunningAsync(r => r.Channel == channel)) ||
-            !await WaitForRunningAsync(r => r.Channel == channel && r.Step.Suffix == LifecycleSuffix.Abort))
-        {
-            // FZ5 (design/open-findings.md): an abort in a macro also cancels the codes that other requests have queued on its channel
-            // (Processor.cs:1018-1021, :1768-1804), which RRF would run (GCodes.cpp:3708-3724)
-            Trace($"step {index} {step}: skipped, an abort could cancel a code of another step on {channel} (FZ5)");
             return null;
         }
         if (step.Origin == LifecycleOrigin.EventDefault &&

@@ -80,7 +80,7 @@ public class ChannelEpochWithDsf
         host.WriteMacro("epoch.g", "G4 P1\necho global.epochTest\nset global.epochTest = 1\n");
         await host.ExecuteAsync("global epochTest = 0");
         await host.ExecuteAsync("M98 P\"epoch.g\"");
-        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP);
+        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP, false);
         await host.ExecuteAsync("M98 P\"epoch.g\"");
 
         FakeSbcRequest[] requests = [.. host.Firmware.GetReceivedRequests().Where(request => request.Channel == CodeChannel.HTTP && ChannelRequests.Contains(request.Request))];
@@ -102,7 +102,7 @@ public class ChannelEpochWithDsf
         // channel and carries the marker alone. A restart of RRF that DSF notices ends the connection, resets the epochs and arms the marker again
         await using FakeFirmwareHost host = await FakeFirmwareHost.StartAsync();
         await host.ExecuteAsync("G4 P1");
-        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP);
+        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP, false);
         await host.ExecuteAsync("G4 P2");
         FakeSbcRequest first = host.Firmware.GetReceivedRequests()[0];
         Assert.That(first.Request, Is.EqualTo(SbcRequest.GetObjectModel));
@@ -204,7 +204,7 @@ public class ChannelEpochWithDsf
         // once the evaluation waits for its transfer, so that it is the next request that asks for the buffer
         await using FakeFirmwareHost host = await FakeFirmwareHost.StartAsync();
         await host.ExecuteAsync("G4 P1");
-        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP);
+        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP, false);
         await host.ExecuteAsync("global resent = 2");
         int before = host.Firmware.GetReceivedRequests().Count(request => request.Request == SbcRequest.EvaluateExpression);
         host.Firmware.HoldTransfers();
@@ -237,7 +237,7 @@ public class ChannelEpochWithDsf
         });
         Task<string> running = host.StartCode("G4 P5");
         Assert.That(host.Firmware.WaitUntil(firmware => firmware.GetCurrentCode(CodeChannel.HTTP)?.Text == "G4 P5", Timeout), Is.True);
-        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP);
+        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP, false);
         await IgnoreCancellation(running);
         Task<string> next = host.StartCode("G4 P6");
         Assert.That(host.Firmware.WaitUntil(firmware => firmware.GetReceivedCodes(CodeChannel.HTTP).Any(code => code.Text == "G4 P6"), Timeout), Is.True);
@@ -282,7 +282,7 @@ public class ChannelEpochWithDsf
         Assert.That(host.Firmware.WaitUntil(firmware => firmware.IsTransferHeld, Timeout), Is.True);
         Processor processor = Dsf(host, CodeChannel.HTTP);
         ParkReply(processor, "old reply of epoch 0");
-        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP);
+        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP, false);
 
         List<Task<string>> tasks = [.. Enumerable.Range(0, codes).Select(i => host.StartCode($"G4 P{i} A\"{new string('x', 150)}\""))];
         for (int i = 0; i < 100; i++)
@@ -350,7 +350,7 @@ public class ChannelEpochWithDsf
             Assert.That(processor.BufferedCodes, Has.Count.EqualTo(1));
             Assert.That(processor.HandleReply(http | MessageTypeFlags.PushFlag | MessageTypeFlags.WarningMessageFlag, "head of the reply ", FakeTag.Of(0)), Is.True);
         }
-        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP);
+        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP, false);
         if (tailAfterInvalidateChannel)
         {
             for (int i = 0; i < 20 && Epoch(host, CodeChannel.HTTP) == 0; i++)
@@ -418,7 +418,7 @@ public class ChannelEpochWithDsf
         await using FakeFirmwareHost host = await FakeFirmwareHost.StartAsync(firmware =>
             firmware.OnCode("G4", code => (code.Text == "G4 P7" && !release) ? FakeReply.NotFinished : FakeReply.Ok("end")));
         await host.ExecuteAsync("G4 P1");
-        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP);
+        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP, false);
         Task<string> held = host.StartCode("G4 P7");
         Assert.That(host.Firmware.WaitUntil(firmware => firmware.GetCurrentCode(CodeChannel.HTTP)?.Text == "G4 P7", Timeout), Is.True);
         Assert.That(Epoch(host, CodeChannel.HTTP), Is.EqualTo(1));
@@ -452,7 +452,7 @@ public class ChannelEpochWithDsf
         // Decision of 2026-11-10: the part of a stale reply does not survive the end of the connection, after which the epochs start at 0 again
         await using FakeFirmwareHost host = await FakeFirmwareHost.StartAsync();
         await host.ExecuteAsync("G4 P1");
-        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP);
+        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP, false);
         await host.ExecuteAsync("G4 P2");
         MessageTypeFlags http = (MessageTypeFlags)(1 << (int)CodeChannel.HTTP) | MessageTypeFlags.BinaryCodeReplyFlag;
         Processor processor = Dsf(host, CodeChannel.HTTP);
@@ -511,7 +511,7 @@ public class ChannelEpochWithDsf
         host.WriteMacro("tpost1.g", "G4 P4\n");
         Task<string> t1 = host.StartCode("T1");
         Assert.That(host.Firmware.WaitUntil(firmware => firmware.GetCurrentCode(CodeChannel.HTTP)?.Text == "G4 P1", Timeout), Is.True, "tfree0.g did not run");
-        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP);
+        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP, false);
         Task<string> next = host.StartCode("G4 P5");
         Assert.That(host.Firmware.WaitUntil(firmware => firmware.GetReceivedCodes(CodeChannel.HTTP).Any(code => code.Text == "G4 P5"), Timeout), Is.True);
         release = true;
@@ -560,7 +560,7 @@ public class ChannelEpochWithDsf
         host.WriteMacro("homey.g", "G1 H1 Y-300\n");
         Task<string> g28 = host.StartCode("G28");
         Assert.That(host.Firmware.WaitUntil(firmware => firmware.GetCurrentCode(CodeChannel.HTTP)?.Text == "G4 P1", Timeout), Is.True, "homex.g did not run");
-        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP);
+        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP, false);
         await IgnoreCancellation(g28);
         Task<string> next = host.StartCode("M115");
         Assert.That(host.Firmware.WaitUntil(firmware => firmware.GetReceivedCodes(CodeChannel.HTTP).Any(code => code.Text == "M115"), Timeout), Is.True);
@@ -589,7 +589,7 @@ public class ChannelEpochWithDsf
         host.WriteMacro("homey.g", "G1 H1 Y-300\n");
         Task<string> g28 = host.StartCode("G28");
         Assert.That(host.Firmware.WaitUntil(firmware => firmware.GetCurrentCode(CodeChannel.HTTP)?.Text == "G4 P1", Timeout), Is.True, "homex.g did not run");
-        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP);
+        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP, false);
         await IgnoreCancellation(g28);
         Task<string> next = host.StartCode("M115");
         Assert.That(host.Firmware.WaitUntil(firmware => firmware.GetReceivedCodes(CodeChannel.HTTP).Any(code => code.Text == "M115"), Timeout), Is.True);
@@ -623,7 +623,7 @@ public class ChannelEpochWithDsf
         Assert.That(host.Firmware.GetPendingRequests().Any(request => request.Request == SbcRequest.MacroStarted && request.Channel == CodeChannel.HTTP), Is.True,
             "DSF did not start homex.g");
         Assert.That(host.Firmware.GetPendingRequests().Any(request => request.Request == SbcRequest.Code), Is.False);
-        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP);
+        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP, false);
         host.Firmware.ReleaseTransfers();
         await IgnoreCancellation(g28);
 
@@ -669,7 +669,7 @@ public class ChannelEpochWithDsf
         host.Firmware.FailBufferLocks(CodeChannel.HTTP, 1000);
         Step(host);
         Step(host);
-        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP);
+        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP, false);
         Step(host);
         Assert.That(async () => await evaluation.WaitAsync(Timeout), Throws.InstanceOf<OperationCanceledException>());
         host.Firmware.FailBufferLocks(CodeChannel.HTTP, 0);
@@ -689,7 +689,7 @@ public class ChannelEpochWithDsf
         await host.ExecuteAsync("G4 P1");
         host.Firmware.HoldTransfers();
         Assert.That(host.Firmware.WaitUntil(firmware => firmware.IsTransferHeld, Timeout), Is.True);
-        await link.AbortAllAsync(CodeChannel.HTTP);
+        await link.AbortAllAsync(CodeChannel.HTTP, false);
         Task<IAsyncDisposable> lockTask = link.LockAllMovementSystemsAndWaitForStandstill(CodeChannel.HTTP);
         host.Firmware.ReleaseTransfers();
 
@@ -715,7 +715,7 @@ public class ChannelEpochWithDsf
         await host.ExecuteAsync("G4 P1");
         host.Firmware.HoldTransfers();
         Assert.That(host.Firmware.WaitUntil(firmware => firmware.IsTransferHeld, Timeout), Is.True);
-        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP);
+        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP, false);
         Task<string> next = host.StartCode("G4 P2");
         await WaitForPendingCode(host, CodeChannel.HTTP);
         host.Firmware.ReleaseTransfers();
@@ -754,7 +754,7 @@ public class ChannelEpochWithDsf
         await host.ExecuteAsync("G4 P1", CodeChannel.Aux);
         host.Firmware.PassCodeToSbc(CodeChannel.Aux, "M111 P-1");
         await entered.Task.WaitAsync(Timeout);
-        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.Aux);
+        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.Aux, false);
         Assert.That(host.Firmware.WaitUntil(firmware => firmware.IsIdle(CodeChannel.Aux), Timeout), Is.True, "RRF did not end the DoCode");
         host.Firmware.PassCodeToSbc(CodeChannel.Aux, "M929");
         Assert.That(host.Firmware.WaitUntil(firmware => firmware.GetSentPackets().Count(packet => packet.Request == FirmwareRequest.DoCode) == 2, Timeout), Is.True);
@@ -1002,7 +1002,7 @@ public class ChannelEpochWithDsf
         host.WriteMacro("plain.g", "G4 P1\nset global.plain = 1\n");
         await host.ExecuteAsync("global plain = 0");
         await host.ExecuteAsync("M98 P\"plain.g\"");
-        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP);
+        await host.Services.GetRequiredService<LinkInterface>().AbortAllAsync(CodeChannel.HTTP, false);
         Assert.That(await host.ExecuteAsync("echo global.plain + 5"), Is.EqualTo("6\n"));
         Assert.That(host.Firmware.GetSentPackets().Any(packet => packet.IsTagged), Is.False);
         Assert.That(Epoch(host, CodeChannel.HTTP), Is.EqualTo(1));
