@@ -108,22 +108,26 @@ public class MCodeHandler(
 
                         if (fileSelected)
                         {
-                            // M0/M1/M2 is permitted from inside a job file, but only permitted from elsewhere if the job is already paused or a feed hold has stopped it
+                            // M0/M1/M2 is permitted from inside a job file, but only permitted from elsewhere if the job is already paused or a feed hold has stopped it.
+                            // A paused job must still be paused in RRF, which resumes the print before DSF resumes the job after M24
                             bool cancelledWhileHeld = false;
-                            if (!code.IsFromFileChannel && !jobPaused)
+                            if (!code.IsFromFileChannel)
                             {
                                 await model.WaitForFullUpdateAsync(cancellationToken);
                                 using (await model.AccessReadOnlyAsync(cancellationToken))
                                 {
-                                    if (model.State.Status != MachineStatus.Held)
+                                    if (model.State.Status != MachineStatus.Held && !(jobPaused && model.State.Status == MachineStatus.Paused))
                                     {
                                         return new Message(MessageType.Error, "Pause the print before attempting to cancel it");
                                     }
                                 }
 
-                                // A pause has already resolved what the job channels had in flight, a feed hold has not
-                                await linkInterface.InvalidateJobChannelsAsync(cancellationToken);
-                                cancelledWhileHeld = true;
+                                if (!jobPaused)
+                                {
+                                    // A pause has already resolved what the job channels had in flight, a feed hold has not
+                                    await linkInterface.InvalidateJobChannelsAsync(cancellationToken);
+                                    cancelledWhileHeld = true;
+                                }
                             }
 
                             // Invalidate the print file and make sure no more codes are read from it

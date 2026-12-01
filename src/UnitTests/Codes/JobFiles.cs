@@ -309,6 +309,10 @@ public class JobFiles
         release.Set();
         await WaitForPausedAsync();
 
+        // RRF reports the print as paused, as it does before it reports the pause to DSF. M0 from another channel cancels a paused job only then
+        Host.Firmware.ObjectModel.AutoStatus = false;
+        Host.Firmware.ObjectModel.Set("state.status", "paused");
+
         // M0 cancels a paused print, which is then reported as cancelled and not aborted (MCodeHandler.cs:87-118, JobProcessor.cs:798-802, 970-985)
         Assert.That(await Host.ExecuteAsync("M0"), Is.EqualTo("\n"));
         await WaitForJobEndAsync();

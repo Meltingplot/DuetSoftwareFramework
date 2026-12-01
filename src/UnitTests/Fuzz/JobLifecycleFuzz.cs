@@ -55,7 +55,7 @@ namespace UnitTests.Fuzz;
 /// Excluded findings, so that the fuzz stays green in CI (design/open-findings.md): TK3 (M260/M261 with V and M99) - the generator has no M260/M261;
 /// PA1 (an aborted pause.g settles to paused without PrintPaused) - pause.g never has an M99 or abort; CM5 (the end of a job that chains with M32 also
 /// ends the chained print in RRF) - the job file never has M32; TK4 (M37 P in a job file) - no M37. Found by this fuzz, see
-/// <see cref="JobLifecycleFindings"/>: FZ1 - M0 and M25 wait until DSF's pause state no longer lags behind RRF's; FZ2 - no M25 once the job can end;
+/// <see cref="JobLifecycleFindings"/>: FZ1 (b) - M25 waits until DSF's pause state no longer lags behind RRF's; FZ2 - no M25 once the job can end;
 /// FZ3 - the error entries of cancelled codes are accepted (codes of a macro whose stack level has gone, and after a link reset codes cancelled in
 /// their handler); FZ4 (RRF) - no default event pause while a deferred pause may be pending or the job file could run into a macro; FZ5 - a macro
 /// with abort does not share its channel with another step; FZ6 - the stop code of the job never follows a macro line; FZ7 (RRF) - no lost
@@ -581,13 +581,11 @@ internal sealed class JobLifecycleRun(JobLifecycleSequence input) : IAsyncDispos
             Trace($"step {index} {step}: skipped, the job can end (FZ2)");
             return null;
         }
-        if ((step.Command == LifecycleCommand.Cancel && !await WaitForAnyAsync(() => !Jobs.IsPaused || Firmware.PauseState == FakePauseState.Paused, StepTimeout)) ||
-            (step.Command is LifecycleCommand.Pause or LifecycleCommand.PauseResume &&
-                !await WaitForAnyAsync(() => !Jobs.IsPaused || Firmware.PauseState != FakePauseState.NotPaused, StepTimeout)))
+        if (step.Command is LifecycleCommand.Pause or LifecycleCommand.PauseResume &&
+            !await WaitForAnyAsync(() => !Jobs.IsPaused || Firmware.PauseState != FakePauseState.NotPaused, StepTimeout))
         {
-            // FZ1 (design/open-findings.md): DSF resumes the job only in the Executed handler of M24, after an update (MCodeHandler.cs:1480-1506).
-            // Until then M0 from another channel cancels the job in DSF, which RRF refuses (MCodeHandler.cs:94-139, GCodes2.cpp:835-869), and a
-            // pause that RRF reports can be undone by that handler's resume
+            // FZ1 (b) (design/open-findings.md): DSF resumes the job only in the Executed handler of M24, after an update (MCodeHandler.cs:1480-1506),
+            // and a pause that RRF reports before that handler's resume can be undone by it
             Trace($"step {index} {step}: skipped, DSF has the job paused but RRF is {Firmware.PauseState} (FZ1)");
             return null;
         }
