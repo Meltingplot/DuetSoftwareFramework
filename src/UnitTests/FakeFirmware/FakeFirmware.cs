@@ -2233,9 +2233,11 @@ public sealed partial class FakeFirmware : ILinkAdapter
     /// Record that the main task started a code
     /// </summary>
     /// <param name="code">Code being executed</param>
-    internal void LogExecutedCode(FakeCode code)
+    /// <param name="printing">Whether a print is being processed</param>
+    internal void LogExecutedCode(FakeCode code, bool printing)
     {
         code.ExecutedTimestamp = Stopwatch.GetTimestamp();
+        code.ExecutedWhilePrinting = printing;
         _executedCodes.Add(code);
     }
 

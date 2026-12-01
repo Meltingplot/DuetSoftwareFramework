@@ -8,6 +8,8 @@ using DuetControlServer.Files;
 using DuetControlServer.Link;
 using DuetControlServer.Link.Protocol.FirmwareRequests;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using NUnit.Framework;
 using UnitTests.FakeFirmware;
 using SbcRequest = DuetControlServer.Link.Protocol.SbcRequests.Request;
@@ -325,9 +327,10 @@ public class JobProcessorFailures
 
     /// <summary>
     /// Run <see cref="ChainingJob"/> up to its M32, which the fake firmware holds, then hold the link and let it carry the reply of the M32 only.
-    /// The job then ends without the link until it asks the link to tell RRF that it has stopped
+    /// The job then ends without the link. RRF prints on with the next file (CM5 in design/open-findings.md), so the job does not tell RRF that the
+    /// print has stopped and asks the link to tell RRF about the next file (SetPrintFileInfo)
     /// </summary>
-    private async Task RunChainingJobUntilItStopsAsync()
+    private async Task RunChainingJobUntilItEndsAsync()
     {
         using ManualResetEventSlim release = new();
         Host.Firmware.OnCode("M32", code => (code.Text == "M32 \"second.g\"" && !release.IsSet) ? FakeReply.NotFinished : null);
@@ -344,7 +347,8 @@ public class JobProcessorFailures
             Step();
         }
         Assert.That(Host.Firmware.GetSentPackets().Any(packet => packet.RelatedCode?.Text == "M32 \"second.g\""), Is.True, "RRF did not reply to the M32");
-        await WaitForAsync(() => IsPending(link => link.StopPrintRequest));
+        await WaitForAsync(() => IsPending(link => link.SetPrintInfoRequest));
+        Assert.That(IsPending(link => link.StopPrintRequest), Is.False, "The chaining job asked the link to tell RRF that the print has stopped");
     }
 
     /// <summary>
@@ -364,51 +368,72 @@ public class JobProcessorFailures
     {
         // After the job, JobProcessor selects the file that the job asked for and waits for the link to tell RRF about it (SetPrintFileInfo). A reset
         // of the link cancels that (LinkInterface.InvalidateCodes) and aborts the job (LinkService.InvalidateCodes), and the cancellation must not end
-        // the job loop, else no job can start until DCS restarts. The link is held here while the file waits for the link
+        // the job loop, else no job can start until DCS restarts. The link is held here while the file waits for the link. The print was to go on
+        // with that file (CM5 in design/open-findings.md), so the job loop records the end of the print as aborted when it finds the file closed
         await StartAsync();
-        await RunChainingJobUntilItStopsAsync();
-        for (int i = 0; i < 20 && !Host.Firmware.GetPendingRequests().Any(request => request.Request == SbcRequest.PrintStopped); i++)
-        {
-            Step();
-        }
-        await WaitForAsync(() => IsPending(link => link.SetPrintInfoRequest));
+        await RunChainingJobUntilItEndsAsync();
 
         Host.Firmware.SimulateReset();
         Host.Firmware.ReleaseTransfers();
         await WaitForJobEndAsync();
         Assert.That(Host.Firmware.GetReceivedRequests().Count(request => request.Request == SbcRequest.SetPrintFileInfo), Is.EqualTo(1), "RRF got the chained file");
         Assert.That(JobCodes(), Does.Not.Contain("G1 Y1"), "The file that RRF did not get was printed");
+        Assert.That(await LastFileAbortedAsync(), Is.True);
 
-        // The machine is halted here as in the reset test above, so only the reply of M32 is checked
-        Assert.That(Host.Firmware.IsEmergencyStopped, Is.True);
+        // RRF is halted here if the transfer that the link held at the reset carried a request of DSF (FakeFirmware.ReadFirstMarker), as the
+        // PrintStopped of the job did before the fix of CM5, so only the reply of M32 is checked
         await M32RepliesAsync("third.g");
     }
 
-    [Test]
-    public async Task ResetBeforeRrfGetsTheEndOfAChainingJobDropsTheChainedFile()
+    /// <summary>
+    /// Logger provider that aborts the job when the job loop logs that the print goes on with the next file, as a reset of the link does
+    /// (LinkService.InvalidateCodes). The job loop has released the job lock then and selects the next file under it later
+    /// </summary>
+    private sealed class AbortWhenThePrintGoesOn(JobProcessor jobs) : ILoggerProvider, ILogger
     {
-        // A reset of the link while the job that selected the next file waits for the link to tell RRF that it has stopped cancels that
-        // (LinkInterface.InvalidateCodes) and aborts the job (LinkService.InvalidateCodes), which drops the next file (JobProcessor.Abort). The
-        // M32 of the job has asked the loop to start the next file without waiting (JobProcessor.Resume), and that request must go with the file,
-        // else the next pass of the loop finds no file at all. The test holds the object model until the link has aborted the job, because the
-        // loop writes the end of the job to the object model before it takes the job lock again, and the abort of the link usually comes first
-        await StartAsync();
-        await RunChainingJobUntilItStopsAsync();
+        private int _aborted;
 
-        using (await Host.Model.AccessReadOnlyAsync())
+        public ILogger CreateLogger(string categoryName) => (categoryName == typeof(JobProcessor).FullName) ? this : NullLogger.Instance;
+
+        public void Dispose() { }
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Information;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
-            Host.Firmware.SimulateReset();
-            Host.Firmware.ReleaseTransfers();
-            await WaitForAsync(() => Jobs.IsAborted);
+            if (formatter(state, exception).StartsWith("Finished job file, the print goes on with ", StringComparison.Ordinal) && Interlocked.Exchange(ref _aborted, 1) == 0)
+            {
+                using (jobs.Lock())
+                {
+                    jobs.Abort();
+                }
+            }
         }
+    }
+
+    [Test]
+    public async Task AbortWhenAChainingJobEndsDropsTheChainedFile()
+    {
+        // A job that selected the next file with M32 ends without telling RRF that the print has stopped, because RRF prints on with that file
+        // (CM5 in design/open-findings.md). An abort after the job loop has found that (here right after it, from the log entry) drops the next
+        // file and the request to start it (JobProcessor.Abort), so the print has ended after all: the next pass of the loop must find no file
+        // and wait, and the object model must show the job as aborted
+        await StartAsync();
+        Host.Services.GetRequiredService<ILoggerFactory>().AddProvider(new AbortWhenThePrintGoesOn(Jobs));
+        WriteJob("second.g", "G1 Y1\n");
+        WriteJob("job.g", ChainingJob);
+
+        Assert.That(await Host.ExecuteAsync("M32 \"job.g\""), Is.EqualTo("\n"));
         await WaitForJobEndAsync();
+        Assert.That(Jobs.IsAborted, Is.True, "The job was not aborted when the print went on with the chained file");
         Assert.That(Host.Firmware.GetReceivedRequests().Count(request => request.Request == SbcRequest.SetPrintFileInfo), Is.EqualTo(1), "RRF got the chained file");
+        Assert.That(Host.Firmware.GetReceivedRequests().Count(request => request.Request == SbcRequest.PrintStopped), Is.Zero, "DSF told RRF that the print has stopped");
         Assert.That(JobCodes(), Does.Not.Contain("G1 Y1"), "The chained file of the aborted job was printed");
         Assert.That(await LastFileAbortedAsync(), Is.True);
 
-        // Whether the machine is halted here depends on whether DSF wrote anything before the reset (see the reset tests above), so only the reply
-        // of M32 is checked
-        await M32RepliesAsync("third.g");
+        await NextJobRunsAsync();
     }
 
     [Test]
