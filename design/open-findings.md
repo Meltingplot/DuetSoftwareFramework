@@ -1786,3 +1786,25 @@ M-6 (L5) of `design/job-path-regression-plan.md` runs as the unit scenario `src/
   - The constant `0.00001` of `PrintFloat` (RRFLibraries `SafeVsnprintf.cpp:461`) also differs.
   - `Tools/expression-diff` builds its own variant with the flag. `expression-fuzz` and the other host tools are unchanged. Whether any of their checks depends on these constants was not checked.
   - The same variant fixes a host artefact of `PRIu64`: glibc has "lu", which RRFLibraries' printf reads as 32 bits (`SafeVsnprintf.cpp:663-676`, `:743-756`). Without the fix, a Uint64 such as `job.file.size` would print only its low 32 bits.
+
+## Found in the upstream sync of 2026-12-01
+
+Upstream 26818b28f fixes M38 for a path that leaves its volume (DSF sync #322). Line numbers refer to DSF `v3.7-dev` 2283b3d04, which is before the fix. DSF paths are relative to `src/DuetControlServer/`. RRF lines refer to the pin 5d8e78c8d.
+
+- **FP1 (low, upstream code, fixed in the fork). M20, M470 and M472 failed with an exception for a path that leaves its volume or names a drive without a volume. The plain M20 also failed for a missing directory.**
+  - `FilePathResolver` throws an `ArgumentException` for such a path (`Files/FilePathResolver.cs:70`, `:95`, `:119`).
+  - M20, M470 and M472 resolved their paths before any `try` (`Codes/Handlers/MCodeHandler.cs:175`, `:926`, `:983`). The plain M20 enumerated the directory without checking that it exists (`:215`).
+  - Effect from a client: `SimpleCode` turned the `ArgumentException` into `Error: <message>` without the code (`Commands/Generic/SimpleCode.cs:207-209`). The `DirectoryNotFoundException` of M20 left `SimpleCode` as it was. In a file, either exception left `Code.ExecuteAsync`.
+  - M38 had the same pattern until 26818b28f. M471 already resolves inside its `try` (`MCodeHandler.cs:947`).
+  - **Decided (Tim, 2026-12-01): fix in the fork with tests ("im Fork mit Tests fixen"), not as an upstream report.**
+  - Fix (`fix/file-codes-path-outside-volume`):
+    - M470 and M472 resolve the path inside their `try`, as M471 does, and report "Failed to create directory" or "Failed to delete file or directory" with the reason.
+    - M20 answers a path it cannot resolve, and a directory that does not exist, as RRF answers a directory it cannot open. The plain list is empty (RRF `GCodes2.cpp:1105`, `:1110-1130`). S2 and S3 answer `{"err":2}` (RRF `Platform/RepRap.cpp:1413-1416`), which DSF already sent for a missing directory (`DuetAPI/Utility/FileLists.cs:104-110`, `:255-261`).
+  - Tests: `src/UnitTests/Codes/FileCodePaths.cs`, 8 cases, all of which fail on the old code. The code stream tests in `src/UnitTests/IPC/IpcCodeStreamReplies.cs` used `M470 P"9:/new"` to provoke an `ArgumentException`. They now use `fileread` of drive 9, which aborts the command on purpose (wiki `Gcode_meta_commands.md:499`).
+  - Not aligned: for a directory it cannot read, DSF's JSON is `{"err":2}` without `dir`, `first` and `files`, which RRF sends (`RepRap.cpp:1401-1402`, `:1455-1457`). For a drive that is not mounted, RRF reports err 1 (`:1407-1410`) and DSF reports err 2.
+- **FP2 (low, upstream code, open). More file codes report a path that leaves its volume, or an unknown drive, with the bare exception message.**
+  - A probe on the FP1 fix sent each code as a client, once with `0:/../outside.g` and once with `9:/x.g`. M23, M28, M30, M32, M37, M505 and M929 each answer `Error: Path ../outside.g escapes the volume root directory` or `Error: Invalid drive index`.
+  - These replies come from `SimpleCode.cs:207-209`: they have no code in front, unlike other DSF errors (`Codes/Pipelines/Executed.cs:103-107`). In a file the exception leaves `Code.ExecuteAsync`, as it did for FP1.
+  - M36 (all forms) answers `{"err":1,...}`, and M98 answers "Macro file ... not found". Both are fine.
+  - `echo >`, `fileexists()` and `fileread()` report it the same way. For `fileread` the wiki says the command is aborted (`Gcode_meta_commands.md:499`).
+  - Not decided: per-code fixes like FP1, or one place that turns an `ArgumentException` of a code into an error result of that code, as `Code.cs:280-285` does for missing and wrongly typed parameters.
