@@ -1111,7 +1111,7 @@ Entscheidungen Tim, 2026-11-28:
 
 ### 2026-12-01: Release-Runde DSF 3.7.1-rc.1+mp.4, DWC und RRF 3.7.1-rc.1+mp.2, Laborlauf offen
 Kandidaten:
-- DSF: `v3.7-dev` mit dem Upstream-Sync #322, danach der Pin auf die getaggten DWC- und RRF-Commits (eigener PR nach den Tags) und die Version `3.7.1-rc.1+mp.4`.
+- DSF: `v3.7-dev` mit dem Upstream-Sync #322 und dem Fix FP1 (#324, M20, M470 und M472 mit einem Pfad außerhalb des Volumes), danach der Pin auf die getaggten DWC- und RRF-Commits (eigener PR nach den Tags) und die Version `3.7.1-rc.1+mp.4`.
 - RRF: `3.7-dev` 5d8e78c8d mit der Versionszeile `3.7.1-rc.1+mp.2` (Meltingplot/RepRapFirmware#128). Die Gates auf 3df04864b sind bestanden, wie im PR beschrieben.
 - DWC: `v3.7-dev` mit dem Upstream-Sync Meltingplot/DuetWebControl#35 und der Version `3.7.1-rc.1+mp.2` (Meltingplot/DuetWebControl#36).
 - Duet3Expansion bleibt `3.7.1-rc.1+mp.1`, weil es 0 Commits nach dem Tag hat. Die Bibliotheken stehen auf denselben Commits wie bei mp.1.
@@ -1121,6 +1121,8 @@ Entscheidungen Tim, 2026-12-01:
 - Beide Upstream-Syncs vom 2026-12-01 abends kommen in diesen RC ("ja"):
   - DSF 24b4ebc6b (pipInstall2.py 2.4.1) und 26818b28f (M38 mit einem Pfad außerhalb des Volumes), in #322;
   - DWC f05070cb (Überschrift des Job-Zeiten-Panels beim Drucken), in Meltingplot/DuetWebControl#35.
+- #324 kommt in DSF mp.4 ("#324 im RC: ... ja"). FP2, die übrigen Dateicodes mit derselben nackten Fehlermeldung (`design/open-findings.md`), bleibt ein Todo ("FP2 als todo").
+- Laborlauf jetzt ("labortest jetzt - drucker ist frei und ready").
 
 Offen vor den Tags (`src/LabPrinterTests/release-gate.py`):
 - R2: der Release-Smoke auf dem Labordrucker.

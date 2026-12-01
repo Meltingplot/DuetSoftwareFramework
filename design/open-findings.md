@@ -1802,9 +1802,10 @@ Upstream 26818b28f fixes M38 for a path that leaves its volume (DSF sync #322). 
     - M20 answers a path it cannot resolve, and a directory that does not exist, as RRF answers a directory it cannot open. The plain list is empty (RRF `GCodes2.cpp:1105`, `:1110-1130`). S2 and S3 answer `{"err":2}` (RRF `Platform/RepRap.cpp:1413-1416`), which DSF already sent for a missing directory (`DuetAPI/Utility/FileLists.cs:104-110`, `:255-261`).
   - Tests: `src/UnitTests/Codes/FileCodePaths.cs`, 8 cases, all of which fail on the old code. The code stream tests in `src/UnitTests/IPC/IpcCodeStreamReplies.cs` used `M470 P"9:/new"` to provoke an `ArgumentException`. They now use `fileread` of drive 9, which aborts the command on purpose (wiki `Gcode_meta_commands.md:499`).
   - Not aligned: for a directory it cannot read, DSF's JSON is `{"err":2}` without `dir`, `first` and `files`, which RRF sends (`RepRap.cpp:1401-1402`, `:1455-1457`). For a drive that is not mounted, RRF reports err 1 (`:1407-1410`) and DSF reports err 2.
-- **FP2 (low, upstream code, open). More file codes report a path that leaves its volume, or an unknown drive, with the bare exception message.**
+- **FP2 (low, upstream code, todo). More file codes report a path that leaves its volume, or an unknown drive, with the bare exception message.**
   - A probe on the FP1 fix sent each code as a client, once with `0:/../outside.g` and once with `9:/x.g`. M23, M28, M30, M32, M37, M505 and M929 each answer `Error: Path ../outside.g escapes the volume root directory` or `Error: Invalid drive index`.
   - These replies come from `SimpleCode.cs:207-209`: they have no code in front, unlike other DSF errors (`Codes/Pipelines/Executed.cs:103-107`). In a file the exception leaves `Code.ExecuteAsync`, as it did for FP1.
   - M36 (all forms) answers `{"err":1,...}`, and M98 answers "Macro file ... not found". Both are fine.
   - `echo >`, `fileexists()` and `fileread()` report it the same way. For `fileread` the wiki says the command is aborted (`Gcode_meta_commands.md:499`).
-  - Not decided: per-code fixes like FP1, or one place that turns an `ArgumentException` of a code into an error result of that code, as `Code.cs:280-285` does for missing and wrongly typed parameters.
+  - **Decided (Tim, 2026-12-01): a todo ("FP2 als todo"), not in DSF 3.7.1-rc.1+mp.4.**
+  - Open for the todo: per-code fixes like FP1, or one place that turns an `ArgumentException` of a code into an error result of that code, as `Code.cs:280-285` does for missing and wrongly typed parameters.
