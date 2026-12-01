@@ -1728,3 +1728,18 @@ M-6 (L5) of `design/job-path-regression-plan.md` runs as the unit scenario `src/
   - The full `daemon.g` costs about 315 ms of real time per pass in the fake while printing (461 passes in 145 s), so the scenario would take about 7 minutes. It runs the excerpt of the scenario's remarks (33-41 s per run, 64-77 s while another test run used the same machine).
   - The known warning H2 ("Failed to find suitable stack level for flush request, falling back to current one", see J9 above) came on Autopause after the `M99` of `filament-error.g:158` in part D, in 1 of 8 runs under CPU load and 1 of the 10 final runs. The scenario excludes it by its text, as J9 does.
   - The comment rule above also applies to job files: a forwarded comment such as `;LAYER:n` after a skipped `if` block belongs to that block and does not reach RRF. Slicer output has no blocks; how RRF counts comment lines in blocks was not checked.
+
+## Found by the expression evaluator differential test (2026-12-01)
+
+`FakeExpressionEvaluatorDiffTests` compares the fake firmware's evaluator with RRF's real `ExpressionParser`. The RRF side is the host tool `Tools/expression-diff` (RRF branch `tools/expression-diff` on the pin 00da63feb), and the corpora and expected output are in `src/UnitTests/FakeFirmware/ExpressionDiff/`. The fake now matches RRF on all 3261 lines. The fixes are in the commit; the two points below are not obvious from it.
+
+- **ED1 (low, fake firmware, not fixed). The fake hands DSF a float result without its digit count; real RRF sends the count and DSF rounds the value to a decimal.**
+  - RRF writes a Float evaluation result as `FloatWithDigits` with `ExpressionValue::param` (`DataTransfer.cpp:1740-1745`, `:1778-1780`).
+  - DSF's `Reader.ReadEvaluationResult` turns it into a `decimal`, rounded to that many digits (`Link/Protocol/Reader.cs:239-242`, `:263-264`, `RoundFloat` `:620-632`).
+  - The fake's `ReadEvaluationResult` passes the value of `FakeExpressionEvaluator.ToSbcResult` on as it is (`FakeFirmware.cs:2347-2352`). For a float that is a `float`. So in tests DSF sees `0.1F` (0.100000001…) where on a printer it sees `0.1m`.
+  - The fake now knows the digit count (`RrfFloat`), so `ToSbcResult` could hand DSF the same decimal. Not built: it changes what every fake-based test sees from DSF, so it needs its own change and a full suite run.
+- **ED2 (info, RRF host tools). The RRF host tools compile without `-fsingle-precision-constant`, which the board build uses (`Makefiles/Duet3_MB6HC.mk:121`, RRFLibraries `Makefiles/SAME70.mk:35`).**
+  - On the board, `RadiansToDegrees = 180.0/3.141592653589793` (`src/RepRapFirmware.h:637`) is a float division of float constants, 57.2957763671875. On the host it is a double division, 57.295780181884766. So `degrees(0.00017)` gives 0.009740282 on the board and 0.009740283 on the host.
+  - The constant `0.00001` of `PrintFloat` (RRFLibraries `SafeVsnprintf.cpp:461`) also differs.
+  - `Tools/expression-diff` builds its own variant with the flag. `expression-fuzz` and the other host tools are unchanged. Whether any of their checks depends on these constants was not checked.
+  - The same variant fixes a host artefact of `PRIu64`: glibc has "lu", which RRFLibraries' printf reads as 32 bits (`SafeVsnprintf.cpp:663-676`, `:743-756`). Without the fix, a Uint64 such as `job.file.size` would print only its low 32 bits.

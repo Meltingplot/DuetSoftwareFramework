@@ -1,0 +1,726 @@
+int 0
+int 42
+int 7
+int 2147483647
+uint 2147483648
+uint 4294967295
+float(1) 4.3e+9
+int 31
+int 255
+int 5
+int 3
+int 1431655765
+uint 2863311530
+uint 4294967295
+int 2147483647
+float(1) 4.3e+9
+float(1) 7.8e+10
+float(1) 8.6e+9
+int 0
+int 0
+error unexpected characters after expression
+error unexpected characters after expression
+float(1) 1.5
+float(1) 1.0
+float(1) 3.0
+float(2) 1.50
+float(7) 1.500000
+float(1) 0.1
+float(2) 0.050
+float(3) 0.00100
+float(7) 1.2340000e-5
+float(1) 1000.0
+float(1) 100.0
+float(2) 0.15
+float(1) 20.0
+float(1) 0
+error expected exponent digits
+error expected exponent digits
+error expected exponent digits
+error expected an expression
+error unexpected characters after expression
+float(1) 123456.7
+float(1) 1.2e+6
+float(1) 999999.9
+float(1) 1.0e+6
+int 16777217
+float(1) 1.7e+7
+float(1) 1.2e+11
+float(1) 1.0e+11
+float(1) 1.2e+19
+float(7) 3.141593
+float(7) 0.3000000
+float(1) 0
+float(1) 0.5
+float(1) 1.0e+38
+float(1) +inf
+float(7) 9.9999994e-39
+float(7) 1.4012985e-45
+float(7) 0.000000
+float(1) 2.1e+9
+float(1) 4.3e+9
+float(7) 9.9999997e-10
+string abc
+string 
+string a"b
+string It's
+string ab
+string a'1
+string say "hi"
+string '
+string '
+char x
+char  
+char "
+error expected "'"
+error expected "'"
+error control character in string
+error control character in string
+string °C
+int 3
+int 6
+string äb
+bool true
+bool true
+int 2
+int 3
+string ä
+string b
+string C
+string 0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345
+error string too long
+int -5
+float(1) -0.1
+int 5
+float(1) 1.5
+int -294967296
+int -1
+bool true
+bool true
+int 3
+int 4
+int 3
+int 5
+int 2
+int 0
+int -6
+error expected numeric value after '-'
+error expected numeric value after '-'
+int -2147483647
+float(2) -1.50
+float(1) 2.5
+int 1
+int 0
+float(1) -0
+error expected numeric value after '-'
+error expected numeric or enumeration value after '+'
+error expected numeric or enumeration value after '+'
+error expected numeric or enumeration value after '+'
+error expected Boolean operand
+error expected Boolean operand
+error operand of # is not an array or string
+error operand of # is not an array or string
+error operand of # is not an array or string
+error operand of # is not an array or string
+error expected an expression
+error expected an expression
+error expected an expression
+error expected an expression
+int 5
+float(7) 8.000000
+float(7) 3.500000
+float(7) 2.000000
+float(7) 0.3333333
+float(7) 2.000000
+float(7) +inf
+float(7) -inf
+float(7) nan
+float(7) 0.1250000
+float(7) 0.001000000
+float(7) 2.500000
+float(1) 10.5
+float(1) 8.0e+9
+float(1) 0
+float(1) 4.0e+9
+float(7) 2000000000
+float(1) 4.3e+9
+float(1) 4.3e+9
+float(1) 3.5
+float(2) 3.75
+float(2) 2.50
+float(2) 1.88
+float(1) 0.3
+float(1) 0.3
+float(3) 2.250
+float(2) 2.25
+float(1) 0
+float(1) 1.0e+6
+float(1) 1.0e+6
+float(3) 123456.8
+float(1) 999999.9
+float(1) 1.0e+6
+float(3) 0.0990
+float(1) 0.1
+float(3) 9.995
+float(3) 99.995
+float(3) 0.125
+float(2) 60.25
+float(1) 1.0e+7
+float(1) 1.0e+10
+float(7) 1.0000000e-10
+float(1) 300000.0
+float(1) -0
+float(1) -0
+float(1) 1.0
+float(1) 0.2
+float(7) 1.000000
+float(7) 3.500000
+int 3
+error expected numeric operands
+error expected numeric operands
+error expected numeric operands
+error expected numeric operand
+error expected numeric operands
+error expected an expression
+error unexpected characters after expression
+int 3
+error expected ')'
+int 9
+bool true
+bool true
+bool true
+bool false
+bool true
+bool true
+bool false
+bool true
+bool true
+bool true
+bool true
+bool false
+bool true
+bool false
+bool true
+bool true
+bool false
+bool true
+bool true
+bool true
+bool false
+bool true
+bool false
+bool true
+error expected numeric or Boolean operands to comparison operator
+error expected numeric or Boolean operands to comparison operator
+error cannot convert operands to same type
+error cannot convert operands to same type
+error cannot compare objects
+error unexpected operand type to equality operator
+bool true
+error expected '='
+bool true
+bool true
+bool true
+bool true
+bool true
+bool true
+bool true
+bool true
+bool false
+error expected an expression
+error expected an expression
+bool false
+bool true
+bool true
+bool false
+bool false
+bool true
+bool false
+bool true
+bool true
+int 1
+int 2
+int 1
+int 3
+error expected Boolean operand
+error expected Boolean operand
+error expected Boolean operand
+error expected ':'
+string a
+float(2) 2.50
+error expected ':'
+bool false
+bool false
+int 5
+int 1
+string a1
+string 12
+string 2.5
+string 0.050
+string 0.3333333
+string truenull
+string Qhello
+string 4000000000
+string v[10,20,30]
+string ["a","bc"]
+string [1.5,null,true]
+string {object}
+string 0.1
+string [1.5,2.25,-4]
+string 60.2
+string 10.125
+string [0.00,2.000,4.000,6.000,8.000,10.000,12.000,14.000,16.000]
+string [0.0,0.50,1.00]
+string 72057594037927935
+string 5000000000
+string nan
+string +inf
+string -inf
+string -0
+string 1.0e+10
+string 1.2e+6
+string 0.6666667
+string 66.66666
+string 666666.7
+string 0.006666666
+string 3.141593
+string c
+string a1
+string [1,2]3
+error expected an expression
+array []
+string [{object},{object},{object}]1
+string [{object},{object},{object}]1
+string 1[{object},{object},{object}]
+string 12
+string global name!
+string 0:/macros/x.g.bak
+string 0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345
+int 256
+error array index out of bounds
+error array index out of bounds
+char b
+error expected non-negative integer
+error expected non-negative integer
+error array index out of bounds
+error left operand of [ ] is not an array or string
+error expected ']'
+error expected '}'
+error expected ']'
+error expected ')'
+error expected ')'
+error expected an expression
+array []
+array [1]
+array [1]
+array [1,2]
+int 1
+array [1]
+array [1,2]
+error expected an expression
+error expected an expression
+error expected an expression
+error left operand of [ ] is not an array or string
+array [1,2.5,"three",'f',true,null]
+array ["a",'b',1.5,null]
+array [[1,2],[3,[4,5]]]
+int 4
+int 3
+int 2
+array [1,2.50,3]
+array [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40]
+error too many array elements
+error too many array elements
+int 1
+int 1
+int 1
+int 1
+error left operand of [ ] is not an array or string
+int 3
+bool true
+int 10
+int 30
+int 20
+int 7
+int 7
+float(1) 0.1
+string hello
+char Q
+array [10,20,30]
+array ["a","bc"]
+int 2147483647
+int 3
+string four
+error Cannot index into variable or parameter 'matrix' of non-array type
+array []
+int 2
+array [[1,2],[3,"four"],[]]
+int 3
+array [1.5,2.25,-4]
+float(2) 2.25
+float(1) 3.0
+int 3
+bool true
+null null
+bool true
+string global name
+int 100
+int 101
+string 0:/macros/x.g
+array [1.0,2.0]
+float(1) 2.0
+int 2
+string PrusaSlicer 2.9
+int 121
+error unknown variable 'zz'
+error unknown variable 'zz'
+error unknown parameter 'X'
+error unknown variable 'zz'
+error unknown variable 'zz'
+error array index out of bounds
+error array index out of bounds
+error expected integer expression
+error expected ']'
+error Cannot index into variable or parameter 's' of non-array type
+error Cannot index into variable or parameter 'list' of non-array type
+error Error indexing into nested arrays
+error Too many indices
+error unexpected characters after expression
+error Cannot index into variable or parameter 'i' of non-array type
+error unknown value 'var'
+error unknown value 'param'
+error unknown value 'global'
+error unknown variable ''
+error unknown variable '.i'
+error unknown variable 'i.j'
+string idle
+char Y
+int 3
+float(1) 60.2
+float(1) 215.0
+char d
+int 4
+null null
+null null
+null null
+null null
+string nozzle
+error unknown value 'missing'
+error unknown value 'foo.bar'
+error unknown value 'foo'
+error array index out of bounds
+error array index out of bounds
+error missing array index
+error '.' operator applied to primitive type
+error object is not an array
+error object is not an array
+error object is not an array
+error object is not an array
+error object is not an array
+object {object}
+array [{object},{object},{object}]
+object {object}
+char X
+float(3) 10.125
+float(3) -2.500
+float(3) -1.500
+float(3) 0.00
+float(1) 300.0
+bool false
+array [0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00]
+array [0.00,2.000,4.000,6.000,8.000,10.000,12.000,14.000,16.000]
+float(3) 16.000
+int 9
+float(3) 2.000
+object {object}
+error array index out of bounds
+float(1) 350.0
+char Y
+error array index out of bounds
+error expected integer expression
+array []
+int 0
+error array index out of bounds
+float(2) 1.00
+float(2) 100.00
+float(1) 160.0
+array [-1,0,1,2]
+int -1
+int 4
+int 2
+array [{object},null,{object}]
+int 3
+uint64 5000000000
+float(1) 5.0e+9
+string 0:/gcodes/fuzz.gcode
+string 0:/gcodes/fuzz.gcode
+uint 4000000000
+int 2147483647
+string fuzz printer
+null null
+int -1
+bool true
+int 12345
+float(7) 205.7500
+uint64 72057594037927935
+bool true
+float(1) 7.2e+16
+array ["T0",null,"T2 with a long name of 40 characters ...."]
+string T0
+null null
+int 3
+array []
+int 0
+array [{object},null,{object}]
+int 3
+object {object}
+string T0
+int 0
+null null
+null null
+string T2 with a long name of 40 characters ....
+char T
+int 41
+array [0.0,0.50,1.00]
+float(2) 1.00
+array [0.0,0.50,1.00]
+float(2) 1.00
+error array index out of bounds
+int 0
+int 1
+int 2
+string nozzle!
+bool true
+bool true
+bool true
+bool false
+bool true
+bool true
+bool true
+bool true
+bool true
+bool true
+bool true
+bool true
+bool true
+bool true
+bool true
+bool true
+bool true
+bool false
+bool false
+bool false
+bool false
+bool false
+bool false
+bool false
+bool false
+bool false
+bool false
+bool false
+bool false
+bool false
+bool false
+bool false
+bool false
+bool false
+bool false
+bool true
+bool false
+error invalid 'exists' expression
+error invalid 'exists' expression
+error invalid 'exists' expression
+error invalid 'exists' expression
+error expected an identifier
+error expected ')'
+error missing array index
+error '.' operator applied to primitive type
+bool true
+bool false
+bool true
+bool false
+null null
+float(7) 3.141593
+int 2
+int 42
+int 1
+int 1
+float(7) -3.141593
+error operand of # is not an array or string
+float(7) 6.283185
+error unknown value 'True'
+error unknown value 'NULL'
+error unknown function
+error unknown function
+error expected ')'
+error expected ')'
+error expected ','
+error expected an expression
+error expected an expression
+int 3
+float(1) 2.5
+float(2) 2.50
+error expected numeric operand
+int 2147483647
+float(7) 0.000000
+float(7) 1.000000
+float(7) 1.000000
+float(7) 1.557408
+float(7) 1.570796
+float(7) 0.000000
+float(7) 0.7853982
+float(7) 0.7853982
+float(7) 3.141593
+float(7) 180.0000
+float(7) 0.009740282
+float(7) 3.141593
+float(7) 2.000000
+float(7) 1.414214
+float(7) nan
+float(1) 9.0
+float(1) 2.2
+float(2) 1.56
+float(1) 1.6e+19
+float(7) 1.000000
+float(7) 2.718282
+float(7) 0.000000
+float(7) 2.302585
+float(7) -inf
+bool true
+bool false
+bool true
+int 2
+int 3
+int -2
+int 2
+int 4
+int -2
+int 0
+int -1
+int 3
+float(1) 3.0e+9
+float(1) -3.0e+9
+float(1) 1.0e+20
+int 2147483520
+float(1) 2.1e+9
+float(7) nan
+float(1) 4.0e+9
+int 1
+int -1
+int 1
+int 0
+float(1) 1.5
+float(1) 2.0
+float(1) -1.5
+float(1) nan
+float(1) 3.0
+error expected numeric operand
+error expected numeric operand
+error expected numeric operand
+error expected numeric operands
+int 2
+float(1) 2.5
+float(2) 2.50
+int 3
+int 1
+float(1) 3.0e+9
+int 30
+float(1) 2.5
+int 7
+string a
+float(2) 2.25
+float(2) -4.00
+float(2) 2.25
+bool true
+bool true
+bool true
+bool true
+error operand is not an array
+error array has no elements
+error expected numeric operands
+error expected numeric operands
+error expected numeric operands
+error operand is not an array
+error operand is not an array
+error operand is not an array
+error operand is not an array
+int 2
+float(2) 0.0
+int 2
+int 4
+array [[-1,0,1,2],1]
+int 1024
+int -8
+float(7) 0.5000000
+float(7) 4.000000
+float(7) 2147483648
+int -2147483648
+int 1073741824
+float(7) 1.414214
+int 1
+float(7) 100.0000
+float(7) 2.250000
+error expected numeric operands
+int 0
+error expected positive integer
+error expected positive integer
+error expected positive integer
+array [0,0,0]
+array ["x","x"]
+array []
+array [1.50,1.50,1.50]
+array [1,1]
+int 4
+error expected non-negative integer
+error expected non-negative integer
+error Array too large
+error expected ','
+string abc
+string cdef
+array [1,2]
+array []
+string hello
+string ello
+array [{object},{object}]
+array [{object},{object}]
+array [0.00,2.000]
+error first operand of function is not an array or string
+error expected non-negative integer
+error expected non-negative integer
+string 
+array [[1,2]]
+int 2
+int 4
+int -1
+int 0
+int 0
+error incompatible operand types
+error first operand of function is not a string
+error first operand of function is not a string
+int 2
+bool true
+int 1
+int 2
+int 3
+int 2
+error expected an expression
+error expected an expression
+error expected an expression
+error expected an expression
+error expected an expression
+error expected an expression
+error expected an expression
+error unexpected characters after expression
+error unexpected characters after expression
+error unexpected characters after expression
+error unexpected characters after expression
+error unexpected characters after expression
+error expected ':'
+error expected an expression
+error expected an expression
+error unknown value '.axes'
+error expected an expression
+error expected '}'
+error unexpected characters after expression
+error expected an expression
+error expected an expression
