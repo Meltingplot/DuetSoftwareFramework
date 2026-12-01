@@ -223,7 +223,11 @@ internal sealed partial class FakeGCodes
     private uint GetUInt(FakeGCodeBuffer gb, FakeCode code, char letter)
     {
         CodeParameter parameter = code.GetParameter(letter)!;
-        double value = parameter.IsExpression ? Convert.ToDouble(Evaluate(gb, (string)parameter!), CultureInfo.InvariantCulture)
+        double value = parameter.IsExpression ? Evaluate(gb, (string)parameter!) switch
+            {
+                RrfFloat rrfFloat => rrfFloat.Value,
+                var other => Convert.ToDouble(other, CultureInfo.InvariantCulture)
+            }
             : (parameter.Type == typeof(float)) ? (float)parameter
             : (parameter.Type == typeof(uint)) ? (uint)parameter
             : (int)parameter;

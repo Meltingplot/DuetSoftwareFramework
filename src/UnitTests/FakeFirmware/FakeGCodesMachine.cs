@@ -249,6 +249,7 @@ internal sealed partial class FakeGCodes
             : parameter.Type;
         return value switch
         {
+            RrfFloat rrfFloat => ToDouble(rrfFloat.Value),
             float floatValue => ToDouble(floatValue),
             int or uint or long or double => Convert.ToDouble(value, CultureInfo.InvariantCulture),
             _ => throw new FakeExpressionException($"{FakeExpressionContext.GapPrefix}parameter '{letter}' of type {value?.GetType().Name ?? "null"} where a number is expected is not emulated")

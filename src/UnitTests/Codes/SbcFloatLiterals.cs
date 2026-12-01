@@ -84,7 +84,7 @@ public class SbcFloatLiterals
     {
         await SetHeightAsync(value);
         Assert.That(await SubstituteAsync("job.layers[0].height"), Is.EqualTo(literal));
-        Assert.That(ReadLikeFirmware(literal), Is.TypeOf<float>().And.EqualTo(value), "RRF reads a float with the same value");
+        Assert.That(ReadLikeFirmware(literal), Is.TypeOf<RrfFloat>().And.Property(nameof(RrfFloat.Value)).EqualTo(value), "RRF reads a float with the same value");
     }
 
     [Test]
@@ -180,7 +180,7 @@ public class SbcFloatLiterals
             Assert.That(await _host.ExecuteAsync("M98.1 S0 P\"values.g\" A{2.0}", CodeChannel.Telnet), Is.EqualTo("\n"));
             Assert.That(_host.Firmware.WaitUntil(firmware => firmware.GetExecutedCodes(CodeChannel.HTTP).Any(code => code.Text == "M400"), FakeFirmwareHost.DefaultTimeout), Is.True, "the macro did not start");
             Assert.That(_host.Firmware.TryGetLocalVariable(CodeChannel.HTTP, "v", out object? value), Is.True);
-            Assert.That(value, Is.TypeOf<float>().And.EqualTo(2F));
+            Assert.That(value, Is.TypeOf<RrfFloat>().And.Property(nameof(RrfFloat.Value)).EqualTo(2F));
         }
         finally
         {

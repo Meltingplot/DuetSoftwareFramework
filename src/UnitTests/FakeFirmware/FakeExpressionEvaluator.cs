@@ -77,6 +77,22 @@ internal class FakeExpressionContext
 }
 
 /// <summary>
+/// Float value of the expression evaluator with its number of decimal digits: an RRF ExpressionValue of type Float keeps the digit count in
+/// param (src/ObjectModel/ObjectModel.h:83-84). RRF uses it when it converts the value to text (GetFloatFormatString,
+/// src/RepRapFirmware.cpp:168-204) and sends it to DSF with the value (src/SBC/DataTransfer.cpp:1740-1745)
+/// </summary>
+/// <param name="Value">Value</param>
+/// <param name="Digits">Number of decimal digits; the parser gives 1 to 7 (MaxFloatDigitsDisplayedAfterPoint, src/RepRapFirmware.h:713)</param>
+internal readonly record struct RrfFloat(float Value, int Digits)
+{
+    /// <summary>
+    /// The value as RRF converts it to text (ExpressionValue::AppendAsString, src/ObjectModel/ObjectModel.cpp:52-54)
+    /// </summary>
+    /// <returns>Text</returns>
+    public override string ToString() => FakeExpressionEvaluator.AppendAsString(this);
+}
+
+/// <summary>
 /// Evaluator for the meta G-code expressions that reach RepRapFirmware, a port of RRF's ExpressionParser
 /// (src/GCodes/GCodeBuffer/ExpressionParser.cpp of the RRF pinned in DSF 3.7.1-rc.1+mp.1, commit 00da63feb). Line numbers below refer to
 /// that file unless another file is named.
@@ -103,19 +119,22 @@ internal class FakeExpressionContext
 /// (<see cref="FakeExpressionContext.CallSbcFunction"/>).
 /// </para>
 /// <para>
-/// <b>Values</b> are int (Int32), uint (Uint32), float, bool, string, char, null, object?[] (arrays) and Dictionary&lt;string, object?&gt;
-/// (object model objects). Values of type double, long or ulong from the object model are treated as float and Uint64.
+/// <b>Values</b> are int (Int32), uint (Uint32), ulong (Uint64), <see cref="RrfFloat"/> (Float with its digit count), bool, string, char,
+/// null, object?[] (arrays) and Dictionary&lt;string, object?&gt; (object model objects). A value of type float, double or long from the
+/// context is treated as a Float with the digit count of <see cref="FallbackDigits"/> and as Uint64. Inside the evaluator, arrays of the
+/// object model are kept apart from heap arrays (<see cref="ObjectModelArray"/>), and strings hold one character per UTF-8 byte, because
+/// RRF works on the bytes of the text DSF sends (#, indices, take, drop, find and the string length limits count bytes). The result of
+/// <see cref="Evaluate"/> has plain arrays and strings again.
 /// </para>
 /// <para>
 /// <b>Not emulated</b>, with an error that starts with <see cref="FakeExpressionContext.GapPrefix"/>: datetime() and DateTime values,
 /// fileexists()/fileread() (see above) and object model objects stored in variables. The named constant input is the value of the last
 /// M292 that released the channel (:1884-1893, FakeGCodesMessageBox.cs), a test answers boxes with
-/// <see cref="FakeFirmwareHost.AnswerMessageBoxes"/>. <b>Known differences</b>:
-/// floats carry no digit count (ExpressionValue::param), so a float converted to a string gets the fewest decimals (at most 7) that keep its
-/// value instead of the count RRF tracks (GetFloatFormatString, RepRapFirmware.cpp:168-204), e.g. "2.0" for 6/3 where RRF prints
-/// "2.0000000"; object model arrays are plain arrays, so min()/max() with one object model array argument work where RRF reports
-/// "operand is not an array" (:2073-2081); the stack limit "Expression nesting too deep" (:2669-2676) is not checked. Error messages carry
-/// the RRF text without a column, like those of SBC evaluation requests (ExpressionParser(gb, text) uses column -1, :93-96)
+/// <see cref="FakeFirmwareHost.AnswerMessageBoxes"/>. <b>Known differences</b>: a float of the fake object model or of a global variable
+/// (which the fake keeps in its object model as JSON) has no digit count, so it gets the one of <see cref="FallbackDigits"/>; the stack limit
+/// "Expression nesting too deep" (:2669-2676) is not checked. Error messages carry the RRF text without a column, like those of SBC evaluation
+/// requests (ExpressionParser(gb, text) uses column -1, :93-96). FakeExpressionEvaluatorDiffTests compares the evaluator with the real
+/// ExpressionParser on a corpus of expressions.
 /// </para>
 /// </summary>
 internal sealed class FakeExpressionEvaluator
@@ -126,6 +145,26 @@ internal sealed class FakeExpressionEvaluator
     private const string Operators = "?^&|!=<>+-*/";
     private static readonly int[] Priorities = [1, 2, 3, 3, 4, 4, 4, 4, 5, 5, 6, 6];
     private const int UnaryPriority = 10;
+
+    /// <summary>
+    /// Largest number of decimal digits of a float, MaxFloatDigitsDisplayedAfterPoint (src/RepRapFirmware.h:713). ExpressionValue(float) and
+    /// SetFloat(float) give it to a float without another count (src/ObjectModel/ObjectModel.h:83, :153), e.g. pi, a quotient or sin()
+    /// </summary>
+    internal const int MaxFloatDigits = 7;
+
+    /// <summary>
+    /// RadiansToDegrees and DegreesToRadians (src/RepRapFirmware.h:636-637). RRF is built with -fsingle-precision-constant
+    /// (Makefiles/Duet3_MB6HC.mk), so 180.0/3.141592653589793 is a float division of float constants
+    /// </summary>
+    private const float RadiansToDegrees = 180.0F / 3.141592653589793F, DegreesToRadians = 3.141592653589793F / 180.0F;
+
+    /// <summary>
+    /// Array of the object model, an ExpressionValue of type ObjectModelArray. RRF treats it like a heap array (HeapArray) except where a function
+    /// asks for a HeapArray: min() and max() with one operand (:2073-2081). take(), drop() and ^ copy its elements into a heap array
+    /// (:1068-1207, Concat :740-833), and its elements that are arrays are arrays of the object model as well
+    /// </summary>
+    /// <param name="Items">Elements</param>
+    private sealed record ObjectModelArray(object?[] Items);
 
     /// <summary>
     /// Largest array: ArrayHandle::Allocate refuses more elements than fit into one heap block of 2048 bytes (src/Platform/ArrayHandle.cpp:22-31,
@@ -219,13 +258,13 @@ internal sealed class FakeExpressionEvaluator
     /// <exception cref="FakeExpressionException">Failed to evaluate the expression</exception>
     public object? Evaluate(string expression, bool checkForExtraCharacters = true)
     {
-        Start(expression, 0, expression.Length);
+        Start(ToByteString(expression));
         object? result = ParseInternal(true, 0);
         if (checkForExtraCharacters)
         {
             CheckForExtraCharacters();
         }
-        return result;
+        return ToExternal(result);
     }
 
     /// <summary>
@@ -236,7 +275,7 @@ internal sealed class FakeExpressionEvaluator
     /// <exception cref="FakeExpressionException">Failed to parse the expression</exception>
     public void Parse(string expression)
     {
-        Start(expression, 0, expression.Length);
+        Start(ToByteString(expression));
         ParseInternal(false, 0);
         CheckForExtraCharacters();
     }
@@ -258,8 +297,9 @@ internal sealed class FakeExpressionEvaluator
             return [];
         }
 
-        string name = shortVarName;
-        shortVarName = name[..indexStart];
+        string name = ToByteString(shortVarName);
+        shortVarName = shortVarName[..indexStart];
+        indexStart = name.IndexOf('[');
         List<uint> indices = [];
         do
         {
@@ -286,6 +326,8 @@ internal sealed class FakeExpressionEvaluator
     #endregion
 
     #region Parser
+    private void Start(string text) => Start(text, 0, text.Length);
+
     private void Start(string text, int start, int end)
     {
         _text = text;
@@ -356,8 +398,8 @@ internal sealed class FakeExpressionEvaluator
                     case int i:
                         val = unchecked(-i);
                         break;
-                    case float f:
-                        val = -f;
+                    case RrfFloat f:
+                        val = f with { Value = -f.Value };      // keeps the digit count
                         break;
                     default:
                         if (evaluate)
@@ -377,7 +419,7 @@ internal sealed class FakeExpressionEvaluator
                     case uint u:
                         val = unchecked((int)u);
                         break;
-                    case int or float:
+                    case int or RrfFloat:
                         break;
                     default:
                         if (evaluate)
@@ -455,20 +497,24 @@ internal sealed class FakeExpressionEvaluator
 
             switch (val)
             {
-                case object?[] array:
-                    if (indexValue < array.Length)
+                case object?[] or ObjectModelArray:
                     {
-                        val = array[indexValue];
+                        // HeapArray case and ApplyObjectModelArrayIndex (:139-161)
+                        object?[] array = AsArray(val)!;
+                        if (indexValue < array.Length)
+                        {
+                            val = array[indexValue];
+                        }
+                        else if (evaluate)
+                        {
+                            throw new FakeExpressionException(ArrayIndexOutOfRange);
+                        }
+                        else
+                        {
+                            val = null;
+                        }
+                        break;
                     }
-                    else if (evaluate)
-                    {
-                        throw new FakeExpressionException(ArrayIndexOutOfRange);
-                    }
-                    else
-                    {
-                        val = null;
-                    }
-                    break;
 
                 case string s:
                     if (indexValue < s.Length)
@@ -588,10 +634,11 @@ internal sealed class FakeExpressionEvaluator
             case '*':
                 CheckNoDateTime(val);
                 BalanceNumericTypes(ref val, ref val2, evaluate);
-                if (val is float a)
+                if (val is RrfFloat a)
                 {
-                    float b = (float)val2!;
-                    return opChar switch { '+' => a + b, '-' => a - b, _ => a * b };
+                    // The larger digit count of the two (:529-530, :565-566, :579-580)
+                    RrfFloat b = (RrfFloat)val2!;
+                    return new RrfFloat(opChar switch { '+' => a.Value + b.Value, '-' => a.Value - b.Value, _ => a.Value * b.Value }, Math.Max(a.Digits, b.Digits));
                 }
                 {
                     int i1 = (int)val!, i2 = (int)val2!;
@@ -599,9 +646,10 @@ internal sealed class FakeExpressionEvaluator
                 }
 
             case '/':
+                // :588-593
                 ConvertToFloat(ref val, evaluate);
                 ConvertToFloat(ref val2, evaluate);
-                return (float)val! / (float)val2!;
+                return new RrfFloat(((RrfFloat)val!).Value / ((RrfFloat)val2!).Value, MaxFloatDigits);
 
             case '>':
             case '<':
@@ -613,8 +661,8 @@ internal sealed class FakeExpressionEvaluator
                         case int i1:
                             result = (opChar == '>') ? i1 > (int)val2! : i1 < (int)val2!;
                             break;
-                        case float f1:
-                            result = (opChar == '>') ? f1 > (float)val2! : f1 < (float)val2!;
+                        case RrfFloat f1:
+                            result = (opChar == '>') ? f1.Value > ((RrfFloat)val2!).Value : f1.Value < ((RrfFloat)val2!).Value;
                             break;
                         case bool b1:
                             result = (opChar == '>') ? (b1 && !(bool)val2!) : (!b1 && (bool)val2!);
@@ -655,8 +703,8 @@ internal sealed class FakeExpressionEvaluator
                             case uint u1:
                                 result = u1 == (uint)val2!;
                                 break;
-                            case float f1:
-                                result = f1 == (float)val2!;
+                            case RrfFloat f1:
+                                result = f1.Value == ((RrfFloat)val2!).Value;
                                 break;
                             case bool b1:
                                 result = b1 == (bool)val2!;
@@ -692,7 +740,7 @@ internal sealed class FakeExpressionEvaluator
     /// </summary>
     private static object Concat(object? val, object? val2)
     {
-        if (val is object?[] array1 && val2 is object?[] array2)
+        if (AsArray(val) is object?[] array1 && AsArray(val2) is object?[] array2)
         {
             if (array1.Length + array2.Length > MaxArrayElements)
             {
@@ -762,82 +810,267 @@ internal sealed class FakeExpressionEvaluator
     }
 
     /// <summary>
-    /// Parse a number, see ParseNumber (:1673-1693) and NumericConverter::Accumulate (RRFLibraries src/General/NumericConverter.cpp:29-283):
-    /// decimal, 0x hex and 0b binary integers, numbers with a decimal point and/or an exponent. An integer without point and exponent is an
-    /// int if it fits, else a uint if it fits (FitsInInt32, FitsInUint32), anything else a float
+    /// Parse a number whose first character is a decimal digit (ParseNumber, :1672-1693): an int if it fits (FitsInInt32), else a uint if it
+    /// fits (FitsInUint32), else a float with the digits after the point limited to 1..7. The number is read the way
+    /// NumericConverter::Accumulate (RRFLibraries src/General/NumericConverter.cpp:29-288) reads it with AcceptSignedFloat | AcceptHex:
+    /// lvalue * 2^twos * 5^fives with a 32-bit lvalue, 0x hex and 0b binary integers without point and exponent, and an exponent of at
+    /// most 160 + a digit
     /// </summary>
     private object ParseNumber()
     {
-        int start = _pos;
-        if (CurrentCharacter() == '0' && (PeekCharacter() is 'x' or 'X' or 'b' or 'B'))
+        bool acceptFloat = true, hadDecimalPoint = false, hadExponent = false;
+        uint numberBase = 10, lvalue = 0;
+        int fives = 0, twos = 0;
+        char c = CurrentCharacter();
+        char NextChar()
         {
-            int radix = (PeekCharacter() is 'x' or 'X') ? 16 : 2;
-            _pos += 2;
-            ulong value = 0;
-            bool overflow = false;
-            double approximation = 0;
-            while (true)
+            AdvancePointer();
+            return CurrentCharacter();
+        }
+
+        // The sign and white space checks of :37-56 never apply, the first character is a digit (ExpressionParser.cpp:290-293)
+        if (c == '0')
+        {
+            // :58-75
+            c = NextChar();
+            if (char.ToUpperInvariant(c) == 'X')
             {
-                int digit = HexDigitValue(CurrentCharacter());
-                if (digit < 0 || digit >= radix)
+                numberBase = 16;
+                acceptFloat = false;
+                c = NextChar();
+            }
+            else if (char.ToUpperInvariant(c) == 'B')
+            {
+                numberBase = 2;
+                acceptFloat = false;
+                c = NextChar();
+            }
+        }
+
+        // Leading zeros (:77-98)
+        while (true)
+        {
+            if (c == '0')
+            {
+                    if (hadDecimalPoint)
+                {
+                    --fives;
+                    --twos;
+                }
+            }
+            else if (c == '.' && !hadDecimalPoint && acceptFloat)
+            {
+                hadDecimalPoint = true;
+            }
+            else
+            {
+                break;
+            }
+            c = NextChar();
+        }
+
+        // Digits (:100-236)
+        bool overflowed = false;
+        while (true)
+        {
+            if (char.IsAsciiHexDigit(c))
+            {
+                uint digit = (c <= '9') ? (uint)(c - '0') : (uint)(char.ToUpperInvariant(c) - 'A') + 10;
+                if (digit >= numberBase)
                 {
                     break;
                 }
-                approximation = approximation * radix + digit;
-                if (!overflow)
+    
+                switch (numberBase)
                 {
-                    value = value * (ulong)radix + (ulong)digit;
-                    overflow = value > uint.MaxValue;
+                    case 2:
+                        if (overflowed)
+                        {
+                            ++twos;
+                        }
+                        else if (lvalue <= uint.MaxValue / 2)
+                        {
+                            lvalue = (lvalue << 1) + digit;
+                        }
+                        else
+                        {
+                            overflowed = true;
+                            ++twos;
+                        }
+                        break;
+
+                    case 10:
+                        if (overflowed)
+                        {
+                            if (!hadDecimalPoint)
+                            {
+                                ++fives;
+                                ++twos;
+                            }
+                        }
+                        else if (lvalue <= (uint.MaxValue - 9u) / 10u || lvalue <= (uint.MaxValue - digit) / 10u)
+                        {
+                            lvalue = (lvalue * 10u) + digit;
+                            if (hadDecimalPoint)
+                            {
+                                --fives;
+                                --twos;
+                            }
+                        }
+                        else
+                        {
+                            overflowed = true;
+                            uint fivesDigit = (digit + 1u) / 2u;
+                            if (lvalue <= (uint.MaxValue - fivesDigit) / 5u)
+                            {
+                                lvalue = (lvalue * 5u) + fivesDigit;
+                                if (hadDecimalPoint)
+                                {
+                                    --fives;
+                                }
+                                else
+                                {
+                                    ++twos;
+                                }
+                            }
+                            else
+                            {
+                                uint twosDigit = (digit + 4u) / 5u;
+                                if (lvalue <= (uint.MaxValue - twosDigit) / 2u)
+                                {
+                                    lvalue = (lvalue * 2u) + twosDigit;
+                                    if (hadDecimalPoint)
+                                    {
+                                        --twos;
+                                    }
+                                    else
+                                    {
+                                        ++fives;
+                                    }
+                                }
+                                else if (!hadDecimalPoint)
+                                {
+                                    ++fives;
+                                    ++twos;
+                                }
+                            }
+                        }
+                        break;
+
+                    default:
+                        if (overflowed)
+                        {
+                            twos += 4;
+                        }
+                        else if (lvalue <= uint.MaxValue / 16)
+                        {
+                            lvalue = (lvalue << 4) + digit;
+                        }
+                        else
+                        {
+                            overflowed = true;
+                            if (lvalue <= uint.MaxValue / 8)
+                            {
+                                lvalue = (lvalue << 3) | ((digit + 1u) >> 1);
+                                ++twos;
+                            }
+                            else if (lvalue <= uint.MaxValue / 4)
+                            {
+                                lvalue = (lvalue << 2) | ((digit + 2u) >> 2);
+                                twos += 2;
+                            }
+                            else if (lvalue <= uint.MaxValue / 2)
+                            {
+                                lvalue = (lvalue << 1) | ((digit + 4u) >> 3);
+                                twos += 3;
+                            }
+                            else
+                            {
+                                twos += 4;
+                            }
+                        }
+                        break;
                 }
-                _pos++;
             }
-            return overflow ? (float)approximation : IntegerResult(value);
+            else if (c == '.' && !hadDecimalPoint && acceptFloat)
+            {
+                hadDecimalPoint = true;
+            }
+            else
+            {
+                break;
+            }
+            c = NextChar();
         }
 
-        bool hadPoint = false, hadExponent = false;
-        while (IsDigit(CurrentCharacter()) || (CurrentCharacter() == '.' && !hadPoint))
+        // Exponent (:243-285). "E or e not followed by a number" is the only way Accumulate can fail here (ExpressionParser.cpp:1676-1679)
+        if (acceptFloat && char.ToUpperInvariant(c) == 'E')
         {
-            hadPoint |= CurrentCharacter() == '.';
-            _pos++;
-        }
-        int mantissaEnd = _pos;
-        if (CurrentCharacter() is 'e' or 'E')
-        {
-            _pos++;
-            if (CurrentCharacter() is '+' or '-')
+            c = NextChar();
+            bool expNegative = c == '-';
+            if (expNegative || c == '+')
             {
-                _pos++;
+                c = NextChar();
             }
-            if (!IsDigit(CurrentCharacter()))
+            if (!IsDigit(c))
             {
                 throw new FakeExpressionException("expected exponent digits");
             }
-            while (IsDigit(CurrentCharacter()))
-            {
-                _pos++;
-            }
+
             hadExponent = true;
+            uint exponent = 0;
+            while (IsDigit(c))
+            {
+                if (exponent < 160)
+                {
+                    exponent = (10u * exponent) + (uint)(c - '0');
+                }
+                c = NextChar();
+            }
+            twos += expNegative ? -(int)exponent : (int)exponent;
+            fives += expNegative ? -(int)exponent : (int)exponent;
         }
 
-        string text = _text[start.._pos];
-        if (!hadPoint && !hadExponent && ulong.TryParse(text[..(mantissaEnd - start)], NumberStyles.None, CultureInfo.InvariantCulture, out ulong intValue) && intValue <= uint.MaxValue)
+        // FitsInInt32 and FitsInUint32 (:290-301), isNegative stays false
+        if (!hadDecimalPoint && !hadExponent && twos == 0 && fives == 0)
         {
-            return IntegerResult(intValue);
+            return (lvalue <= int.MaxValue) ? (int)lvalue : lvalue;
         }
-        return float.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture);
+
+        // GetFloat (:328-363) and GetDigitsAfterPoint (:365-371)
+        double dvalue = lvalue;
+        int tens = Math.Min(twos, fives);
+        while (tens < 0 && dvalue != 0.0)
+        {
+            int power = Math.Min(-tens, PowersOfTen.Length - 1);
+            dvalue /= PowersOfTen[power];
+            tens += power;
+        }
+        while (tens > 0 && !double.IsInfinity(dvalue))
+        {
+            int power = Math.Min(tens, PowersOfTen.Length - 1);
+            dvalue *= PowersOfTen[power];
+            tens -= power;
+        }
+        if (fives > twos)
+        {
+            dvalue *= 5;
+        }
+        else
+        {
+            for (int n = fives; n < twos && !double.IsInfinity(dvalue); ++n)
+            {
+                dvalue *= 2;
+            }
+        }
+        int digitsAfterPoint = Math.Min(fives, twos);
+        return new RrfFloat((float)dvalue, Math.Clamp((digitsAfterPoint < 0) ? -digitsAfterPoint : 0, 1, MaxFloatDigits));
     }
 
-    private static object IntegerResult(ulong value) => (value <= int.MaxValue) ? (int)value : (object)(uint)value;
-
-    private char PeekCharacter() => (_pos + 1 < _end) ? _text[_pos + 1] : '\0';
-
-    private static int HexDigitValue(char c) => c switch
-    {
-        >= '0' and <= '9' => c - '0',
-        >= 'a' and <= 'f' => c - 'a' + 10,
-        >= 'A' and <= 'F' => c - 'A' + 10,
-        _ => -1
-    };
+    /// <summary>
+    /// PowersOfTen of NumericConverter.cpp:313-326
+    /// </summary>
+    private static readonly double[] PowersOfTen = [1.0, 10.0, 100.0, 1000.0, 10000.0, 100000.0, 1000000.0, 10000000.0, 100000000.0, 1000000000.0, 10000000000.0];
 
     /// <summary>
     /// Parse a quoted string (ParseQuotedString, :2552-2593): "" stands for one double quote, '' for one single quote, and a single quote
@@ -980,8 +1213,8 @@ internal sealed class FakeExpressionEvaluator
                 "true" => true,
                 "false" => false,
                 "null" => null,
-                "pi" => MathF.PI,
-                "iterations" or "line" or "result" or "input" => _context.GetNamedConstant(name),
+                "pi" => new RrfFloat(MathF.PI, MaxFloatDigits),     // SetFloat(Pi) (:1825-1827), Pi is (float)3.141592653589793 (src/RepRapFirmware.h:634)
+                "iterations" or "line" or "result" or "input" => NormalizeVariable(_context.GetNamedConstant(name)),
                 _ => throw new InvalidOperationException()
             };
             if (applyLengthOperator)
@@ -1065,7 +1298,7 @@ internal sealed class FakeExpressionEvaluator
     {
         if (_context.TryGetObjectModelValue(ToObjectModelPath(name, indices), out object? value))
         {
-            return EndOfSelector(Normalize(value), wantArrayLength, wantExists);
+            return EndOfSelector(NormalizeObjectModel(value), wantArrayLength, wantExists);
         }
 
         object? parent = null;
@@ -1094,7 +1327,7 @@ internal sealed class FakeExpressionEvaluator
 
             if (_context.TryGetObjectModelValue(next, out object? child))
             {
-                parent = Normalize(child);
+                parent = NormalizeObjectModel(child);
                 parentIsObject = parent is Dictionary<string, object?>;
                 prefix = next;
                 pos = tokenEnd;
@@ -1128,7 +1361,7 @@ internal sealed class FakeExpressionEvaluator
                     // RRF 3.7 gives null for a selector that goes on after a null value (None case, ObjectModel.cpp:1612-1619)
                     return wantExists ? false : null;
 
-                case object?[]:
+                case object?[] or ObjectModelArray:
                     // ObjectModelArray and HeapArray cases (ObjectModel.cpp:1356-1431): the index was out of range, else the context had found the value
                     if (!isIndex)
                     {
@@ -1186,7 +1419,7 @@ internal sealed class FakeExpressionEvaluator
         return value switch
         {
             string s => s.Length,
-            object?[] array => array.Length,
+            object?[] or ObjectModelArray => AsArray(value)!.Length,
             _ => throw new FakeExpressionException("object is not an array")
         };
     }
@@ -1221,7 +1454,7 @@ internal sealed class FakeExpressionEvaluator
         {
             if (_context.TryGetVariable(kind, shortName, out object? val))
             {
-                val = Normalize(val);
+                val = NormalizeVariable(val);
                 int indexNumber = 0;
                 while (val is object?[] array)
                 {
@@ -1276,7 +1509,7 @@ internal sealed class FakeExpressionEvaluator
         else
         {
             bool found = _context.TryGetVariable(kind, name, out object? val);
-            val = Normalize(val);
+            val = NormalizeVariable(val);
             if (wantExists)
             {
                 return found && (!wantArrayLength || CanIndexOrCount(val));
@@ -1306,8 +1539,8 @@ internal sealed class FakeExpressionEvaluator
                 {
                     case int i:
                         return (i < 0) ? unchecked(-i) : i;     // labs of the most negative int gives it back
-                    case float f:
-                        return MathF.Abs(f);
+                    case RrfFloat f:
+                        return f with { Value = MathF.Abs(f.Value) };      // the digit count stays (:1945-1947)
                     default:
                         if (evaluate)
                         {
@@ -1316,57 +1549,63 @@ internal sealed class FakeExpressionEvaluator
                         return 0;
                 }
 
+            // These give a float with 7 digits (:1957-2019, :2269-2279). The fake uses .NET's MathF, the board newlib's libm, so the last bit of
+            // a result may differ
             case "sin":
-                return MathF.Sin(FloatOperand(rslt, evaluate));
+                return new RrfFloat(MathF.Sin(FloatOperand(rslt, evaluate)), MaxFloatDigits);
             case "cos":
-                return MathF.Cos(FloatOperand(rslt, evaluate));
+                return new RrfFloat(MathF.Cos(FloatOperand(rslt, evaluate)), MaxFloatDigits);
             case "tan":
-                return MathF.Tan(FloatOperand(rslt, evaluate));
+                return new RrfFloat(MathF.Tan(FloatOperand(rslt, evaluate)), MaxFloatDigits);
             case "asin":
-                return MathF.Asin(FloatOperand(rslt, evaluate));
+                return new RrfFloat(MathF.Asin(FloatOperand(rslt, evaluate)), MaxFloatDigits);
             case "acos":
-                return MathF.Acos(FloatOperand(rslt, evaluate));
+                return new RrfFloat(MathF.Acos(FloatOperand(rslt, evaluate)), MaxFloatDigits);
             case "atan":
-                return MathF.Atan(FloatOperand(rslt, evaluate));
+                return new RrfFloat(MathF.Atan(FloatOperand(rslt, evaluate)), MaxFloatDigits);
 
             case "atan2":
                 {
                     float y = FloatOperand(rslt, evaluate);
                     float x = FloatOperand(GetNextOperand(evaluate), evaluate);
-                    return MathF.Atan2(y, x);
+                    return new RrfFloat(MathF.Atan2(y, x), MaxFloatDigits);
                 }
 
             case "degrees":
-                return FloatOperand(rslt, evaluate) * (180.0F / MathF.PI);
+                return new RrfFloat(FloatOperand(rslt, evaluate) * RadiansToDegrees, MaxFloatDigits);
             case "radians":
-                return FloatOperand(rslt, evaluate) * (MathF.PI / 180.0F);
+                return new RrfFloat(FloatOperand(rslt, evaluate) * DegreesToRadians, MaxFloatDigits);
             case "sqrt":
-                return MathF.Sqrt(FloatOperand(rslt, evaluate));
+                return new RrfFloat(MathF.Sqrt(FloatOperand(rslt, evaluate)), MaxFloatDigits);
             case "square":
                 {
-                    float f = FloatOperand(rslt, evaluate);
-                    return f * f;
+                    // fsquare keeps the digit count of the operand (:2022-2025)
+                    ConvertToFloat(ref rslt, evaluate);
+                    RrfFloat f = (RrfFloat)rslt!;
+                    return f with { Value = f.Value * f.Value };
                 }
             case "isnan":
                 return float.IsNaN(FloatOperand(rslt, evaluate));
             case "exp":
-                return MathF.Exp(FloatOperand(rslt, evaluate));
+                return new RrfFloat(MathF.Exp(FloatOperand(rslt, evaluate)), MaxFloatDigits);
             case "log":
-                return MathF.Log(FloatOperand(rslt, evaluate));
+                return new RrfFloat(MathF.Log(FloatOperand(rslt, evaluate)), MaxFloatDigits);
 
             case "floor":
             case "ceil":
             case "round":
                 {
-                    // :2032-2047: int if the result fits into an int32, else float. round uses rintf, which rounds half to even
-                    float f = FloatOperand(rslt, evaluate);
-                    f = name switch
+                    // :2032-2047: int if the result fits into an int32, else the float with the digit count of the operand. round uses rintf,
+                    // which rounds half to even
+                    ConvertToFloat(ref rslt, evaluate);
+                    RrfFloat operand = (RrfFloat)rslt!;
+                    float f = name switch
                     {
-                        "floor" => MathF.Floor(f),
-                        "ceil" => MathF.Ceiling(f),
-                        _ => MathF.Round(f, MidpointRounding.ToEven)
+                        "floor" => MathF.Floor(operand.Value),
+                        "ceil" => MathF.Ceiling(operand.Value),
+                        _ => MathF.Round(operand.Value, MidpointRounding.ToEven)
                     };
-                    return (f < int.MaxValue && f >= int.MinValue) ? (object)(int)f : f;
+                    return (f < int.MaxValue && f >= int.MinValue) ? (object)(int)f : operand with { Value = f };
                 }
 
             case "mod":
@@ -1374,9 +1613,9 @@ internal sealed class FakeExpressionEvaluator
                     // :2049-2067
                     object? next = GetNextOperand(evaluate);
                     BalanceNumericTypes(ref rslt, ref next, evaluate);
-                    if (rslt is float f)
+                    if (rslt is RrfFloat f)
                     {
-                        return f % (float)next!;       // C# % on floats is fmodf
+                        return f with { Value = f.Value % ((RrfFloat)next!).Value };       // C# % on floats is fmodf, the digits stay those of the first operand
                     }
                     int divisor = (int)next!;
                     return (divisor is 0 or -1) ? 0 : (int)rslt! % divisor;
@@ -1412,7 +1651,7 @@ internal sealed class FakeExpressionEvaluator
                 {
                     // :2177-2197
                     ConvertToString(ref rslt, evaluate);
-                    return evaluate ? _context.CallSbcFunction(name, [rslt]) : false;
+                    return evaluate ? NormalizeVariable(_context.CallSbcFunction(name, [ToExternal(rslt)])) : false;
                 }
 
             case "fileread":
@@ -1445,7 +1684,7 @@ internal sealed class FakeExpressionEvaluator
                     {
                         throw new FakeExpressionException("fileRead function: too many elements requested");
                     }
-                    return _context.CallSbcFunction(name, [rslt, offset, length, delimiter]);
+                    return NormalizeVariable(_context.CallSbcFunction(name, [ToExternal(rslt), offset, length, delimiter]));
                 }
 
             case "vector":
@@ -1480,12 +1719,12 @@ internal sealed class FakeExpressionEvaluator
                     bool integerResult = next is int exponent && exponent >= 0;
                     ConvertToFloat(ref rslt, evaluate);
                     ConvertToFloat(ref next, evaluate);
-                    float result = MathF.Pow((float)rslt!, (float)next!);
+                    float result = MathF.Pow(((RrfFloat)rslt!).Value, ((RrfFloat)next!).Value);
                     if (integerResult && result < int.MaxValue && result >= int.MinValue)
                     {
                         return (int)MathF.Round(result, MidpointRounding.ToEven);      // lrintf
                     }
-                    return result;
+                    return new RrfFloat(result, MaxFloatDigits);
                 }
 
             case "take":
@@ -1497,8 +1736,10 @@ internal sealed class FakeExpressionEvaluator
                     uint count = (uint)next!;
                     switch (rslt)
                     {
-                        case object?[] array:
+                        case object?[] or ObjectModelArray:
                             {
+                                // Both give a new heap array (:1072-1108, :1135-1171)
+                                object?[] array = AsArray(rslt)!;
                                 int n = (int)Math.Min(count, (uint)array.Length);
                                 return (name == "take") ? array[..n] : array[n..];
                             }
@@ -1561,6 +1802,7 @@ internal sealed class FakeExpressionEvaluator
     {
         if (SkipWhiteSpace() != ',')
         {
+            // Only a heap array, an array of the object model gives the error (:2073-2081)
             if (rslt is not object?[] array)
             {
                 if (evaluate)
@@ -1581,11 +1823,11 @@ internal sealed class FakeExpressionEvaluator
             }
             else
             {
-                result = Normalize(array[0]);
+                result = array[0];
             }
             for (int i = 1; i < array.Length; i++)
             {
-                object? next = Normalize(array[i]);
+                object? next = array[i];
                 EvaluateMinOrMax(ref result, ref next, evaluate, isMax);
             }
             return result;
@@ -1608,10 +1850,11 @@ internal sealed class FakeExpressionEvaluator
     private void EvaluateMinOrMax(ref object? v1, ref object? v2, bool evaluate, bool isMax)
     {
         BalanceNumericTypes(ref v1, ref v2, evaluate);
-        if (v1 is float f1)
+        if (v1 is RrfFloat r1)
         {
-            float f2 = (float)v2!;
-            v1 = isMax ? ((float.IsNaN(f1) || f1 > f2) ? f1 : f2) : ((float.IsNaN(f1) || f1 < f2) ? f1 : f2);
+            RrfFloat r2 = (RrfFloat)v2!;
+            float f1 = r1.Value, f2 = r2.Value;
+            v1 = new RrfFloat(isMax ? ((float.IsNaN(f1) || f1 > f2) ? f1 : f2) : ((float.IsNaN(f1) || f1 < f2) ? f1 : f2), Math.Max(r1.Digits, r2.Digits));
         }
         else
         {
@@ -1623,16 +1866,91 @@ internal sealed class FakeExpressionEvaluator
 
     #region Type conversions
     /// <summary>
-    /// Treat the types that the fake object model may hand out like their RRF counterparts: double as float, long as Uint64
+    /// Treat the scalar types that the fake object model and the callers may hand out like their RRF counterparts: float and double as a Float
+    /// with the digit count of <see cref="FallbackDigits"/>, long as Uint64
     /// </summary>
     private static object? Normalize(object? value) => value switch
     {
-        double d => (float)d,
+        float f => new RrfFloat(f, FallbackDigits(f)),
+        double d => new RrfFloat((float)d, FallbackDigits((float)d)),
         long l => (ulong)l,
         _ => value
     };
 
-    private static bool IsUint64(object? value) => value is ulong or long;
+    /// <summary>
+    /// Bring a value of the object model into the evaluator: scalars as <see cref="Normalize"/> does, strings as byte strings, and arrays as
+    /// <see cref="ObjectModelArray"/>, also nested ones (an element of an ObjectModelArray entry is an ObjectModelArray again when it is an
+    /// array, e.g. move.axes[0].workplaceOffsets). Objects stay, the evaluator asks the context for their members
+    /// </summary>
+    private static object? NormalizeObjectModel(object? value) => value switch
+    {
+        string s => ToByteString(s),
+        object?[] array => new ObjectModelArray(array.Select(NormalizeObjectModel).ToArray()),
+        _ => Normalize(value)
+    };
+
+    /// <summary>
+    /// Bring the value of a variable, a parameter or a named constant into the evaluator: like <see cref="NormalizeObjectModel"/>, but arrays
+    /// stay heap arrays, as Variable::MakeStorable makes them (src/ObjectModel/Variable.cpp:86-131)
+    /// </summary>
+    private static object? NormalizeVariable(object? value) => value switch
+    {
+        string s => ToByteString(s),
+        object?[] array => array.Select(NormalizeVariable).ToArray(),
+        _ => Normalize(value)
+    };
+
+    /// <summary>
+    /// Turn a value of the evaluator back into the form its callers use: strings as .NET strings again, and every array as object?[].
+    /// Floats stay <see cref="RrfFloat"/>
+    /// </summary>
+    private static object? ToExternal(object? value) => value switch
+    {
+        string s => FromByteString(s),
+        object?[] array => array.Select(ToExternal).ToArray(),
+        ObjectModelArray array => array.Items.Select(ToExternal).ToArray(),
+        _ => value
+    };
+
+    /// <summary>
+    /// The elements of a heap array or an array of the object model, else null
+    /// </summary>
+    private static object?[]? AsArray(object? value) => value switch
+    {
+        object?[] array => array,
+        ObjectModelArray array => array.Items,
+        _ => null
+    };
+
+    /// <summary>
+    /// RRF handles strings as bytes: # counts bytes, find() returns a byte offset, take() and drop() cut bytes, and a string expression holds at
+    /// most <see cref="MaxStringExpressionLength"/> bytes. The evaluator therefore holds one char per UTF-8 byte
+    /// </summary>
+    private static string ToByteString(string text)
+    {
+        foreach (char c in text)
+        {
+            if (c >= 0x80)
+            {
+                return Encoding.Latin1.GetString(Encoding.UTF8.GetBytes(text));
+            }
+        }
+        return text;
+    }
+
+    private static string FromByteString(string text)
+    {
+        foreach (char c in text)
+        {
+            if (c >= 0x80)
+            {
+                return Encoding.UTF8.GetString(Encoding.Latin1.GetBytes(text));
+            }
+        }
+        return text;
+    }
+
+    private static bool IsUint64(object? value) => value is ulong;
 
     private static void CheckNoDateTime(object? value)
     {
@@ -1658,11 +1976,11 @@ internal sealed class FakeExpressionEvaluator
             ConvertToFloat(ref val2, evaluate);
         }
 
-        if (val1 is float)
+        if (val1 is RrfFloat)
         {
             ConvertToFloat(ref val2, evaluate);
         }
-        else if (val2 is float)
+        else if (val2 is RrfFloat)
         {
             ConvertToFloat(ref val1, evaluate);
         }
@@ -1700,11 +2018,11 @@ internal sealed class FakeExpressionEvaluator
         {
             // nothing to do
         }
-        else if (val1 is float)
+        else if (val1 is RrfFloat)
         {
             ConvertToFloat(ref val2, evaluate);
         }
-        else if (val2 is float)
+        else if (val2 is RrfFloat)
         {
             ConvertToFloat(ref val1, evaluate);
         }
@@ -1728,24 +2046,24 @@ internal sealed class FakeExpressionEvaluator
     }
 
     /// <summary>
-    /// Convert a numeric value to float (ConvertToFloat, :1461-1490)
+    /// Convert a numeric value to a Float (ConvertToFloat, :1461-1490): a Float keeps its digit count, the others get 1
     /// </summary>
     internal static void ConvertToFloat(ref object? val, bool evaluate)
     {
         val = Normalize(val) switch
         {
-            float f => f,
-            uint u => (float)u,
-            ulong ul => (float)ul,
-            int i => (float)i,
-            _ => evaluate ? throw new FakeExpressionException("expected numeric operand") : 0.0F
+            RrfFloat f => f,
+            uint u => new RrfFloat(u, 1),
+            ulong ul => new RrfFloat(ul, 1),
+            int i => new RrfFloat(i, 1),
+            _ => evaluate ? throw new FakeExpressionException("expected numeric operand") : new RrfFloat(0.0F, 1)
         };
     }
 
     private static float FloatOperand(object? val, bool evaluate)
     {
         ConvertToFloat(ref val, evaluate);
-        return (float)val!;
+        return ((RrfFloat)val!).Value;
     }
 
     /// <summary>
@@ -1845,8 +2163,8 @@ internal sealed class FakeExpressionEvaluator
             case string s:
                 val = s.Length;
                 break;
-            case object?[] array:
-                val = array.Length;
+            case object?[] or ObjectModelArray:
+                val = AsArray(val)!.Length;
                 break;
             default:
                 if (evaluate)
@@ -1861,12 +2179,11 @@ internal sealed class FakeExpressionEvaluator
     /// <summary>
     /// Whether # and [ ] apply to a value (ExpressionValue::CanIndexOrCountBits, src/ObjectModel/ObjectModel.h:140-146)
     /// </summary>
-    private static bool CanIndexOrCount(object? value) => value is string or object?[];
+    private static bool CanIndexOrCount(object? value) => value is string or object?[] or ObjectModelArray;
 
     /// <summary>
-    /// Convert a value to a string like ExpressionValue::AppendAsString (src/ObjectModel/ObjectModel.cpp:30-200). Floats use RRF's format
-    /// rule (GetFloatFormatString, src/RepRapFirmware.cpp:168-200) with the fewest decimals, at most 7, that keep the value, because the
-    /// fake does not track the digit count of a float
+    /// Convert a value to a string like ExpressionValue::AppendAsString (src/ObjectModel/ObjectModel.cpp:30-200): a float with the format of
+    /// GetFloatFormatString for its digit count (src/ObjectModel/ObjectModel.h:181), arrays of both kinds with quoted strings and characters
     /// </summary>
     /// <param name="value">Value to convert</param>
     /// <param name="quoteStrings">Whether strings and characters are quoted, as they are inside arrays</param>
@@ -1880,8 +2197,8 @@ internal sealed class FakeExpressionEvaluator
         int i => i.ToString(CultureInfo.InvariantCulture),
         uint u => u.ToString(CultureInfo.InvariantCulture),
         ulong ul => ul.ToString(CultureInfo.InvariantCulture),
-        float f => FormatFloat(f),
-        object?[] array => "[" + string.Join(",", array.Select(item => AppendAsString(item, true))) + "]",
+        RrfFloat f => FormatFloat(f.Value, f.Digits),
+        object?[] or ObjectModelArray => "[" + string.Join(",", AsArray(value)!.Select(item => AppendAsString(item, true))) + "]",
         Dictionary<string, object?> => "{object}",
         DateTime => throw new FakeExpressionException($"{FakeExpressionContext.GapPrefix}datetime() and DateTime values are not emulated"),
         IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
@@ -1889,70 +2206,148 @@ internal sealed class FakeExpressionEvaluator
     };
 
     /// <summary>
-    /// Format a float with RRF's printf formats: %.Nf for values from 0.1 up to 999999.9 and %.Ng otherwise (GetFloatFormatString,
-    /// RepRapFirmware.cpp:168-200), with the fewest digits N that give the float back
+    /// Smallest digit count from 1 to 7 whose text gives the float back, else 7. A float of the fake object model or of a global variable has no
+    /// digit count (the fake keeps them in JSON), so it gets this one
     /// </summary>
-    private static string FormatFloat(float f)
+    internal static int FallbackDigits(float f)
     {
-        float[] maxValueToDisplayWithAllDecimals = [999999.9F, 99999.99F, 9999.99F, 999.99F, 99.99F, 9.99F, 0.99F];
-        for (int digits = 1; digits <= 7; digits++)
+        for (int digits = 1; digits < MaxFloatDigits; digits++)
         {
-            string text;
-            if (float.IsNaN(f) || float.IsInfinity(f))
+            if (float.TryParse(FormatFloat(f, digits), NumberStyles.Float, CultureInfo.InvariantCulture, out float parsed) && parsed == f)
             {
-                return float.IsNaN(f) ? "nan" : ((f > 0) ? "inf" : "-inf");
-            }
-            if (MathF.Abs(f) < 0.1F || MathF.Abs(f) > maxValueToDisplayWithAllDecimals[0])
-            {
-                text = FormatG(f, digits);
-            }
-            else
-            {
-                int decimals = digits;
-                while (MathF.Abs(f) > maxValueToDisplayWithAllDecimals[decimals - 1])
-                {
-                    decimals--;
-                }
-                text = f.ToString("F" + decimals.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
-                if (decimals < digits)
-                {
-                    return text;        // more digits would not be printed either
-                }
-            }
-            if (float.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture) == f)
-            {
-                return text;
+                return digits;
             }
         }
-        return (MathF.Abs(f) < 0.1F || MathF.Abs(f) > maxValueToDisplayWithAllDecimals[0]) ? FormatG(f, 7) : f.ToString("F7", CultureInfo.InvariantCulture);
+        return MaxFloatDigits;
     }
 
     /// <summary>
-    /// printf %.Ng: N significant digits, trailing zeros removed, exponent with at least two digits
+    /// MaxValueToDisplayWithAllDecimals of GetFloatFormatString (src/RepRapFirmware.cpp:175)
     /// </summary>
-    private static string FormatG(float f, int significantDigits)
+    private static readonly float[] MaxValueToDisplayWithAllDecimals = [999999.9F, 99999.99F, 9999.99F, 999.99F, 99.99F, 9.99F, 0.99F];
+
+    /// <summary>
+    /// Format a float as str.catf(GetFloatFormatString(), (double)fVal) does (src/ObjectModel/ObjectModel.cpp:52-54): GetFloatFormatString
+    /// (src/RepRapFirmware.cpp:167-204) picks %.Ng for values below 0.1 or above 999999.9 and else %.Nf with fewer decimals for larger values,
+    /// and RRFLibraries' printf prints it (FormattedPrinter::PrintFloat, src/General/SafeVsnprintf.cpp:427-553), which is not the C library's
+    /// </summary>
+    internal static string FormatFloat(float val, int digits)
     {
-        if (f == 0)
+        if (digits == 0 || digits > MaxFloatDigits)
         {
-            return "0";
+            digits = MaxFloatDigits;
         }
-        int exponent = (int)Math.Floor(Math.Log10(Math.Abs((double)f)));
-        double rounded = Math.Round(f / Math.Pow(10, exponent), significantDigits - 1);
-        if (Math.Abs(rounded) >= 10)
+        if (MathF.Abs(val) < 0.1F || MathF.Abs(val) > MaxValueToDisplayWithAllDecimals[0])
         {
-            exponent++;
+            return PrintFloat(val, 'g', digits);
         }
-        if (exponent < -4 || exponent >= significantDigits)
+        while (MathF.Abs(val) > MaxValueToDisplayWithAllDecimals[digits - 1])
         {
-            string mantissa = (f / Math.Pow(10, exponent)).ToString("F" + (significantDigits - 1).ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
-            if (mantissa.Contains('.'))
+            --digits;
+        }
+        return PrintFloat(val, 'f', digits);
+    }
+
+    /// <summary>
+    /// FormattedPrinter::PrintFloat for %.Nf and %.Ng without flags and width (SafeVsnprintf.cpp:427-553). Unlike the C library it prints
+    /// "+inf", keeps the trailing zeros of %g, uses %f for %g from the exponent -3 up to N + 3, writes the exponent without leading zeros and
+    /// rounds half to even (llrint). RRFLibraries is built with -fsingle-precision-constant (Makefiles/SAME70.mk:35), so the constant
+    /// 0.00001 of :461 is the float one
+    /// </summary>
+    private static string PrintFloat(double d, char formatLetter, int printLimit)
+    {
+        if (double.IsNaN(d))
+        {
+            return "nan";
+        }
+        if (double.IsInfinity(d))
+        {
+            return double.IsNegative(d) ? "-inf" : "+inf";
+        }
+
+        double ud = Math.Abs(d);
+        if (ud > long.MaxValue && formatLetter == 'f')
+        {
+            formatLetter = 'e';
+        }
+
+        int exponent = 0;
+        if (formatLetter is 'e' or 'g' && ud != 0.0)
+        {
+            while (ud >= 100000.0)
             {
-                mantissa = mantissa.TrimEnd('0').TrimEnd('.');
+                ud /= 100000.0;
+                exponent += 5;
             }
-            return $"{mantissa}e{((exponent < 0) ? '-' : '+')}{Math.Abs(exponent):00}";
+            while (ud >= 10.0)
+            {
+                ud /= 10.0;
+                ++exponent;
+            }
+            while (ud < (double)0.00001F)
+            {
+                ud *= 100000.0;
+                exponent -= 5;
+            }
+            while (ud < 1.0)
+            {
+                ud *= 10.0;
+                --exponent;
+            }
         }
-        string fixedText = ((double)f).ToString("F" + Math.Max(0, significantDigits - 1 - exponent).ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
-        return fixedText.Contains('.') ? fixedText.TrimEnd('0').TrimEnd('.') : fixedText;
+
+        if (formatLetter == 'g')
+        {
+            if (exponent >= -3 && exponent <= printLimit + 3)
+            {
+                formatLetter = 'f';
+                ud = Math.Abs(d);
+                printLimit = Math.Max(printLimit - exponent - 1, 0);
+            }
+            else
+            {
+                formatLetter = 'e';
+            }
+        }
+
+        int digitsAfterPoint = 0;
+        long limit = 10;
+        while (digitsAfterPoint < printLimit && ud < (double)(long.MaxValue / 10) && limit <= long.MaxValue / 10)
+        {
+            ud *= 10.0;
+            limit *= 10;
+            ++digitsAfterPoint;
+        }
+
+        long u = (long)Math.Round(ud, MidpointRounding.ToEven);     // llrint
+        StringBuilder text = new();
+        if (formatLetter == 'e')
+        {
+            if (u >= limit)
+            {
+                u /= 10;
+                ++exponent;
+            }
+            text.Insert(0, Math.Abs(exponent).ToString(CultureInfo.InvariantCulture)).Insert(0, (exponent < 0) ? "e-" : "e+");
+        }
+
+        if (digitsAfterPoint == 0)
+        {
+            --digitsAfterPoint;
+        }
+        do
+        {
+            if (digitsAfterPoint == 0)
+            {
+                text.Insert(0, '.');
+            }
+            --digitsAfterPoint;
+            text.Insert(0, (char)('0' + (int)(u % 10)));
+            u /= 10;
+        }
+        while (u != 0 || digitsAfterPoint >= 0);
+
+        return double.IsNegative(d) ? "-" + text : text.ToString();
     }
     #endregion
 
@@ -2067,7 +2462,12 @@ internal sealed class FakeExpressionEvaluator
     /// </summary>
     /// <param name="value">Result of the evaluator</param>
     /// <returns>Value as DSF receives it</returns>
-    internal static object? ToSbcResult(object? value) => (value is object?[] array) ? ToJsonValue(array) : value;
+    internal static object? ToSbcResult(object? value) => value switch
+    {
+        object?[] array => ToJsonValue(array),
+        RrfFloat f => f.Value,
+        _ => value
+    };
 
     private static object? ToJsonValue(object? value) => Normalize(value) switch
     {
@@ -2076,7 +2476,7 @@ internal sealed class FakeExpressionEvaluator
         int i => (double)i,
         uint u => (double)u,
         ulong ul => (double)ul,
-        float f => (double)f,
+        RrfFloat f => (double)f.Value,
         char c => c.ToString(),
         var other => other
     };
