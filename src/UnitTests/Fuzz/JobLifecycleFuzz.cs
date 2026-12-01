@@ -26,7 +26,8 @@ namespace UnitTests.Fuzz;
 /// <remarks>
 /// <para>
 /// Input (<see cref="JobLifecycleSequence"/>): a job file of moves, gates (G4 that RRF holds until a release step), M226, M226 P0, macros of the job
-/// with a gate and an optional M226, and rarely a stop code; the macros pause.g, resume.g, cancel.g and stop.g present or not, axes homed or not, one
+/// with a gate and an optional M226, and rarely a stop code or an M32 of a second file with a move, a gate and a move; the macros pause.g (with M99 or
+/// abort after its first code or not), resume.g, cancel.g and stop.g present or not, axes homed or not, one
 /// or 32 buffered print codes; and 2 to 8 steps: a job control code from an origin, the release of the next gate, or a link reset as the last step.
 /// Each step can hold the update cycle of DSF from before its code until RRF has executed the code and the M99 or abort after it, and either waits for
 /// the step and checks I1, I2 and I4 ("settle"), only waits for it, or lets the next step overlap it after 0 to 20 ms. RRF references are to the pin
@@ -42,20 +43,25 @@ namespace UnitTests.Fuzz;
 /// SBC mode (:1280-1319), which is no refusal. Hence the runner sends M24 only while RRF is paused or pausing, M25 then M24 in one macro only while
 /// the print cannot end before the M24 (a gate before the end is held), and never two steps with M24 or M0 at the same time: an M0 that cancels
 /// before an M24 that is in flight would make that M24 start the print again. M24 and M0 also wait for the other steps on their channel, which could
-/// otherwise hold them back until the state has changed. A step that fails these checks when it is due is skipped and named in the trace. Events run
+/// otherwise hold them back until the state has changed. An abort in pause.g on File ends the print like an M0 (Processor.cs:1008-1014), so with such a
+/// pause.g M24 runs only while RRF is paused, and M25 then M24 in one macro only while the job file stands still outside a macro. A step that fails these
+/// checks when it is due is skipped and named in the trace. Events run
 /// one at a time, because filament-error.g is written for each event.
 /// </para>
 /// <para>
 /// Checks: after each settle step I1, I2 and I4. At the end the runner releases all gates, resumes a paused print with M24 from USB until the job ends,
 /// and checks that no step hangs, the replies are among those RRF and DSF give for the code, DSF ends the job the way RRF did (cancelled after an M0
-/// that RRF accepted, else finished), I3 for a finished job (up to the stop code if the job has one), I4, I5 and no error in the DSF log.
+/// that RRF accepted, aborted after an abort in pause.g on File, else finished), I3 for a finished job (up to the stop code if the job has one, up to
+/// the M32 and then the second file if it chains), I4, I5 and no error in the DSF log.
 /// After a link reset any reply and end of the job is accepted, the checks are then no hang, I3 if the job finished, I4 and I5.
 /// </para>
 /// <para>
 /// Excluded findings, so that the fuzz stays green in CI (design/open-findings.md): TK3 (M260/M261 with V and M99) - the generator has no M260/M261;
-/// PA1 (an aborted pause.g settles to paused without PrintPaused) - pause.g never has an M99 or abort; CM5 (the end of a job that chains with M32 also
-/// ends the chained print in RRF) - the job file never has M32; TK4 (M37 P in a job file) - no M37. Found by this fuzz, see
+/// TK4 (M37 P in a job file) - no M37. PA1 (an aborted pause.g) is fixed in the RRF fork and the fake firmware, CM5 (the end of a job that chains with
+/// M32) in DSF, so pause.g has M99 and abort and the job file M32. Found by this fuzz, see
 /// <see cref="JobLifecycleFindings"/>: FZ1 (b) - M25 waits until DSF's pause state no longer lags behind RRF's; FZ2 - no M25 once the job can end;
+/// FZ8 - an M25 whose pause.g ends with abort may reply ""; FZ9 - the M32 of the job follows a move or a gate; FZ9 and FZ10 - no M25 from the
+/// release of the last gate before the M32 until RRF has started the first code of the second file;
 /// FZ3 - the error entries of cancelled codes are accepted (codes of a macro whose stack level has gone, and after a link reset codes cancelled in
 /// their handler); FZ4 (RRF) - no default event pause while a deferred pause may be pending or the job file could run into a macro; FZ5 - a macro
 /// with abort does not share its channel with another step; FZ6 - the stop code of the job never follows a macro line; FZ7 (RRF) - no lost
@@ -231,6 +237,16 @@ internal sealed class JobLifecycleRun(JobLifecycleSequence input) : IAsyncDispos
     private const string JobFile = "fuzz-job.g";
 
     /// <summary>
+    /// Name of the second file, which the job file chains to with M32
+    /// </summary>
+    private const string ChainFile = "fuzz-chain.g";
+
+    /// <summary>
+    /// First code of the second file
+    /// </summary>
+    private const string ChainFirstCode = "G1 X100";
+
+    /// <summary>
     /// Time a step may take before the runner goes on without it. Steps can wait for a gate, e.g. an M25 that RRF defers until a macro of the job
     /// has ended
     /// </summary>
@@ -265,6 +281,8 @@ internal sealed class JobLifecycleRun(JobLifecycleSequence input) : IAsyncDispos
     private readonly object _gateLock = new();
     private int _released;
     private long? _stopPosition;
+    private long? _chainPosition;
+    private int? _chainGate;
     private int _gatesBeforeEnd;
     private bool _reset;
     private long _jobStart;
@@ -330,7 +348,12 @@ internal sealed class JobLifecycleRun(JobLifecycleSequence input) : IAsyncDispos
 
         if (input.PauseMacro)
         {
-            Host.WriteMacro("pause.g", "M118 S\"pause.g\"\n");
+            Host.WriteMacro("pause.g", "M118 S\"pause.g\"\n" + input.PauseSuffix switch
+            {
+                LifecycleSuffix.M99 => "M99\nM118 S\"after M99 of pause.g\"\n",
+                LifecycleSuffix.Abort => "abort \"pause.g abort\"\nM118 S\"after abort of pause.g\"\n",
+                _ => string.Empty
+            });
         }
         if (input.ResumeMacro)
         {
@@ -359,10 +382,11 @@ internal sealed class JobLifecycleRun(JobLifecycleSequence input) : IAsyncDispos
             }
         });
 
-        // The job file and its macros. Gates are numbered in the order the job reaches them
+        // The job file, its macros and the second file. Gates are numbered in the order the job reaches them. A stop code or an M32 ends the job file,
+        // and the first of them counts
         StringBuilder job = new();
         int gate = 0, move = 0, macro = 0;
-        bool stopped = false;
+        bool ended = false;
         foreach (JobLineKind line in input.Job)
         {
             switch (line)
@@ -386,21 +410,34 @@ internal sealed class JobLifecycleRun(JobLifecycleSequence input) : IAsyncDispos
                     job.Append($"M98 P\"fuzz-job{macro}.g\"\n");
                     break;
                 case JobLineKind.Stop:
-                    if (!stopped)
+                    if (!ended)
                     {
                         _stopPosition = Encoding.UTF8.GetByteCount(job.ToString());
                         _gatesBeforeEnd = gate;
-                        stopped = true;
+                        ended = true;
                     }
                     job.Append("M0\n");
                     break;
+                case JobLineKind.Chain:
+                    if (!ended)
+                    {
+                        _chainPosition = Encoding.UTF8.GetByteCount(job.ToString());
+                        _chainGate = _gatesBeforeEnd = input.GateCount;
+                        ended = true;
+                    }
+                    job.Append($"M32 \"{ChainFile}\"\n");
+                    break;
             }
         }
-        if (!stopped)
+        if (!ended)
         {
             _gatesBeforeEnd = gate;
         }
         System.IO.File.WriteAllText(Path.Combine(Host.BaseDirectory, "gcodes", JobFile), job.ToString());
+        if (input.Job.Contains(JobLineKind.Chain))
+        {
+            System.IO.File.WriteAllText(Path.Combine(Host.BaseDirectory, "gcodes", ChainFile), $"{ChainFirstCode}\nG4 P{input.GateCount}\nG1 X101\n");
+        }
 
         _jobStart = Stopwatch.GetTimestamp();
         string reply = await Host.ExecuteAsync($"M32 \"{JobFile}\"", CodeChannel.HTTP, Timeout);
@@ -456,7 +493,7 @@ internal sealed class JobLifecycleRun(JobLifecycleSequence input) : IAsyncDispos
 
     /// <summary>
     /// Let the job pass its next gate, unless that lets the job end while a macro with M25 and M24 runs, whose M24 would then start the print again,
-    /// or while an M25 runs that RRF could take after DSF has decided that the job is finished (FZ2)
+    /// or while an M25 runs that RRF could take after DSF has decided that the job is finished (FZ2) or while the job is at its M32 (FZ9, FZ10)
     /// </summary>
     private async Task<RunningStep?> ReleaseAsync(int index, LifecycleStep step)
     {
@@ -474,6 +511,11 @@ internal sealed class JobLifecycleRun(JobLifecycleSequence input) : IAsyncDispos
         {
             // FZ4: the job file must not run into a macro while the default pause of an event is under way, see StartCodeAsync
             Trace($"step {index} {step}: skipped, the default pause of an event runs (FZ4)");
+            return null;
+        }
+        if (_chainGate is int chainGate && released + 1 == chainGate - 1 && !await WaitForPausesAsync())
+        {
+            Trace($"step {index} {step}: skipped, the job could reach its M32 while M25 runs (FZ9, FZ10)");
             return null;
         }
         if (released + 1 >= _gatesBeforeEnd)
@@ -581,6 +623,15 @@ internal sealed class JobLifecycleRun(JobLifecycleSequence input) : IAsyncDispos
             Trace($"step {index} {step}: skipped, the job can end (FZ2)");
             return null;
         }
+        if (step.Command is LifecycleCommand.Pause or LifecycleCommand.PauseResume && IsAtTheChain())
+        {
+            // FZ9 and FZ10 (design/open-findings.md): a pause that RRF takes before it has executed the M32 drops it after DSF has acted on it in its
+            // handler (MCodeHandler.cs:257-292, JobProcessor.cs:331-341, :1078-1083), and one that RRF takes after the M32 and before it starts the
+            // first code of the second file reports the position of the M32, because StartNewFile does not reset the position of the binary parser in
+            // SBC mode (GCodeBuffer.cpp:422-430), which DSF applies to the second file
+            Trace($"step {index} {step}: skipped, the job can be at its M32 (FZ9, FZ10)");
+            return null;
+        }
         if (step.Command is LifecycleCommand.Pause or LifecycleCommand.PauseResume &&
             !await WaitForAnyAsync(() => !Jobs.IsPaused || Firmware.PauseState != FakePauseState.NotPaused, StepTimeout))
         {
@@ -597,6 +648,17 @@ internal sealed class JobLifecycleRun(JobLifecycleSequence input) : IAsyncDispos
                 return null;
             case LifecycleCommand.PauseResume when !Firmware.IsPrinting || pauseState == FakePauseState.Cancelling:
                 Trace($"step {index} {step}: skipped, the print could end before the M24 (RRF {pauseState}, printing {Firmware.IsPrinting})");
+                return null;
+
+            // An abort in pause.g on File ends the print (Processor.cs:1008-1014), like an M0, and RRF starts the print again for an M24 that it gets
+            // after that (GCodes2.cpp:1305-1319). pause.g runs on File for an M226 of the job file and for a deferred pause, so with such a pause.g
+            // M24 runs only while RRF is paused (it ignores M24 while pausing anyway, GCodes2.cpp:1243-1246), and M25 then M24 in one macro only while
+            // the job file stands still outside a macro
+            case LifecycleCommand.Resume when input.PauseSuffix == LifecycleSuffix.Abort && pauseState != FakePauseState.Paused:
+                Trace($"step {index} {step}: skipped, pause.g may end the print before the M24 (RRF {pauseState})");
+                return null;
+            case LifecycleCommand.PauseResume when input.PauseSuffix == LifecycleSuffix.Abort && !IsJobFileStill():
+                Trace($"step {index} {step}: skipped, pause.g may end the print before the M24 (the job file can run)");
                 return null;
         }
 
@@ -695,6 +757,24 @@ internal sealed class JobLifecycleRun(JobLifecycleSequence input) : IAsyncDispos
             Trace($"step {index}: update cycle released");
         }
         return running;
+    }
+
+    /// <summary>
+    /// Whether the job can be at its M32: it has passed its last gate before the M32, and RRF has not started the first code of the second file, which
+    /// moves the print file position of the binary parser to the second file (BinaryParser.cpp:788-791, FakeGCodeBuffer.cs:404-408)
+    /// </summary>
+    private bool IsAtTheChain()
+    {
+        if (_chainGate is not int chainGate)
+        {
+            return false;
+        }
+        int released;
+        lock (_gateLock)
+        {
+            released = _released;
+        }
+        return released >= chainGate - 1 && !Firmware.GetExecutedCodes(CodeChannel.File).Any(code => code.Text == ChainFirstCode);
     }
 
     /// <summary>
@@ -885,14 +965,17 @@ internal sealed class JobLifecycleRun(JobLifecycleSequence input) : IAsyncDispos
         }
         await WaitForAllStepsAsync(checkReplies: true);
 
-        // DSF ends the job the way RRF ended the print
+        // DSF ends the job the way RRF ended the print. An abort in pause.g on File aborts the job with the files of File (Processor.cs:1008-1014),
+        // and RRF then stops the print with "Cancelled printing file" as well (FakeGCodesPrinting.StopPrint, GCodes.cpp:5093-5096)
         string? rrfEnd = RrfPrintEnd();
         if (rrfEnd is null)
         {
             throw Fail("outcome", $"RRF did not report the end of the print: {DescribeState()}");
         }
         bool cancelled = rrfEnd.StartsWith("Cancelled", StringComparison.Ordinal);
-        string expected = cancelled ? "Cancelled job file" : "Finished job file";
+        bool pauseAbortedOnFile = input.PauseMacro && input.PauseSuffix == LifecycleSuffix.Abort && Firmware.GetSentPackets()
+            .Any(packet => packet.Request == Request.ExecuteMacro && packet.Channel == CodeChannel.File && packet.Text == "pause.g" && packet.Timestamp > _jobStart);
+        string expected = !cancelled ? "Finished job file" : pauseAbortedOnFile ? "Aborted job file" : "Cancelled job file";
         if (!await WaitForAnyAsync(() => _log.LastJobEnd is not null, Timeout))
         {
             throw Fail("outcome", $"DSF did not end the job: {DescribeState()}");
@@ -919,21 +1002,24 @@ internal sealed class JobLifecycleRun(JobLifecycleSequence input) : IAsyncDispos
 
     /// <summary>
     /// How RRF ended the print: the first message of StopPrint after the start of the job, "Finished printing file" or "Cancelled printing file"
-    /// (GCodes.cpp:5093-5096). A later one stops a print that has ended already: RRF counts as printing until stop.g has run (GCodes4.cpp:836-857), so an
+    /// (GCodes.cpp:5093-5096), with the job file or the second file, which the M32 of the job file makes the print file without a StopPrint
+    /// (GCodes.cpp:4017-4090). A later one stops a print that has ended already: RRF counts as printing until stop.g has run (GCodes4.cpp:836-857), so an
     /// M25 meanwhile pauses it and an M0 then cancels it
     /// </summary>
     private string? RrfPrintEnd() => Firmware.GetSentPackets()
         .Where(packet => packet.Request == Request.Message && packet.Timestamp > _jobStart)
         .Select(packet => packet.Text)
-        .FirstOrDefault(text => text.StartsWith($"Finished printing file 0:/gcodes/{JobFile}", StringComparison.Ordinal) ||
-            text.StartsWith($"Cancelled printing file 0:/gcodes/{JobFile}", StringComparison.Ordinal));
+        .FirstOrDefault(text => new[] { JobFile, ChainFile }.Any(file => text.StartsWith($"Finished printing file 0:/gcodes/{file}", StringComparison.Ordinal) ||
+            text.StartsWith($"Cancelled printing file 0:/gcodes/{file}", StringComparison.Ordinal)));
 
     /// <summary>
-    /// Check the end: I3 (up to the stop code if the job has one) for a finished job, I4, I5 and no error in the DSF log
+    /// Check the end: I3 for a finished job (up to the stop code if the job has one, up to the M32 and then the second file if it chains), I4, I5 and
+    /// no error in the DSF log
     /// </summary>
     private async Task CheckEndAsync(bool finished)
     {
         IReadOnlyList<JobInvariantViolation> violations = !finished ? await _invariants!.CheckEndAsync(null)
+            : (_chainPosition is long chain) ? await _invariants!.CheckEndChainedAsync(JobFile, chain, ChainFile)
             : (_stopPosition is long position) ? await _invariants!.CheckEndStoppedByCodeAsync(JobFile, position)
             : await _invariants!.CheckEndAsync(JobFile);
         if (violations.Count > 0)
@@ -994,7 +1080,10 @@ internal sealed class JobLifecycleRun(JobLifecycleSequence input) : IAsyncDispos
                 throw Fail("exception", $"Step {running.Index} {running.Step} threw {e.GetType().Name}: {e.Message}\n{e}");
             }
             Trace($"step {running.Index}: reply \"{reply.ReplaceLineEndings(" ").TrimEnd()}\"");
-            if (checkReplies && running.Step.Origin is LifecycleOrigin.Http or LifecycleOrigin.Telnet && !DirectReplies[running.Step.Command].IsMatch(reply))
+            // FZ8 (design/open-findings.md): when an abort ends pause.g, DSF completes the M25 that started it with an empty reply (Processor.cs:958-990),
+            // although RRF goes on with its pause and replies "Printing paused at" later, which DSF then logs as a message
+            bool emptyAfterPauseAbort = reply.Length == 0 && running.Step.Command == LifecycleCommand.Pause && input.PauseMacro && input.PauseSuffix == LifecycleSuffix.Abort;
+            if (checkReplies && running.Step.Origin is LifecycleOrigin.Http or LifecycleOrigin.Telnet && !emptyAfterPauseAbort && !DirectReplies[running.Step.Command].IsMatch(reply))
             {
                 throw Fail("reply", $"Step {running.Index} {running.Step} replied \"{reply.TrimEnd()}\"");
             }
