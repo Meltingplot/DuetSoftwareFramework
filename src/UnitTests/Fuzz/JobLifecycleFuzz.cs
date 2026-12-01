@@ -60,12 +60,12 @@ namespace UnitTests.Fuzz;
 /// TK4 (M37 P in a job file) - no M37. PA1 (an aborted pause.g) is fixed in the RRF fork and the fake firmware, CM5 (the end of a job that chains with
 /// M32) in DSF, so pause.g has M99 and abort and the job file M32. Found by this fuzz, see
 /// <see cref="JobLifecycleFindings"/>: FZ1 (b) - M25 waits until DSF's pause state no longer lags behind RRF's; FZ2 - no M25 once the job can end;
-/// FZ8 - an M25 whose pause.g ends with abort may reply ""; FZ10 (RRF) - no M25 from the release of the last gate before the M32 until RRF has
-/// started the first code of the second file;
+/// FZ8 - an M25 whose pause.g ends with abort may reply "";
 /// FZ3 - the error entries of cancelled codes are accepted (codes of a macro whose stack level has gone, and after a link reset codes cancelled in
 /// their handler); FZ4 (RRF) - no default event pause while a deferred pause may be pending or the job file could run into a macro; FZ5 - a macro
 /// with abort does not share its channel with another step; FZ7 (RRF) - no lost connection while a pause sequence runs. FZ6 and FZ9 are fixed, so the
-/// stop code and the M32 of the job may follow a macro and pauses may drop them.
+/// stop code and the M32 of the job may follow a macro and pauses may drop them. FZ10 is fixed in RRF (upstream 98f07e791), which the fake firmware
+/// follows, so pauses may also come between the M32 and the first code of the second file.
 /// </para>
 /// <para>
 /// Size: <see cref="JobLifecycle"/> runs <see cref="Fuzzer.Scale"/>(<see cref="InputsAtDefault"/>) inputs for DSF_FUZZ_SEED (default 1), like the
@@ -282,7 +282,6 @@ internal sealed class JobLifecycleRun(JobLifecycleSequence input) : IAsyncDispos
     private int _released;
     private long? _stopPosition;
     private long? _chainPosition;
-    private int? _chainGate;
     private int _gatesBeforeEnd;
     private bool _reset;
     private long _jobStart;
@@ -422,7 +421,7 @@ internal sealed class JobLifecycleRun(JobLifecycleSequence input) : IAsyncDispos
                     if (!ended)
                     {
                         _chainPosition = Encoding.UTF8.GetByteCount(job.ToString());
-                        _chainGate = _gatesBeforeEnd = input.GateCount;
+                        _gatesBeforeEnd = input.GateCount;
                         ended = true;
                     }
                     job.Append($"M32 \"{ChainFile}\"\n");
@@ -493,7 +492,7 @@ internal sealed class JobLifecycleRun(JobLifecycleSequence input) : IAsyncDispos
 
     /// <summary>
     /// Let the job pass its next gate, unless that lets the job end while a macro with M25 and M24 runs, whose M24 would then start the print again,
-    /// or while an M25 runs that RRF could take after DSF has decided that the job is finished (FZ2) or while the job is at its M32 (FZ10)
+    /// or while an M25 runs that RRF could take after DSF has decided that the job is finished (FZ2)
     /// </summary>
     private async Task<RunningStep?> ReleaseAsync(int index, LifecycleStep step)
     {
@@ -511,11 +510,6 @@ internal sealed class JobLifecycleRun(JobLifecycleSequence input) : IAsyncDispos
         {
             // FZ4: the job file must not run into a macro while the default pause of an event is under way, see StartCodeAsync
             Trace($"step {index} {step}: skipped, the default pause of an event runs (FZ4)");
-            return null;
-        }
-        if (_chainGate is int chainGate && released + 1 == chainGate - 1 && !await WaitForPausesAsync())
-        {
-            Trace($"step {index} {step}: skipped, the job could reach its M32 while M25 runs (FZ10)");
             return null;
         }
         if (released + 1 >= _gatesBeforeEnd)
@@ -621,15 +615,6 @@ internal sealed class JobLifecycleRun(JobLifecycleSequence input) : IAsyncDispos
             // FZ2 (design/open-findings.md): a pause that RRF takes after DSF has decided that the job is finished leaves RRF paused with a print
             // that DSF has deselected, so M24 cannot resume it. Pauses run only while a gate holds the job before its end
             Trace($"step {index} {step}: skipped, the job can end (FZ2)");
-            return null;
-        }
-        if (step.Command is LifecycleCommand.Pause or LifecycleCommand.PauseResume && IsAtTheChain())
-        {
-            // FZ10 (design/open-findings.md): a pause that RRF takes after the M32 and before it starts the first code of the second file reports the
-            // position of the M32, because StartNewFile does not reset the position of the binary parser in SBC mode (GCodeBuffer.cpp:422-430), which
-            // DSF applies to the second file. A pause that RRF takes before it has executed the M32 drops it, which DSF sends again after the resume
-            // (FZ9, fixed), but an M25 started then can still reach RRF after the M32, so the window starts before it
-            Trace($"step {index} {step}: skipped, the job can be at its M32 (FZ10)");
             return null;
         }
         if (step.Command is LifecycleCommand.Pause or LifecycleCommand.PauseResume &&
@@ -757,24 +742,6 @@ internal sealed class JobLifecycleRun(JobLifecycleSequence input) : IAsyncDispos
             Trace($"step {index}: update cycle released");
         }
         return running;
-    }
-
-    /// <summary>
-    /// Whether the job can be at its M32: it has passed its last gate before the M32, and RRF has not started the first code of the second file, which
-    /// moves the print file position of the binary parser to the second file (BinaryParser.cpp:788-791, FakeGCodeBuffer.cs:404-408)
-    /// </summary>
-    private bool IsAtTheChain()
-    {
-        if (_chainGate is not int chainGate)
-        {
-            return false;
-        }
-        int released;
-        lock (_gateLock)
-        {
-            released = _released;
-        }
-        return released >= chainGate - 1 && !Firmware.GetExecutedCodes(CodeChannel.File).Any(code => code.Text == ChainFirstCode);
     }
 
     /// <summary>
