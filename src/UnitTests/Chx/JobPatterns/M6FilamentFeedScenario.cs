@@ -30,7 +30,7 @@ namespace UnitTests.Chx.JobPatterns;
 /// The physics: the gear moves the filament by the commanded length at 801 steps per mm (the e-steps file of the lab printer, as in J9), so the wheel of
 /// the monitor turns by stepsPerMm / 801 of the commanded length (<see cref="FakeFirmware.FakeFirmware.FollowFilamentFeed"/>), and the monitor raises
 /// P=4 itself below the 60 % of machine-override M591 R60:180 (FilamentMonitor.cpp:474-488, D3E RMFM:548-582). daemon.g runs on the Daemon channel and
-/// paces the clock (<see cref="FakeFirmware.FakeFirmware.EmulateDaemon"/>), so its net-feed watchdog (daemon.g:341-363) samples the wheel once a second
+/// paces the clock (<see cref="FakeFirmware.FakeFirmware.EmulateDaemon"/>), so its net-feed watchdog (daemon.g:342-364) samples the wheel once a second
 /// of the time the job runs in. trigger7.g ends the suppression window (config.g:217, <see cref="FakeFirmware.FakeFirmware.EmulateExpressionTriggers"/>).
 /// The other triggers of config.g (T5, T8, T9, T10) are not configured. The operator answers the boxes as DWC shows them and resumes from DWC (J7).
 /// </para>
@@ -40,7 +40,7 @@ namespace UnitTests.Chx.JobPatterns;
 /// real time per pass while printing (461 passes in 145 s, two runs on 2026-11-30), the scenario then takes about 7 minutes. Left out, because they do
 /// not act in this print: the motion tracker (:60-103, whose globals only daemon.g and the door trigger trigger4.g read), the door interlock, operating
 /// mode and LED (:105-214, doors closed and checked, automatic mode, so steady), the idle cutoff (:218-259, the job is never idle long enough), the
-/// filament-profile watchdog (:261-312, the filament does not change) and the spool booking outside a print (:400-413)
+/// filament-profile watchdog (:261-313, the filament does not change) and the spool booking outside a print (:401-414)
 /// </para>
 /// </remarks>
 [TestFixture]
@@ -60,7 +60,7 @@ public class M6FilamentFeedScenario : ChxJobScenario
     /// <summary>
     /// Lines of daemon.g that the scenario runs, see the remarks
     /// </summary>
-    private static readonly (int First, int Last)[] DaemonLines = [(19, 58), (318, 399), (415, 420)];
+    private static readonly (int First, int Last)[] DaemonLines = [(19, 58), (319, 400), (416, 421)];
 
     /// <summary>
     /// Time the scenario waits for a step that runs in the time of the paced clock
@@ -161,7 +161,7 @@ public class M6FilamentFeedScenario : ChxJobScenario
         System.IO.File.WriteAllText(eStepsFile, $"; e-steps of the lab printer's last load (scenario M-6)\nM92 E{BaseStepsPerMm}\n");
         Assert.Multiple(() =>
         {
-            Assert.That(Number("global.mfm_feed_min_ratio"), Is.EqualTo(0.4), "globals.g:482");
+            Assert.That(Number("global.mfm_feed_min_ratio"), Is.EqualTo(0.4), "globals.g:492");
             Assert.That(Number("move.extruders[0].stepsPerMm"), Is.EqualTo(BaseStepsPerMm));
             Assert.That(Number("sensors.filamentMonitors[0].configured.percentMin"), Is.EqualTo(60), "machine-override M591 R60:180");
         });
@@ -172,7 +172,7 @@ public class M6FilamentFeedScenario : ChxJobScenario
         Firmware.EmulateExpressionTriggers = true;
         Assert.That(await Host.ExecuteAsync(t7), Is.EqualTo("\n"));
         Firmware.FollowFilamentFeed(0, 1.0, BaseStepsPerMm);
-        WriteExcerpt("sys/daemon.g", 360, "M957", DaemonLines);
+        WriteExcerpt("sys/daemon.g", 361, "M957", DaemonLines);
         Firmware.EmulateDaemon = true;
         FakeMessageBoxAnswerer answerer = Host.AnswerMessageBoxes();
 
@@ -236,8 +236,8 @@ public class M6FilamentFeedScenario : ChxJobScenario
             string[] messages = MessagesFrom(partB);
             Assert.That(messages.Where(message => message.StartsWith("MFM watchdog: the filament moved ", StringComparison.Ordinal)).ToArray(),
                 Has.Length.EqualTo(1).And.All.Match(@"^MFM watchdog: the filament moved 6[45] % of the last 3 mm commanded - filament error raised$"),
-                "daemon.g:356");
-            Assert.That(pauses[0].FeedStall, Is.EqualTo(-1), "filament-error.g:27-29 consumed the mfm_feed_stall of daemon.g:359");
+                "daemon.g:357");
+            Assert.That(pauses[0].FeedStall, Is.EqualTo(-1), "filament-error.g:27-29 consumed the mfm_feed_stall of daemon.g:360");
             Assert.That(Number("sensors.filamentMonitors[0].minPercentage"), Is.GreaterThanOrEqualTo(60).Or.NaN, "The monitor fell below 60 % in part B");
             Assert.That(messages, Has.One.EqualTo("MFM: auto-recovery OK (avg 65%, last 65%) — false positive"), "mfm-recovery.g:48-50");
             Assert.That(Number("global.mfm_recovery_result"), Is.Zero);
@@ -302,7 +302,7 @@ public class M6FilamentFeedScenario : ChxJobScenario
         Assert.That(Firmware.WaitUntil(f => !f.IsPrinting, StepTimeout), Is.True, $"The job did not end, RRF is {Firmware.ObjectModel.GetString("state.status")}");
         await WaitForJobEndAsync();
 
-        // daemon.g never ends on its own. End it the way the CHX reloads it (daemon.g:57, :418-420), without the restart of RRF, so that I5 checks its
+        // daemon.g never ends on its own. End it the way the CHX reloads it (daemon.g:57, :419-421), without the restart of RRF, so that I5 checks its
         // channel too
         Firmware.EmulateDaemon = false;
         await Host.ExecuteAsync("set global.daemon_reload = true");

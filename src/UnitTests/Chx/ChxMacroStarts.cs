@@ -175,8 +175,8 @@ public sealed class ChxMacroStart
                 return new ChxMacroStart
                 {
                     Kind = "daemon",
-                    Description = "RRF requests daemon.g on Daemon (GCodes.cpp:715-727); after two passes of its loop (G4 P100, daemon.g:416) the run " +
-                        "sets global.daemon_reload, which ends the loop (daemon.g:57, globals.g:628)",
+                    Description = "RRF requests daemon.g on Daemon (GCodes.cpp:715-727); after two passes of its loop (G4 P100, daemon.g:417) the run " +
+                        "sets global.daemon_reload, which ends the loop (daemon.g:57, globals.g:638)",
                     RunAsync = async run =>
                     {
                         run.Firmware.RequestMacro(CodeChannel.Daemon, name);

@@ -187,7 +187,7 @@ public sealed class ChxSmokeRun
 /// Every run has its own host, so a file cannot leave state behind for the next one: the virtual SD card is a fresh copy of the deployed configuration
 /// (<see cref="ChxConfig.Deploy"/>) without the machine-owned directory sys/generated, as on a fresh card (DSF creates it with the first echo > into
 /// it, KeywordHandler.cs:143-146), and the fake firmware loads the model again. The lab printer has that directory, its snapshot holds
-/// operating_time_base from sys/generated/operating-time.g (globals.g:561-562). The files in it are not part of the snapshot, so the macros that load
+/// operating_time_base from sys/generated/operating-time.g (globals.g:571-572). The files in it are not part of the snapshot, so the macros that load
 /// the probe calibration (z-probe/standard-mode.g:15, touch-mode.g:7) stop there with "not found", which the expectation list shows as their first
 /// error. A file in the missing directory is not found like a missing file (MS1 in design/open-findings.md).
 /// </para>

@@ -25,7 +25,7 @@ public class JobControlInventory
 
     private static readonly Entry[] Inventory =
     [
-        new("J5", "sys/daemon.g", 360, "M957"),
+        new("J5", "sys/daemon.g", 361, "M957"),
         new("J1", "sys/driver-error.g", 20, "M25"),
         new("J1", "sys/expansion-reconnect.g", 4, "M25"),
         new("J1", "sys/expansion-timeout.g", 4, "M25"),

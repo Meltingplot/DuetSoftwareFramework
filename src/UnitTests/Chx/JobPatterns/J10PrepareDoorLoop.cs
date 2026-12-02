@@ -26,7 +26,7 @@ namespace UnitTests.Chx.JobPatterns;
 /// daemon.g on the Daemon channel (GCodes.cpp:710-728 at RRF 00da63feb); the CHX daemon.g loops until a reload, with a G4 P100 per pass (daemon.g:57,
 /// :416). The pin triggers of the doors only change the mode: M581 T4 P2:3 S0 R0 (ce-declaration.g:13) fires on the falling edge of either input
 /// (TriggerItem.cpp:119-146, :295-312), and trigger4.g switches to default mode when the machine is not in it (trigger4.g:19-34). The expression
-/// trigger M581.1 T3 P"global.machine_mode_safe == 1431655765" R0 (ce-declaration.g:12) fires when automatic.g sets that mirror (automatic.g:29,
+/// trigger M581.1 T3 P"global.machine_mode_safe == 1431655765" R0 (ce-declaration.g:12) fires when automatic.g sets that mirror (automatic.g:35,
 /// TriggerItem.cpp:149-170), and trigger3.g restores the heaters that trigger4.g saved (trigger3.g:18-68). RRF starts both trigger macros on the Trigger
 /// channel, the lowest pending one first (GCodes.cpp:1017-1123).
 /// </para>
@@ -44,7 +44,7 @@ namespace UnitTests.Chx.JobPatterns;
 /// <para>
 /// How prepare.g meets unchecked flags: on the normal job path it does not. start.g:81 and tpre0.g:5 (the job's T0) call
 /// ce-declaration/doors/ensure-checked-closed.g, which waits without a limit until both flags are checked and then for both doors closed
-/// (ensure-checked-closed.g:2-19, wait-closed.g:2-3). Only print/finish.g:97-98 and the daemon's mirror (daemon.g:146-159) write "not checked", and
+/// (ensure-checked-closed.g:2-24, with the wait of wait-closed.g written out at :22-24). Only print/finish.g:97-98 and the daemon's mirror (daemon.g:146-159) write "not checked", and
 /// neither runs between start.g and the job's call of prepare.g. So the loop of prepare.g is a second check; the scenario reaches it as J4 reaches
 /// :59-62: it writes finish.g's "not checked" pattern (2863311530, 0xAAAAAAAA) into both flags when the job's M400 before the call of prepare.g runs,
 /// after start.g and T0 have checked the doors. The daemon's reaction to that write (its mirror, then default.g at daemon.g:191-200) is left out; the
@@ -389,7 +389,7 @@ public class J10PrepareDoorLoop : ChxJobScenario
     /// Case 6, in addition to the five of the plan: the operator opens both doors at the first box and presses OK with both still open. The loop ends and the
     /// re-read passes, but the daemon does not switch to automatic mode with a door open (daemon.g:174), so prepare.g gives up after its wait of
     /// :67-72 with echo, M0 and M99. stop.g, run as the macro of M0, calls wait-closed.g (stop.g:8), which waits with an S2 box until both inputs read
-    /// closed (wait-closed.g:2-3). The operator closes both doors there, the daemon switches to automatic mode and trigger3.g runs, and after OK stop.g
+    /// closed (wait-closed.g:5-6). The operator closes both doors there, the daemon switches to automatic mode and trigger3.g runs, and after OK stop.g
     /// ends the job with finish.g and default.g (stop.g:9-10)
     /// </summary>
     [Test]
@@ -431,7 +431,7 @@ public class J10PrepareDoorLoop : ChxJobScenario
     }
 
     /// <summary>
-    /// Text of the box of wait-closed.g:3, which has no title
+    /// Text of the box of wait-closed.g:6, which has no title
     /// </summary>
     private const string CloseBoxText = "Please close both doors and press ok!";
 

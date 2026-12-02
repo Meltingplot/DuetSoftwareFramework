@@ -15,9 +15,9 @@ namespace UnitTests.Chx.JobPatterns;
 public class J5J6MacrosOnOtherChannels : ChxJobScenario
 {
     /// <summary>
-    /// J5, daemon.g:324 and :360: the net-feed watchdog raises the filament error P=4 while the job prints. RRF queues the event (M957,
+    /// J5, daemon.g:325 and :361: the net-feed watchdog raises the filament error P=4 while the job prints. RRF queues the event (M957,
     /// GCodes3.cpp:1566-1601 at RRF 00da63feb) and runs filament-error.g on the Autopause channel (GCodes3.cpp:1605-1658). filament-error.g takes the
-    /// watchdog form (filament-error.g:27-29, the test sets global.mfm_feed_stall as daemon.g:359 does), pauses with the auto-recovery (:143-147) and,
+    /// watchdog form (filament-error.g:27-29, the test sets global.mfm_feed_stall as daemon.g:360 does), pauses with the auto-recovery (:143-147) and,
     /// as the recovery passes, resumes with M24 and M99 (:160-165). The job runs to its end. RRF requests daemon.g on its own channel
     /// (GCodes.cpp:713-729), the test does it at once instead of after the 10 s of RRF
     /// </summary>
@@ -25,7 +25,7 @@ public class J5J6MacrosOnOtherChannels : ChxJobScenario
     public async Task DaemonWatchdogPausesAndRecoversTheJob()
     {
         await StartAsync();
-        WriteExcerpt("sys/daemon.g", 360, "M957", (324, 324), (360, 360));
+        WriteExcerpt("sys/daemon.g", 361, "M957", (325, 325), (361, 361));
         HoldJobMove();
         await StartJobAsync();
         WaitForJobBody();
