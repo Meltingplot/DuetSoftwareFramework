@@ -1,4 +1,5 @@
 using System;
+using System.Text;
 
 namespace DuetAPI.Commands;
 
@@ -247,6 +248,44 @@ public partial class Code
     }
 
     /// <summary>
+    /// Meta commands whose argument the parser reads as an expression (see Parser.cs, "Check for conditional G-code")
+    /// </summary>
+    private static readonly string[] KeywordsWithArgument = ["if", "elif", "while", "abort", "var", "global", "set", "echo", "skip"];
+
+    /// <summary>
+    /// Check if a numbered line holds a meta command with an argument. The parser lowers only the first letter of a keyword,
+    /// and the keyword ends at whitespace or at a '(' that follows it directly
+    /// </summary>
+    /// <param name="line">Buffer holding the line content that follows the leading 'N' character</param>
+    /// <param name="length">Number of bytes of the line in the buffer</param>
+    /// <returns>Whether the line holds a meta command with an argument</returns>
+    private static bool StartsWithKeywordArgument(byte[] line, int length)
+    {
+        int i = 0;
+        while (i < length && line[i] >= '0' && line[i] <= '9')
+        {
+            i++;
+        }
+        while (i < length && (line[i] == ' ' || line[i] == '\t'))
+        {
+            i++;
+        }
+
+        int start = i;
+        while (i < length && ((line[i] >= 'a' && line[i] <= 'z') || (line[i] >= 'A' && line[i] <= 'Z')))
+        {
+            i++;
+        }
+        if (i == start || (i < length && line[i] != ' ' && line[i] != '\t' && line[i] != '(' && line[i] != '\r'))
+        {
+            return false;
+        }
+
+        string keyword = char.ToLowerInvariant((char)line[start]) + Encoding.ASCII.GetString(line, start + 1, i - start - 1);
+        return Array.IndexOf(KeywordsWithArgument, keyword) >= 0;
+    }
+
+    /// <summary>
     /// Verify the checksum or CRC block of a line that starts with a line number
     /// </summary>
     /// <param name="line">Buffer holding the line content that follows the leading 'N' character</param>
@@ -262,6 +301,8 @@ public partial class Code
     /// - 1 to 3 decimal digits are an XOR checksum, exactly 5 decimal digits are a CRC-16. Other lengths are invalid
     /// - Lines without any content between the line number and the '*' are not verified. Unlike RepRapFirmware in FFF mode,
     ///   encapsulated comments are not content either, so comment-only lines are never verified
+    /// - Like the parser (<see cref="IsChecksumStart"/>), a '(' starts an encapsulated comment only in a G/M/T-code. In the argument of
+    ///   a meta command it opens a bracket of the expression, and a '*' inside such brackets does not start the checksum block either
     /// </remarks>
     internal static int VerifyLineChecksum(byte[] line, int length, out LineChecksumType checksumType, out bool hasContent)
     {
@@ -271,8 +312,9 @@ public partial class Code
         ushort crc = ComputeLineCrc([(byte)'N']);
 
         // Find the start of the checksum block
-        int checksumStart = -1, braceDepth = 0;
+        int checksumStart = -1, braceDepth = 0, roundBraceDepth = 0;
         bool inQuotes = false, inEncapsulatedComment = false, inLineNumber = true;
+        bool inKeywordArgument = StartsWithKeywordArgument(line, length);
         for (int i = 0; i < length; i++)
         {
             byte b = line[i];
@@ -306,14 +348,25 @@ public partial class Code
                 }
                 else if (b == '(' && braceDepth == 0)
                 {
-                    inEncapsulatedComment = true;
+                    if (inKeywordArgument)
+                    {
+                        roundBraceDepth++;
+                    }
+                    else
+                    {
+                        inEncapsulatedComment = true;
+                    }
+                }
+                else if (b == ')' && roundBraceDepth > 0)
+                {
+                    roundBraceDepth--;
                 }
                 else if (b == ';')
                 {
                     // Nothing after a comment start can be a checksum
                     return 0;
                 }
-                else if (b == '*' && braceDepth == 0)
+                else if (b == '*' && braceDepth == 0 && roundBraceDepth == 0)
                 {
                     checksumStart = i;
                     break;

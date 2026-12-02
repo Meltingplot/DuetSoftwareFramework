@@ -341,6 +341,49 @@ public class LineChecksum
     }
 
     [Test]
+    public async Task ParseLineChecksumInMetaCommands()
+    {
+        // Line 222 of macros/meltingplot/maintenance/change-filament in chx350-config 4b1b325, numbered and with the CRC as the image installs it.
+        // The checksum scan took the '(' of the expression for a comment, the ')' inside the string " (empty spool, rest pushed through)"
+        // ended it, and the CRC ended up inside a string: "Missing CRC on line N222"
+        const string chxArgument = "\"Filament change on T\" ^ var.tool ^ \" finished: \" ^ ((var.name == \"\") ? \"unloaded\" : (var.name ^ (var.empty ? \" (empty spool, rest pushed through)\" : \"\")))";
+        string chxLine = $"N222 echo {chxArgument} *16995";
+        Assert.That(chxLine, Is.EqualTo(WithCrc($"N222 echo {chxArgument} ")));
+
+        List<DuetAPI.Commands.Code> codes = await ParseEnforcedAsync($"{WithCrc("N221 M292 ")}\n{chxLine}\n");
+        Assert.That(codes, Has.Count.EqualTo(2));
+        Assert.That(codes[1].LineNumber, Is.EqualTo(222));
+        Assert.That(codes[1].Keyword, Is.EqualTo(KeywordType.Echo));
+        Assert.That(codes[1].KeywordArgument, Is.EqualTo(chxArgument));
+
+        // In the argument of a meta command '(' opens a bracket like in the parser, and a '*' inside the brackets is part of the expression.
+        // Both parsers must end the argument at the same '*'
+        foreach ((string line, KeywordType keyword, string argument) in new[]
+        {
+            (WithCrc("N1 if (var.a == \")\") "), KeywordType.If, "(var.a == \")\")"),
+            (WithCrc("N1 set var.b = (var.a ^ \"(\") "), KeywordType.Set, "var.b = (var.a ^ \"(\")"),
+            (WithCrc("N1 echo (2*3) "), KeywordType.Echo, "(2*3)"),
+            (WithCrc("N1 while (iterations < 2) "), KeywordType.While, "(iterations < 2)")
+        })
+        {
+            foreach (DuetAPI.Commands.Code code in Parse(line))
+            {
+                Assert.That(code.Keyword, Is.EqualTo(keyword), line);
+                Assert.That(code.KeywordArgument, Is.EqualTo(argument), line);
+            }
+            Assert.That((await ParseEnforcedAsync($"{line}\n"))[0].KeywordArgument, Is.EqualTo(argument), line);
+        }
+
+        // In a G-, M- or T-code a '(' still starts an encapsulated comment
+        foreach (DuetAPI.Commands.Code code in Parse(WithCrc("N1 G1 X10 (move) ")))
+        {
+            Assert.That(code.MajorNumber, Is.EqualTo(1));
+            Assert.That(code.GetInt('X'), Is.EqualTo(10));
+            Assert.That(code.Comment, Is.EqualTo("move"));
+        }
+    }
+
+    [Test]
     public void ComputeLineChecksums()
     {
         Assert.That(DuetAPI.Commands.Code.ComputeLineCrc(Encoding.ASCII.GetBytes("123456789")), Is.EqualTo(0x31C3));
