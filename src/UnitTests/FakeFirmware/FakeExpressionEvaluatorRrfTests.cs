@@ -838,17 +838,17 @@ public class FakeExpressionEvaluatorRrfTests
         return [];
     }
 
-    private object? SetVariable(bool create, string varName, string expression)
+    private object? SetVariable(bool create, string varName, string expression, CodeChannel channel = CodeChannel.HTTP)
     {
-        Assert.That(_firmware.WriteSetVariable(CodeChannel.HTTP, create, varName, expression, 0), Is.True);
+        Assert.That(_firmware.WriteSetVariable(channel, create, varName, expression, 0), Is.True);
         FakePacket packet = NextPackets().Single();
         Assert.That(packet.Request, Is.EqualTo(Request.VariableResult));
         return packet.Value;
     }
 
-    private object? EvaluateOnFirmware(string expression)
+    private object? EvaluateOnFirmware(string expression, CodeChannel channel = CodeChannel.HTTP)
     {
-        Assert.That(_firmware.WriteEvaluateExpression(CodeChannel.HTTP, expression, 0), Is.True);
+        Assert.That(_firmware.WriteEvaluateExpression(channel, expression, 0), Is.True);
         FakePacket packet = NextPackets().Single();
         Assert.That(packet.Request, Is.EqualTo(Request.EvaluationResult));
         return packet.Value;
@@ -892,6 +892,26 @@ public class FakeExpressionEvaluatorRrfTests
         // input is the value of the last M292 that released the channel, null before (:1884-1893, GCodeBuffer.h:397), see FakeFirmwareMessageBoxTests
         Assert.That(EvaluateOnFirmware("input"), Is.Null);
         AssertValue(EvaluateOnFirmware("{1, 'c'}"), new object?[] { 1.0, "c" }, "array");
+    }
+
+    [Test]
+    public void FirmwareThisInputIsTheChannelOfTheRequest()
+    {
+        _firmware = new FakeFirmware();
+        _firmware.Connect();
+
+        // state.thisInput is the channel of the G-code buffer the expression is parsed for (RepRap.cpp:380), the one of the SBC request for
+        // EvaluateExpression and SetVariable (SbcInterface.cpp:788-817, :1038, :1165). chx350-config 1c31da3 indexes a global with it
+        // (operating-mode/automatic.g:28-31)
+        Assert.That(EvaluateOnFirmware("state.thisInput"), Is.EqualTo((int)CodeChannel.HTTP));
+        Assert.That(EvaluateOnFirmware("state.thisInput", CodeChannel.Daemon), Is.EqualTo((int)CodeChannel.Daemon));
+        Assert.That(EvaluateOnFirmware("state.thisInput < 15", CodeChannel.USB2), Is.EqualTo(true));
+
+        SetVariable(true, "global.only", "vector(15, false)");
+        SetVariable(false, "global.only[state.thisInput]", "state.thisInput == 9", CodeChannel.Daemon);
+        Assert.That(_firmware.ObjectModel.TryGetGlobal("only", out object? only), Is.True);
+        Assert.That(((object?[])only!).Select((value, index) => (value, index)).Where(entry => entry.value is true).Select(entry => entry.index),
+            Is.EqualTo(new[] { (int)CodeChannel.Daemon }));
     }
     #endregion
 }
