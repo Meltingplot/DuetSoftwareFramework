@@ -1172,3 +1172,28 @@ Bewertung:
 
 Entscheidungen Tim, 2026-12-01:
 - Der Release-Smoke (R2) gilt für den Baum 912e2672744ba28f4cf2231b9be546772cb3638c als bestanden ("Bestanden"). Der Fehlschlag von `RootPluginServiceSettingsBelongToRoot` ist der Image-Befund zu #234 und hängt nicht am Kandidaten. Der Fix von `mp-dsf-configure` im Image (rpi-image-gen) bleibt ein eigener Punkt, wie in `design/open-findings.md` ("CHX image and #234") beschrieben.
+
+### 2026-12-05: Release-Smoke DSF 3.7.1-rc.1+mp.5 (R2), Side-Load, bestanden
+
+```
+Datum, Zeit (UTC): 2026-12-05, 12:03:43 bis 12:27:01 Standardlauf
+Anlass, PR, Commit: Release DSF 3.7.1-rc.1+mp.5 (#329, #330), Kandidat v3.7-dev 72cecca4c. release-gate.py: R2 offen, weil #327 `src/DuetAPI/Commands/Code/ParserChecksum.cs` geändert hat; R3 nicht nötig (Jobpfad seit dem letzten M-5 unverändert)
+DSF: 3.7.1-rc.1+mp.4 im Image. Side-Load von DCS und DWS aus 72cecca4c, 33 Dateien: die 5 DLLs von DSF und die 28 `.dll`, die sich vom Image unterscheiden (keine `.so`)
+DSF-Baum (R2): c2eadd53641032cb3f00e84f9a359d4afc792b33
+RRF: 3.7.1-rc.1+mp.2 aus dem Image, unverändert. Erweiterungen 3.7.1-rc.1+mp.1
+CHX-Konfiguration: die des Images; der Pin 1c31da3 (#329) ist dem Image voraus und lief nicht auf dem Drucker
+Stufen und Freigabe durch: 2, ohne Aufsicht, Tim ("make a small unattended smoke test on the printer")
+Block 0: Unit-Suite auf 72cecca4c 3668 bestanden, 0 fehlgeschlagen, 81 übersprungen. Labortests: 156 gelistet. CI (Unit tests, RRF harness) auf 72cecca4c grün
+Standardlauf (E, RG-1 bis RG-16, RG-19, A-14 bis A-16, Tests der Fork-Fixes): 110 bestanden, 0 fehlgeschlagen, 5 übersprungen, 41 explizit nicht gelaufen. Watchdog-Neustarts 5 x, wieder da nach 12,0 bis 12,1 s (Median 12,1 s)
+Übersprungen: dieselben 5 wie am 2026-12-01 (WebServerComesBackAfterAKill, SzpCoilKeepsUpdatingDuringAccelerometerRuns, RestartDuringAccelerometerRunKeepsLinkAndResetData: Freigabe je Lauf; ChannelWorksAfterAbortsCrossingMacroRequests, NoReplyOfTheOldConnectionAfterRestart: viele Abbrüche oder Neustarts). RootPluginServiceSettingsBelongToRoot bestanden (am 2026-12-01 der Image-Befund zu #234): /opt/dsf/conf ist jetzt root:dsf 1775
+M122: DSF-Zähler und RRF-Link-Zähler 0 -> 0
+Self-Test im Laufzeitraum: 5 x Kurzstufe, 12:05:51, 12:07:39, 12:15:49, 12:18:22, 12:19:59, alle passed
+Journalbefunde: keine Zeile einer Befundkategorie. Erwartet je 6 x "Connection to controller has been reset", "RepRapFirmware has left the extended link", "Restarting full transfer because"; 9 x "Machine is halted", 18 x "Cannot store excessively long object model response", 3 x "Expression nesting too deep", 3 x "Failed to start macro file" der Refused-Tests. Bekannt: 7 x "Aborting orphaned macro file daemon.g", 44 x H2 ("Failed to find suitable stack level for flush request"), alle auf HTTP, 39 davon um 12:12 in den M99-Tests. Nur notiert: 447 x "Resending packet #" (388 um 12:16, 37 um 12:15), 39 x "Client with outdated protocol version", 36 x "has no value", 33 x "predicted maximum temperature"
+Neustarts von RRF: M999 nach einem DCS-Neustart ("Resetting controller") 5 x, 9 DCS-Starts, "Connection to controller has been reset" 6 x (5 davon die Watchdog-Neustarts)
+Rückbau geprüft: ja (Runner, Abschnitt 10): nichts unter /opt/dsf/bin gemountet, OTA-Timer aktiv, Versionen wie vorher, idle, Erweiterungen laufen. Der Drucker war vor dem Lauf im Automatikmodus und ist danach im Default-Modus (M999 des Side-Loads, config.g)
+```
+
+Bewertung:
+- Der Kandidat 72cecca4c ist als Side-Load ohne Befund gegen RRF 3.7.1-rc.1+mp.2 und den Link durchgelaufen. Ausgelieferter Code seit dem Baum 912e26727 ist nur `ParserChecksum.cs` (#327); der Lauf deckt R2 für das Tag v3.7.1-rc.1+mp.5.
+- Die Zählungen gleichen denen vom 2026-12-01 (H2 in den M99-Tests, Resends um eine Minute gehäuft).
+- Nicht auf der Maschine geprüft: die Fälle aus dem Commit 1c31da3 von chx350-config (Laden mit nicht referenziertem Z, Türzyklus mit dem PA6-Profil, Referenzfahrt im Automatikmodus). Sie brauchen Bewegung und Heizen (Stufe 4) und ein Image mit dem neuen Pin.
