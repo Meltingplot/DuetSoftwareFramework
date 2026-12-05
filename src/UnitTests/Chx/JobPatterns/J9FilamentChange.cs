@@ -15,9 +15,9 @@ namespace UnitTests.Chx.JobPatterns;
 /// J9 of design/job-path-regression-plan.md: a filament change in a paused job. The filament runs out, filament-error.g pauses the job, the MFM
 /// auto-recovery of pause.g fails, and the operator starts the flow maintenance/change-filament from the pause controls of the CHX 350 UI (front matter
 /// "page: [start, job]", change-filament:5), which DWC sends as a plain M98 on HTTP (CHX CLAUDE.md, "Flows in the CHX 350 UI"). The flow unloads the old
-/// filament and loads a different shipped profile with the sequence of DWC's filament menu, T0, M702, M701 S, M703 (change-filament:95-144). The load
+/// filament and loads a different shipped profile with the sequence of DWC's filament menu, T0, M702, M701 S, M703 (change-filament:141-212). The load
 /// (filament/on-config.g, load-procedure.g) waits for the hand feed, calibrates the e-steps of the new filament (calibration/e-steps C0) and writes them
-/// to the new profile. The flow hands the job back with no tool selected (change-filament:149-150). The operator resumes it with M24, resume.g
+/// to the new profile. The flow hands the job back with no tool selected (change-filament:217-218). The operator resumes it with M24, resume.g
 /// re-selects the tool with T R1, whose tpost0.g applies the new profile and its e-steps file, and the job runs to its end
 /// </summary>
 /// <remarks>
@@ -43,7 +43,7 @@ namespace UnitTests.Chx.JobPatterns;
 /// Not checked: the spool booking of the change (unload-procedure.g:69-70, spool/confirm.g), because its baseline comes from the samples of daemon.g and
 /// trigger8.g, which this scenario does not run (EmulateDaemon and EmulateExpressionTriggers of the fake firmware are off);
 /// the heater limit of the new profile (M143 H1 S350 in its config-override.g), because the fake does not emulate M143
-/// (<see cref="FakeFirmware.FakeFirmware.EmulateMachine"/>); the NLE calibration, which load-procedure.g:165-169 leaves out while a job is loaded;
+/// (<see cref="FakeFirmware.FakeFirmware.EmulateMachine"/>); the NLE calibration, which load-procedure.g:250-254 leaves out while a job is loaded;
 /// global.filament_max_flow_rate, which the new profile does not set (no nozzle file, none in its config-override.g), so the old profile's 35 stays,
 /// and which only calibration/nle:130 reads.
 /// </para>
@@ -97,7 +97,7 @@ public class J9FilamentChange : ChxJobScenario
     private const string RecoveryFailed = "MFM: auto-recovery FAILED (avg 0%, last 0%) — real issue";
 
     /// <summary>
-    /// Echo of load-procedure.g:169, which the CHX sends on purpose while a job is loaded. DSF logs it as a message of RRF at level Information
+    /// Echo of load-procedure.g:254, which the CHX sends on purpose while a job is loaded. DSF logs it as a message of RRF at level Information
     /// </summary>
     private const string NleWarning = "Warning: unable to create NLE calibration while printjob is running! Manually run the calibration/nle macro.";
 
@@ -149,14 +149,20 @@ public class J9FilamentChange : ChxJobScenario
     private static readonly double[] PausePosition = [800, 20, 150, 422];
 
     /// <summary>
-    /// Answers of the operator: the new profile in the material choice, "Not now" for the offers of nozzle parameters and material data, otherwise what
-    /// DWC preselects
+    /// Answers of the operator: unload and change instead of an empty spool, the new profile in the material choice, "Not now" for the offers of nozzle
+    /// parameters and material data, otherwise what DWC preselects
     /// </summary>
     private static MessageBoxAnswer? Operator(MessageBox box)
     {
+        if (box.Title == "Spule leer?")
+        {
+            // change-filament:75, K{"Spule leer","Entladen und wechseln"}: in a pause DWC preselects the empty spool, which pushes the rest of the old
+            // filament through the nozzle instead of unloading it. This scenario changes a filament that is not used up
+            return MessageBoxAnswer.Choice(1);
+        }
         if (box.Title == "Material wählen")
         {
-            // change-filament:74
+            // change-filament:120
             int index = box.Choices?.IndexOf(NewFilament) ?? -1;
             return (index >= 0) ? MessageBoxAnswer.Choice(index) : null;
         }
@@ -210,7 +216,7 @@ public class J9FilamentChange : ChxJobScenario
         Assert.Multiple(() =>
         {
             Assert.That(Firmware.ObjectModel.GetString("move.extruders[0].filament"), Is.EqualTo(OldFilament));
-            Assert.That(Number("move.extruders[0].stepsPerMm"), Is.EqualTo(OldStepsPerMm), "tpost0.g:22-27 loads the e-steps file of the old filament");
+            Assert.That(Number("move.extruders[0].stepsPerMm"), Is.EqualTo(OldStepsPerMm), "tpost0.g:31-36 loads the e-steps file of the old filament");
             Assert.That(Number("sensors.filamentMonitors[0].avgPercentage"), Is.EqualTo(100), "The monitor compares the old filament");
         });
         if (beforeRunOut is not null)
@@ -261,7 +267,7 @@ public class J9FilamentChange : ChxJobScenario
 
     /// <summary>
     /// Check the machine state that the new profile sets: the filament, e-steps, pressure advance, firmware retraction and heater feedforward of its
-    /// config-override.g, which its config.g applies with every M703 (tpost0.g:15), and the filament monitor that end-mfm-calibration.g leaves
+    /// config-override.g, which its config.g applies with every M703 (tpost0.g:24), and the filament monitor that end-mfm-calibration.g leaves
     /// (machine-override M591 P3 ... S1 D0 R60:180 E5 L25.3)
     /// </summary>
     private void AssertNewProfile(string step)
@@ -334,18 +340,18 @@ public class J9FilamentChange : ChxJobScenario
         {
             // The echoes of a macro reach DSF as messages of RRF, which DSF logs; the reply of the M98 stays empty
             Assert.That(change.Reply.Trim(), Is.Empty);
-            Assert.That(Messages, Has.One.EqualTo($"Filament change on T0 finished: {NewFilament}"), "change-filament:154");
-            Assert.That(Messages, Has.One.EqualTo(";; Completed"), "change-filament:157");
+            Assert.That(Messages, Has.One.EqualTo($"Filament change on T0 finished: {NewFilament}"), "change-filament:222");
+            Assert.That(Messages, Has.One.EqualTo(";; Completed"), "change-filament:225");
             Assert.That(Messages.Where(message => message.StartsWith("Error", StringComparison.Ordinal)), Is.Empty);
-            Assert.That(Messages, Has.One.EqualTo(NleWarning), "load-procedure.g:165-169 leaves the NLE calibration out while a job is loaded");
+            Assert.That(Messages, Has.One.EqualTo(NleWarning), "load-procedure.g:250-254 leaves the NLE calibration out while a job is loaded");
             Assert.That(change.Answerer.Answered.Select(answered => answered.Box.Title), Does.Contain("Material wählen"));
             Assert.That(System.IO.File.ReadAllText(NewEStepsFile), Does.Contain($"M92 E{NewStepsPerMm}\n"), "calibration/e-steps:286-287 writes the new profile's e-steps");
             Assert.That(Firmware.PauseState, Is.EqualTo(FakePauseState.Paused));
-            Assert.That(Number("state.currentTool"), Is.EqualTo(-1), "change-filament:149-150 hands the job back with no tool selected");
+            Assert.That(Number("state.currentTool"), Is.EqualTo(-1), "change-filament:217-218 hands the job back with no tool selected");
             Assert.That(Firmware.ObjectModel.GetString("tools[0].state"), Is.EqualTo("standby"));
             Assert.That(Firmware.ObjectModel.GetBool("global.filament_load_failed"), Is.False);
             Assert.That(Firmware.ObjectModel.GetString("global.filament_load_dispatched"), Is.EqualTo(NewFilament));
-            // The old filament was unloaded at 220 °C, below the 260 °C from which load-procedure.g:32-35 purges at 280 °C
+            // The old filament was unloaded at 220 °C, below the 260 °C from which load-procedure.g:74-78 purges at 280 °C
             Assert.That(Number("global.last_filament_temp"), Is.EqualTo(220), "unload-procedure.g:23");
             Assert.That(Messages.Where(message => message.StartsWith("Previous filament was unloaded at", StringComparison.Ordinal)), Is.Empty);
         });
@@ -437,7 +443,7 @@ public class J9FilamentChange : ChxJobScenario
     /// FC2: resume.g re-primes the new filament by the length of the new profile's firmware retraction more than in a normal pause. In a normal pause
     /// pause.g retracts G10 (the length of M207) and 12.5 mm (pause.g:7-8) and resume.g primes G11 (length plus the extra R) and the deficit of 12.7 mm
     /// (resume.g:42-46, peak at pause.g:30), 0.2 mm plus R more than it retracted. After a filament change the new filament was primed by the e-steps
-    /// calibration and retracted by 12.5 mm only (load-procedure.g:171), but the tool is still firmware-retracted from pause.g:7: RRF sets and clears the
+    /// calibration and retracted by 12.5 mm only (load-procedure.g:256), but the tool is still firmware-retracted from pause.g:7: RRF sets and clears the
     /// flag only with G10 and G11 (GCodes.cpp:4853 at RRF 00da63feb), at the end of a print (GCodes.cpp:5013) and when the tool is created (Tool.cpp:239);
     /// a tool change drops only the Z hop (GCodes4.cpp:427-430). So resume.g's G11 unretracts the new profile's 0.8 mm on top of the full 12.7 mm, which it
     /// re-primes because M92 E zeroed the extruder position during the change (resume.g:14-17)
@@ -464,7 +470,7 @@ public class J9FilamentChange : ChxJobScenario
         double rePrimed = Number("move.extruders[0].position") - positionBeforeUnretract!.Value;
         double overPrime = rePrimed - 12.5;
         double normalOverPrime = 12.7 - 12.5 + Number("tools[0].retraction.extraRestart");
-        TestContext.Out.WriteLine($"Re-primed {rePrimed} mm after the 12.5 mm retraction of load-procedure.g:171, {overPrime} mm more; a normal pause: {normalOverPrime} mm more");
+        TestContext.Out.WriteLine($"Re-primed {rePrimed} mm after the 12.5 mm retraction of load-procedure.g:256, {overPrime} mm more; a normal pause: {normalOverPrime} mm more");
         Assert.That(overPrime, Is.EqualTo(normalOverPrime).Within(1e-6), "Re-prime beyond the retraction, compared with a normal pause of the same profile");
 
         ReleaseJobMove();

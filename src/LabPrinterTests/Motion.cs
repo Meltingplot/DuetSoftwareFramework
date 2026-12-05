@@ -176,7 +176,7 @@ public class Motion : LabTest
             return (null, $"U is at {model.Move.Axes[u].MachinePosition}, not at its maximum {model.Move.Axes[u].Max} where the machine's own macros keep it while X and Y move");
         }
 
-        // The door inputs read 0 while a door is open (sys/meltingplot/ce-declaration/doors/wait-closed.g:2)
+        // The door inputs read 0 while a door is open (sys/meltingplot/ce-declaration/doors/wait-closed.g:5)
         if (model.Sensors.GpIn.Count < 4 || model.Sensors.GpIn[2] is not GpInputPort left || model.Sensors.GpIn[3] is not GpInputPort right || left.Value == 0 || right.Value == 0)
         {
             return (null, "A door is open, or sensors.gpIn[2] and [3] are not the door inputs (sys/meltingplot/ce-declaration/ce-declaration.g:5-6)");

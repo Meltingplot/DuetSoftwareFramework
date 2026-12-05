@@ -141,6 +141,9 @@ public static class ChxConfig
     /// <item>Tool 0 is retracted in the snapshot, by the G10 of the job's end code: StopPrint undoes a retraction only for the current tool
     /// (GCodes.cpp:5008-5014 at RRF 00da63feb) and print/finish.g had deselected it. At the start of the lab run it was not, see the Z of 395.1 in the
     /// recovery (Z hop 0.1 by the G10 of pause.g).</item>
+    /// <item>Globals that sys/meltingplot/globals.g of the pin declares at boot and the snapshot (chx350-config 813c5b1) predates get the value
+    /// globals.g gives them: heater_max_saved (globals.g:141, 4b1b325) and filament_rest_temp (globals.g:434, 123e874). The lab printer does not run
+    /// a pin with them yet, so a new snapshot would not have them either.</item>
     /// </list>
     /// </summary>
     /// <returns>Object model keys as JSON</returns>
@@ -152,6 +155,8 @@ public static class ChxConfig
         global["self_test_done"]![1] = now;
         model["move"]!["extruders"]![0]!["filament"] = "PLA NX2 matt 0.8mm";
         model["tools"]![0]!["isRetracted"] = false;
+        global["heater_max_saved"] = new JsonArray(0.0, 0.0);
+        global["filament_rest_temp"] = new JsonArray(0, 0);
         return model;
     }
 
