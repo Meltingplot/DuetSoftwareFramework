@@ -26,7 +26,7 @@ namespace UnitTests.Chx.JobPatterns;
 /// daemon.g on the Daemon channel (GCodes.cpp:710-728 at RRF 00da63feb); the CHX daemon.g loops until a reload, with a G4 P100 per pass (daemon.g:57,
 /// :416). The pin triggers of the doors only change the mode: M581 T4 P2:3 S0 R0 (ce-declaration.g:13) fires on the falling edge of either input
 /// (TriggerItem.cpp:119-146, :295-312), and trigger4.g switches to default mode when the machine is not in it (trigger4.g:19-34). The expression
-/// trigger M581.1 T3 P"global.machine_mode_safe == 1431655765" R0 (ce-declaration.g:12) fires when automatic.g sets that mirror (automatic.g:35,
+/// trigger M581.1 T3 P"global.machine_mode_safe == 1431655765" R0 (ce-declaration.g:12) fires when automatic.g sets that mirror (automatic.g:36,
 /// TriggerItem.cpp:149-170), and trigger3.g restores the heaters that trigger4.g saved (trigger3.g:18-68). RRF starts both trigger macros on the Trigger
 /// channel, the lowest pending one first (GCodes.cpp:1017-1123).
 /// </para>
