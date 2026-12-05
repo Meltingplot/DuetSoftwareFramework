@@ -30,7 +30,17 @@ internal sealed class FakeChannelExpressionContext(FakeFirmware firmware, FakeGC
     }
 
     /// <inheritdoc/>
-    public override bool TryGetObjectModelValue(string path, out object? value) => firmware.ObjectModel.TryGetValue(path, out value);
+    public override bool TryGetObjectModelValue(string path, out object? value)
+    {
+        if (path == "state.thisInput")
+        {
+            // Channel of the G-code buffer the expression is parsed for (RepRap.cpp:380 at RRF 596424698), which is the channel of the SBC request
+            // for EvaluateExpression and SetVariable (SbcInterface.cpp:788-817, :1038, :1165). The object model itself has null there
+            value = (int)gb.Channel;
+            return true;
+        }
+        return firmware.ObjectModel.TryGetValue(path, out value);
+    }
 
     /// <inheritdoc/>
     public override object? GetNamedConstant(string name)
