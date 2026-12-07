@@ -1,6 +1,6 @@
 # DSF findings for upstream
 
-Status: 2026-11-08, K32 added on 2026-11-11, the privilege boundaries of the DSF census (UB5 to LX6, own section with its own base commit) on 2026-11-24, written for Christian Hammacher (Duet3D). The SPI link findings are in `design/sbc-link-findings-upstream.md`; this document covers everything else that the fork found and fixed on 2026-11-07 and 2026-11-08.
+Status: 2026-11-08, K32 added on 2026-11-11, the privilege boundaries of the DSF census (UB5 to LX6, own section with its own base commit) on 2026-11-24, corrections to FS4 and LX2 on 2026-12-07, written for Christian Hammacher (Duet3D). The status of every finding at upstream 3.7.1 is in `design/findings-upstream-summary.md` (Part 2) and `design/findings-upstream-recheck-3.7.1.md`. The SPI link findings are in `design/sbc-link-findings-upstream.md`; this document covers everything else that the fork found and fixed on 2026-11-07 and 2026-11-08.
 
 What was checked:
 - DSF `v3.7-dev` at 973838bf, the head of upstream on 2026-11-08. The fork's `v3.7-dev` contains it (merge base 973838bf).
@@ -75,7 +75,7 @@ Line numbers refer to these commits. PR numbers are those of Meltingplot/DuetSof
 | PS10 | Package installation of a plugin fails when DPS has inherited a variable of `InstallPackageEnvironment`. | 3b17835f | #153 |
 | UB5 | The root DPS unpacks a combined system package into a directory in /tmp whose name is known during the upload, and installs whatever it finds there as root. | 3b17835f | #231 |
 | FS4 | The root DPS runs commands from `plugins.json` and loads profiles from `apparmor.conf`, which the packages give to dsf. | 335e8ce2, e2bc260a, d828b052 | #234 |
-| LX2 | The root DPS runs in `/opt/dsf/plugins`, where dsf may create the `appsettings.json` it reads and the `venv.py`/`pip.py` Python imports as root. | 42a87449 | #234 |
+| LX2 | The root DPS runs in `/opt/dsf/plugins`, where dsf may create the `appsettings.json` it reads. | 42a87449 | #234 |
 | FS5 | DCS has CAP_DAC_READ_SEARCH effective, so M36.2 and the other file codes return files only root may read. | 561d5c2c, 77c3c748 | #232 |
 | LX1 | Python plugins with dependencies run without their AppArmor profile. | e2bc260a, b28b25e7, 1f187df2 | #233 |
 | LX5 | Every plugin may create, replace and delete every file in /run/dsf, `dcs.sock` included. Partly fixed. | e2bc260a | #233 |
@@ -528,7 +528,7 @@ These findings concern who can make DSF do what as which user. The printers they
 
 - **Cause:** the root DPS runs the package, Python, systemd-run and AppArmor commands of `/opt/dsf/conf/plugins.json` as root and loads profiles made from `/opt/dsf/conf/apparmor.conf`. The packages give both files to dsf:
   - duetcontrolserver `postinst:19-20`: `chown -R dsf:dsf /opt/dsf/conf`, `chmod -R g+wX /opt/dsf/conf` (335e8ce2a, 2020);
-  - duetpluginservice `postinst:4-5`: `chown -R dsf:dsf /opt/dsf/conf/plugins*` and `chown dsf:dsf /opt/dsf/bin/pipInstall2.py`, the installer the root DPS runs for root plugins (e2bc260ae, 2021);
+  - duetpluginservice `postinst:4-5`: `chown -R dsf:dsf /opt/dsf/conf/plugins*` and `chown dsf:dsf /opt/dsf/bin/pipInstall2.py` (e2bc260ae, 2021); correction of 2026-12-07: the root DPS does not run `pipInstall2.py`, because `InstallPythonPackages` refuses a privileged process (DPS `Commands/InstallPlugin.cs:494-497` at 3.7.1, the same at dbf9b0447), so this `chown` does not lead to root;
   - RPM `duetpluginservice.spec:74`: `%defattr(-,dsf,dsf,-)` over the settings, the DPS binaries and `pipInstall2.py` (d828b052e, 2021).
 - **Effect:** the dsf user sets e.g. `InstallPackageCommand` or an `LD_PRELOAD` in `InstallPackageEnvironment`; the root DPS reads it at its next start, and the next plugin with an `sbcPackageDependencies` entry runs it as root. That plugin needs no root plugin support.
 - **Fork fix (#234):** `/opt/dsf/conf` is root:dsf 1775, `plugins.json` and `apparmor.conf` root:root 0644 (also on upgrade and in the RPM specs), and the root DPS refuses to run commands from a settings file or template that is a symlink, missing, not root's or writable by others, or in a directory where others may replace it. `pipInstall2.py` already belonged to root in the fork (eaa840bd, PS8).
@@ -537,8 +537,8 @@ These findings concern who can make DSF do what as which user. The printers they
 
 ### LX2. The root DPS runs in a directory the dsf user may write
 
-- **Cause:** `duetpluginservice-root.service:9` sets `WorkingDirectory=/opt/dsf/plugins` (42a87449e, 2025), where dsf may create files. `Host.CreateDefaultBuilder` reads `appsettings.json` from the working directory before `plugins.json`, and `pipInstall2.py` runs `python -m venv` and `python -m pip` with `shell=True` and no `cwd`, so Python imports a `venv.py` or `pip.py` from there.
-- **Effect:** settings keys of dsf's choice, or Python code run as root during the installation of a root plugin.
+- **Cause:** `duetpluginservice-root.service:9` sets `WorkingDirectory=/opt/dsf/plugins` (42a87449e, 2025), where dsf may create files. `Host.CreateDefaultBuilder` reads `appsettings.json` from the working directory before `plugins.json`, and `pipInstall2.py` runs `python -m venv` and `python -m pip` with `shell=True` and no `cwd`, so Python imports a `venv.py` or `pip.py` from there. Correction of 2026-12-07: the root DPS does not run `pipInstall2.py` (see FS4), so only the `appsettings.json` route leads to root.
+- **Effect:** settings keys of dsf's choice read by the root DPS.
 - **Fork fix (#234):** `WorkingDirectory=/opt/dsf/bin`, as DCS, DWS and the regular DPS have.
 - **Test:** `RootServicePackaging.RootServiceRunsInADirectoryOnlyRootMayChange`.
 
