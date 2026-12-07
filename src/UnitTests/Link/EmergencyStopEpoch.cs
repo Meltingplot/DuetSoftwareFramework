@@ -71,7 +71,7 @@ public class EmergencyStopEpoch
     }
 
     /// <summary>
-    /// Check that the link thread still performs transfers. No code reaches RRF after a stop until it is reset (FakeFirmwareTests.CodeAfterEmergencyStopWaitsForReset)
+    /// Check that the link thread still performs transfers
     /// </summary>
     private static bool IsLinkAlive(FakeFirmwareHost host)
     {

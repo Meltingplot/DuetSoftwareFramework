@@ -676,7 +676,10 @@ public sealed partial class LinkInterface(
                 channel.Invalidate(emergencyStop);
             }
         }
-        BytesReserved = BufferSpace = MaxReportedBufferSpace = 0;
+
+        // RRF keeps its buffered codes across an emergency stop and only reports its buffer space again when that changes,
+        // so the last reported space stays valid. Forgetting it would block every code if nothing is left to change it
+        BytesReserved = 0;
 
         // Resolve pending code result, expression evaluation, and variable requests
         lock (SetLastCodeResultRequests)
@@ -712,8 +715,9 @@ public sealed partial class LinkInterface(
     /// </summary>
     internal void Invalidate()
     {
-        // Invalidate codes and code-relevant requests
+        // Invalidate codes and code-relevant requests. RRF starts over and reports its buffer space again
         InvalidateCodes(false);
+        BufferSpace = MaxReportedBufferSpace = 0;
 
         // Resolve pending object model requests
         lock (ModelQueryRequests)
@@ -767,7 +771,10 @@ public sealed partial class LinkInterface(
                 channel.Invalidate(false);
             }
         }
-        BytesReserved = BufferSpace = MaxReportedBufferSpace = 0;
+
+        // RRF keeps its buffered codes across an emergency stop and only reports its buffer space again when that changes,
+        // so the last reported space stays valid. Forgetting it would block every code if nothing is left to change it
+        BytesReserved = 0;
 
         // Resolve pending code result, expression evaluation, and variable requests
         lock (SetLastCodeResultRequests)
@@ -804,8 +811,9 @@ public sealed partial class LinkInterface(
     /// <returns>Asynchronous task</returns>
     internal async Task InvalidateAsync(CancellationToken cancellationToken)
     {
-        // Invalidate codes and code-relevant requests
+        // Invalidate codes and code-relevant requests. RRF starts over and reports its buffer space again
         await InvalidateCodesAsync(cancellationToken);
+        BufferSpace = MaxReportedBufferSpace = 0;
 
         // Resolve pending object model requests
         lock (ModelQueryRequests)
