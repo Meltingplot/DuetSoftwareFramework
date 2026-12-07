@@ -3,7 +3,7 @@
 - **What:** the per-finding evidence behind the status columns of `design/findings-upstream-summary.md`: for each finding, whether the faulty code is still in upstream, the upstream commit that changed it, and the lines at the upstream head. Written for Christian Hammacher (Duet3D).
 - **Date and code:** 2026-12-07. Upstream heads: DSF `v3.7-dev` 3083c1d1d, RRF `3.7-dev` ff5ee4c6d (= `3.7-ch`), Duet3Expansion `3.7-dev` d5fba58f, CoreN2G `3.7-dev` 5b987fc, RRFLibraries `3.7-dev` 9e26f08. All file:line references in the column "Where at the head" are at these commits.
 - **Method:** code reading only, nothing was run. For each finding the lines of the summary were looked up at the head; where they changed, `git log -L` or `git log -S` names the commit. "fixed upstream": the failure no longer occurs at the head; "partly fixed": one part is fixed, the note says which part remains; "changed, unclear": the code changed and the effect was not settled; "fork code": the finding rests on code that only the fork has.
-- **Sections 1 to 5** are the findings of the report of 2026-11-11 (commit 155433c4b), **section 6** the findings added to the summary since then. The findings that are new in this update (summary Part 1, other sections) were drafted against the heads above and carry their head lines in the summary itself.
+- **Sections 1 to 5** are the findings of the report of 2026-11-11 (commit 155433c4b), **section 6** the findings added to the summary since then, **section 7** the two findings that the report named as held back. The findings that are new in this update (summary Part 1, other sections) were drafted against the heads above and carry their head lines in the summary itself.
 
 ## 1. SBC link: SPI link and DuetControlServer / Link
 
@@ -270,3 +270,14 @@ Changes upstream since 5cf22268f in the files of the job/macro path:
 | ND4 | open | – | DuetPiManagementPlugin `Program.cs:250-264` (`ResolvePathAsync` `:262`, `Mount.MountShare` `:264`), `Mount.cs:41`; DCS `Settings.cs:480`, `Program.cs:51`; reprapfirmware `postinst:11` | The code is unchanged. `Program.cs:48` is now `:51` because of 8a108901d, which changed only what is logged. The finding is still not verified, as reported. No fork fix. |
 
 Counts: 23 open, 1 partly fixed (ND3). None is fixed upstream.
+
+## 7. Held back in the report of 2026-11-11
+
+The report named K12 and K33 as held back until a test shows them; both are in `design/open-findings.md` (fork repository).
+
+| ID | Status @ 3.7.1 | Upstream commit | Where at the head (file:line) | Note (one or two sentences, evidence) |
+|---|---|---|---|---|
+| K12 | fixed upstream | 234de9814 | DSF `Link/LinkInterface.cs:623`, `:717` (InvalidateCodes and InvalidateCodesAsync keep `BufferSpace`), `:661`, `:756` (Invalidate and InvalidateAsync discard it); caller `Link/LinkService.cs:375` | An emergency stop no longer discards the buffer space that RRF reported last, so a code after M112 goes out although RRF sends no new CodeBufferUpdate. The fork takes the commit in #333; `FakeFirmwareTests.CodeAfterEmergencyStopIsSent` times out without it. |
+| K33 | fixed upstream | bd5a0d8b4 | DSF `Link/Channel/Processor.cs:786-794` (job aborted under the job lock), `:797-798` (`InvalidateRegular`) | `AbortAllFilesAsync` aborts the job before it cancels the codes, as `FilesAborted` does, so the job task that the cancellation wakes sees the job aborted. In the fork since the sync #261. |
+
+Counts: 2 fixed upstream.
