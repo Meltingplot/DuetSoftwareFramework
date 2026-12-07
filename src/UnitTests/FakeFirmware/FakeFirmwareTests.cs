@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using DuetAPI;
 using DuetAPI.ObjectModel;
+using DuetControlServer.Link;
 using DuetControlServer.Link.Protocol.FirmwareRequests;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -287,19 +288,19 @@ public class FakeFirmwareTests
     }
 
     [Test]
-    public async Task CodeAfterEmergencyStopWaitsForReset()
+    public async Task CodeAfterEmergencyStopIsSent()
     {
-        await _host.ExecuteAsync("M112");
+        _host.Firmware.OnCode("M115", _ => FakeReply.Ok("reply of M115"));
+        LinkInterface link = _host.Services.GetRequiredService<LinkInterface>();
+        Assert.That(SpinWait.SpinUntil(() => link.BufferSpace > 0, FakeFirmwareHost.DefaultTimeout), Is.True, "DSF got no buffer space");
+        Assert.That(await _host.ExecuteAsync("M112"), Is.EqualTo("\n"));
+        Assert.That(_host.Firmware.IsEmergencyStopped, Is.True);
 
-        // After M112 no code reaches RRF until it is reset, which is intended
-        Task<string> code = _host.StartCode("G4 P1");
-        Assert.That(code.Wait(HoldTime), Is.False);
-        Assert.That(_host.Firmware.GetReceivedCodes(), Is.Empty);
-
-        // The reset invalidates the waiting code, so it finishes without a reply and is never sent
-        Assert.That(await _host.ExecuteAsync("M999"), Is.EqualTo("\n"));
-        Assert.That(await code.WaitAsync(FakeFirmwareHost.DefaultTimeout), Is.Empty);
-        Assert.That(_host.Firmware.GetReceivedCodes(), Is.Empty);
+        // RRF keeps its buffered codes across an emergency stop and reports its buffer space again only when its code ring changes. The ring is
+        // empty here, so no new CodeBufferUpdate comes, and the code goes out with the space that RRF reported before the stop (upstream
+        // 234de9814, K12 in design/open-findings.md). Before, DSF discarded that space and no code reached RRF until it was reset
+        Assert.That(await _host.ExecuteAsync("M115"), Is.EqualTo("reply of M115\n"));
+        Assert.That(_host.Firmware.GetReceivedCodes().Select(code => code.Text), Is.EqualTo(new[] { "M115" }));
     }
 
     [Test]
