@@ -78,7 +78,7 @@ public class J7OperatorJobControl : ChxJobScenario
 
     /// <summary>
     /// The operator cancels the paused job with M0: RRF runs cancel.g on HTTP (GCodes2.cpp:835-863) and DSF cancels the job (MCodeHandler.cs:106-163,
-    /// JobProcessor.cs:1150-1172). stop.g does not run
+    /// JobProcessor.cs:1154-1176). stop.g does not run
     /// </summary>
     [Test]
     public async Task OperatorCancelsThePausedJob()

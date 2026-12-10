@@ -386,7 +386,7 @@ public class JobFiles
         string content = "G1 X1\nM106 S1\nG1 X2\n" + new string(';', 64) + "\n";
         string path = WriteJob("job.g", content);
 
-        // The simulated time is taken from job.lastDuration once the firmware reports it (JobProcessor.cs:842-871)
+        // The simulated time is taken from job.lastDuration once the firmware reports it (JobProcessor.cs:842-875)
         Host.Firmware.ObjectModel.Set("job.lastDuration", 42);
         Assert.That(await Host.ExecuteAsync($"M37 P\"job.g\"{(updateSimulatedTime ? string.Empty : " F0")}"), Is.EqualTo("\n"));
         await WaitForJobEndAsync();

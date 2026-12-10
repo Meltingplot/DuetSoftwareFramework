@@ -14,7 +14,7 @@ namespace UnitTests.Chx.JobPatterns;
 /// J4 of design/job-path-regression-plan.md: start.g and print/prepare.g stop the start of the job with M0 or M2 and return with M99. A stop code on
 /// the File channel, also from a macro of the job, stops the print with a normal completion (GCodes2.cpp:818-833 at RRF 00da63feb): RRF deletes
 /// resurrect.g through DSF and runs stop.g in the stopping state of File (GCodes.cpp:5113-5121, GCodes4.cpp:836-857). DSF cancels the job file when it
-/// handles the stop code (MCodeHandler.cs:106-163) and finishes the job normally (JobProcessor.cs:1040, :858)
+/// handles the stop code (MCodeHandler.cs:106-163) and finishes the job normally (JobProcessor.cs:1044, :858)
 /// </summary>
 /// <remarks>
 /// <para>

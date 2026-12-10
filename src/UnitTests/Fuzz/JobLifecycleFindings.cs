@@ -190,7 +190,7 @@ public class JobLifecycleFindings
     /// FZ2: at the end of the file DSF waits for an M400 and one update cycle and then counts the job as finished unless it has been told about a
     /// pause (JobProcessor.cs:627-663, :677-739). RRF reports a pause only after pause.g (GCodes4.cpp:584-599, :2033-2042), so an M25 from another
     /// channel that RRF takes after the M400 is still pausing when that update cycle ends. DSF sends PrintStopped and deselects the job
-    /// (JobProcessor.cs:859-871); RRF only marks the print file finished, which a paused print does not act on (SbcInterface.cpp:584-613,
+    /// (JobProcessor.cs:859-875); RRF only marks the print file finished, which a paused print does not act on (SbcInterface.cpp:584-613,
     /// GCodes.cpp:680-690), and ends up paused with a print that DSF has deselected. M24 is then refused by DSF (MCodeHandler.cs:297-316), where
     /// RRF alone would resume the print and end it (GCodes.cpp:778-806). Fixed: DSF waits while RRF reports pausing (JobProcessor.DoFilePrint)
     /// </summary>
@@ -460,7 +460,7 @@ public class JobLifecycleFindings
     /// is the base frame of File, as for an M226 of the job file (GCodeBuffer.cpp:1207-1232), and AbortStateMachine leaves the pausing state alone
     /// (GCodes4.cpp:2048-2100). So File finishes the pause after the stop and RRF reports it (GCodes4.cpp:584-599, :2033-2042), which nothing clears
     /// (SbcInterface.cpp:1813-1819, :2118-2123). DSF has aborted the job for the lost connection, takes the pause (LinkService.cs:1018-1044,
-    /// JobProcessor.cs:987-1003) and then waits for a resume of the aborted job (JobProcessor.cs:690-720): the job stays selected and paused while
+    /// JobProcessor.cs:991-1007) and then waits for a resume of the aborted job (JobProcessor.cs:690-720): the job stays selected and paused while
     /// RRF has no print. The fake firmware follows these lines.
     /// Not deterministic: the pause reaches DSF in the first transfer after the reset, and DSF keeps the job only when it handles it before its print
     /// task has ended the aborted job (JobProcessor.cs:632-752). Both take the job lock after DSF's own abort (LinkService.cs:1739-1742), and the

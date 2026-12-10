@@ -23,7 +23,7 @@ namespace UnitTests.Codes;
 /// latest frame of the M25's channel to pausing1 (GCodes.cpp:1243-1410). The state machine advances that frame to pausing2 and runs pause.g in a new
 /// frame on top of it (GCodes4.cpp:558-567). When pause.g has ended, pausing2 sets paused and reportPause (GCodes4.cpp:584-600, eventPausing2 at
 /// :602-611), and only then does the SBC task send PrintPaused (GCodes4.cpp:2032-2043, SbcInterface.cpp:1813-1819), which makes DSF pause the job and
-/// rewind it to the reported position (LinkService.cs:1018-1057, JobProcessor.cs:987-1001).
+/// rewind it to the reported position (LinkService.cs:1018-1057, JobProcessor.cs:991-1005).
 /// </para>
 /// <para>
 /// DSF aborts all files of the channel when pause.g, or a macro it calls, runs <c>abort</c> (KeywordHandler.cs:168-171) or fails in a meta command or a

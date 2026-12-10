@@ -12,10 +12,11 @@ using UnitTests.FakeFirmware;
 namespace UnitTests.Codes;
 
 /// <summary>
-/// M32 and M37 P start the print in RRF whenever they succeed (GCodes2.cpp:1216, GCodes3.cpp:330), and RRF runs start.g right after StartedPrint
-/// (GCodes.cpp:4120-4128), which may stop the print again before DSF gets the next full object model update. Upstream 35d31a58f made the Executed
-/// handler of M24 wait for that update and start the job only if RRF reports job.duration, because M24 may only have released a feed hold. M32 and M37
-/// went through the same check, so DSF never started the job that RRF had started and stopped
+/// RRF starts the print of M32, M37 P and M24 with a file selected by M23 (GCodes2.cpp:1216, GCodes3.cpp:330, GCodes2.cpp:1319) and runs start.g right
+/// after StartedPrint (GCodes.cpp:4120-4128). A stop code of start.g cancels the job in DSF (MCodeHandler.cs:123-152), and it may do so before the
+/// Executed handler of the start code has woken the job loop. Until the fix the job loop found the file closed then and neither started nor finished
+/// the job (JobProcessor.cs:870). After M24 the handler waits for the next full update, as upstream 35d31a58f made it (MCodeHandler.cs:1627-1640), so
+/// holding the update makes the stop code come first every time. After M32 and M37 P it does not wait, so the order depends on timing there
 /// </summary>
 [TestFixture]
 public class JobStoppedBeforeTheNextUpdate
@@ -32,9 +33,10 @@ public class JobStoppedBeforeTheNextUpdate
         }
     }
 
-    [TestCase("M32 \"job.g\"")]
-    [TestCase("M37 P\"job.g\"")]
-    public async Task StartGStopsThePrintBeforeTheNextUpdate(string startCode)
+    [TestCase(null, "M32 \"job.g\"")]
+    [TestCase(null, "M37 P\"job.g\"")]
+    [TestCase("M23 \"job.g\"", "M24")]
+    public async Task StartGStopsThePrintBeforeTheNextUpdate(string? selectCode, string startCode)
     {
         // One buffered print code, as in the other job tests, so that DSF sends the job code only after the previous one has finished
         FakeFirmwareHost host = _host = await FakeFirmwareHost.StartAsync(configureFirmware: firmware => firmware.EmulatePrinting = true,
@@ -46,8 +48,12 @@ public class JobStoppedBeforeTheNextUpdate
         host.WriteMacro("start.g", "M0\nM99\n");
         host.WriteMacro("stop.g", "M118 S\"stop\"\n");
         System.IO.File.WriteAllText(Path.Combine(host.BaseDirectory, "gcodes", "job.g"), "G1 X1\n");
+        if (selectCode is not null)
+        {
+            Assert.That(await host.ExecuteAsync(selectCode), Does.Not.StartWith("Error"));
+        }
 
-        // Hold the next update cycle, so that start.g stops the print before DSF gets an update that reports job.duration
+        // Hold the next update cycle, so that start.g stops the print before DSF gets an update that reports job.duration after M24
         host.Firmware.HoldObjectModelReplies("global");
         host.Firmware.ObjectModel.IncrementSeq("global");
         Assert.That(host.Firmware.WaitUntil(firmware => firmware.HeldObjectModelRequests > 0, FakeFirmwareHost.DefaultTimeout), Is.True, "The update cycle did not ask for global");
@@ -63,7 +69,7 @@ public class JobStoppedBeforeTheNextUpdate
 
     /// <summary>
     /// M37 without P only changes or reports the simulation mode (GCodes2.cpp:1551-1574), so a file selected with M23 is not started. RRF reports
-    /// no job.duration then, which the Executed handler waits for (MCodeHandler.cs:1626-1627)
+    /// no job.duration then, which the Executed handler waits for (MCodeHandler.cs:1627-1640)
     /// </summary>
     [TestCase("M37 S0")]
     [TestCase("M37")]

@@ -20,7 +20,7 @@ namespace UnitTests.Codes;
 /// <remarks>
 /// <para>
 /// DSF resumes a paused job only when an M24 has been executed: MCodeHandler.CodeExecutedAsync calls JobProcessor.Resume
-/// (MCodeHandler.cs:1521-1554, JobProcessor.cs:988-1010).
+/// (MCodeHandler.cs:1521-1554, JobProcessor.cs:992-1014).
 /// </para>
 /// <para>
 /// Since RRF 2092f4148, an M24 during a feed hold only releases the hold, and a paused print stays paused until an M24 of its own.

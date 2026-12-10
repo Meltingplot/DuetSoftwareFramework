@@ -101,7 +101,7 @@ public class TokenLifetimeFindings
     /// MCodeHandler.cs:284-288), and the Executed stage took the job lock with it before it called Resume, until the fix at MCodeHandler.cs:1565-1566. If another
     /// holder has that lock when the M99 after the M32 aborts the macro, the lock wait throws and Resume is skipped. RRF has started the print by
     /// then, DSF keeps the file selected and its print loop waits for a resume (JobProcessor.cs:800). Holders of the job lock are the pause
-    /// handling (LinkService.cs:1039), file aborts (Processor.cs:904, :943, :1012), job codes on other channels and M122 (JobProcessor.cs:1081).
+    /// handling (LinkService.cs:1039), file aborts (Processor.cs:904, :943, :1012), job codes on other channels and M122 (JobProcessor.cs:1085).
     /// The test plays that holder and keeps the lock until DSF has handled the abort of the macro
     /// </summary>
     [Test]

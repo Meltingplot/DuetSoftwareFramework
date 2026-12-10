@@ -863,7 +863,11 @@ public class JobProcessor : BackgroundService, IAsyncDiagnostics
                         await _resume.WaitAsync(stoppingToken);
                     }
                     _startPendingFile = false;
-                    startingNewPrint = !_file!.IsClosed;
+
+                    // A stop code cancels a selected job only once RRF has started its print (a code of the File channel, e.g. of start.g,
+                    // GCodes.cpp:4120-4128) or while the job is paused or held (MCodeHandler.cs:123-152). It may close the file before the start code
+                    // of the job has woken this loop, so the print still starts here and ends as stopped by that code, as when the loop came first
+                    startingNewPrint = !_file!.IsClosed || IsStoppedByCode;
                     IsProcessing = IsJobRunning = startingNewPrint;
                 }
 

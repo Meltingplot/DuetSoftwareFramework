@@ -19,7 +19,7 @@ namespace UnitTests.Codes;
 /// </summary>
 /// <remarks>
 /// <para>
-/// JobProcessor.Pause cancels the cancellation token source of the job and creates a new one (JobProcessor.cs:977-979). The print task takes the new
+/// JobProcessor.Pause cancels the cancellation token source of the job and creates a new one (JobProcessor.cs:981-983). The print task takes the new
 /// token when it sees the pause before it reads the next code (JobProcessor.cs:508-510), rewinds the file and waits to be resumed
 /// (JobProcessor.cs:710). A second Pause while it waits cancels that token, too. After the resume the task read the rest of the file with it: every
 /// code was cancelled before it reached RRF, the task got to the end of the file and finished the job.

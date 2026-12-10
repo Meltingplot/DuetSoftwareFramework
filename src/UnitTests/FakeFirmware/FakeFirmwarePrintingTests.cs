@@ -583,7 +583,7 @@ public class FakeFirmwarePrintingTests
     /// <summary>
     /// M0 from HTTP cancels a paused print: "Cancelled printing file", cancel.g on HTTP while the status is cancelling, and the M0 gets its reply once
     /// cancel.g has ended (GCodes2.cpp:835-858, GCodes.cpp:5105-5111, :5122-5125, GCodes4.cpp:755-760, RepRap.cpp:1979-1980 with GCodes::IsCancellingPrint).
-    /// DSF cancels the job (MCodeHandler.cs:106-163, JobProcessor.cs:1150-1172)
+    /// DSF cancels the job (MCodeHandler.cs:106-163, JobProcessor.cs:1154-1176)
     /// </summary>
     [Test]
     public async Task M0FromHttpCancelsAPausedPrint()

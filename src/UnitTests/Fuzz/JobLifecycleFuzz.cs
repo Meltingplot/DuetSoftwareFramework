@@ -1182,7 +1182,7 @@ internal sealed class JobLifecycleRun(JobLifecycleSequence input) : IAsyncDispos
         public static bool IsOrphanedMacroCode(string line) => line.Contains(": Failed to find corresponding state for code ", StringComparison.Ordinal);
 
         /// <summary>
-        /// Message template of the last end of a job that JobProcessor logged (JobProcessor.cs:859-871)
+        /// Message template of the last end of a job that JobProcessor logged (JobProcessor.cs:859-875)
         /// </summary>
         public string? LastJobEnd
         {
