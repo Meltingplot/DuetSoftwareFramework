@@ -1821,3 +1821,39 @@ Upstream 26818b28f fixes M38 for a path that leaves its volume (DSF sync #322). 
   - **Decided (Tim, 2026-12-01): a todo ("FP2 als todo"), not in DSF 3.7.1-rc.1+mp.4.**
   - **Decided (Tim, 2026-12-07): reported to upstream together with FP1** (summary Part 1, FP2). The fork todo stays. Upstream 3.7.1 still has it: `SimpleCode.cs:191-193` at 3083c1d1d.
   - Open for the todo: per-code fixes like FP1, or one place that turns an `ArgumentException` of a code into an error result of that code, as `Code.cs:280-285` does for missing and wrongly typed parameters.
+
+## Found in the upstream sync of 2026-12-10
+
+DSF sync of upstream `v3.7-dev` 26818b28f..d85651270 (3.7.1 and the fixes after it). DSF paths are relative to `src/` at the head of the sync branch `chore/sync-upstream-2026-12-10`. RRF lines refer to the RRF sync branch of the same date (46a37131e).
+
+- **SU1 (medium, upstream code, fixed in the fork). DSF did not start a job that start.g stopped before the next object model update after M32 or M37 P.**
+  - Upstream 35d31a58f lets the Executed handler of M24, M32 and M37 wait for a full update and start the job processor only if RRF reports `job.duration` (`DuetControlServer/Codes/Handlers/MCodeHandler.cs:1613-1640`). The reason is M24, which only releases a feed hold while one is active (RRF `GCodes2.cpp:1228-1241`).
+  - M32 and M37 P start the print whenever they succeed (RRF `GCodes2.cpp:1216`, `GCodes3.cpp:330`). RRF runs start.g right after `StartedPrint` (`GCodes.cpp:4120-4128`). A start.g that refuses the job with M0 or M2, as CHX start.g does, can stop the print before the update arrives. DSF then never logged "Starting file print" and did not finish the job that RRF had started and stopped.
+  - Found by the J4 scenarios (`src/UnitTests/Chx/JobPatterns/J4JobStartStops.cs`) and `StopCodeInAMacroOfTheJobRunsStopGAsItsMacro`, which failed at random (I3).
+  - Fix: M32 and M37 P start the job without waiting for `job.duration`, M24 and M37 without P still wait (`MCodeHandler.cs:1626-1627`). M37 without P only changes or reports the simulation mode (RRF `GCodes2.cpp:1551-1574`). Test: `src/UnitTests/Codes/JobStoppedBeforeTheNextUpdate.cs` holds the update cycle until start.g has stopped the print; both start cases fail without the fix. Its M37 S cases fail if M37 without P skips the wait as well.
+  - Upstream report candidate.
+- **SU2 (low, upstream code, open). M24 that starts a file selected with M23 has the same race as SU1.**
+  - RRF's reply to M24 does not tell whether it released a feed hold or started the print (`GCodes2.cpp:1228-1241`, `:1301-1319`), so DSF checks `job.duration` after the next update. A start.g that stops the print before that update leaves the job unstarted in DSF, as in SU1.
+  - The CHX starts jobs with M32. A fix needs RRF to tell which case it was, so it belongs to RRF and DSF together.
+  - Upstream report candidate, together with SU1.
+- **SU3 (low, upstream code, fixed in the fork). M997 S0 with another module that fails answered "Error: M997: M997: ...".**
+  - Upstream 35d31a58f runs the other modules as an internal M997 first and returns its error (`MCodeHandler.cs:1346-1370`). That error starts with "M997: " already, from the Executed stage (`DuetControlServer/Codes/Pipelines/Executed.cs:103-107`) or from RRF (`GCodes2.cpp:5111-5112`), and the Executed stage of the outer code adds it again.
+  - Fix: the outer code passes the error on without the prefix of the module code. Test: `FirmwareUpdates.UpdateOfMainBoardWithFailingModule`.
+  - Upstream report candidate.
+- **SU4 (low, upstream code, fixed in the fork). An evaluation result with more than 28 decimals ended the transfer thread of the link.**
+  - Upstream 9dd1556d7 keeps values beyond the decimal range as floats, but passes the decimals byte of the header to `Math.Round` unchanged (`DuetControlServer/Link/Protocol/Reader.cs:263-266`). `Math.Round` takes at most 28 decimals, and the `ArgumentOutOfRangeException` ends the transfer thread (`DuetControlServer/Link/LinkService.cs:450-460`).
+  - The fork fix 490b6a5c5 had the clamp. It is now added to upstream's line. Test: `ReaderRobustness.EvaluationResultWithDigits`.
+  - Upstream report candidate.
+- **SU5 (low, upstream code, fixed in the fork). M581.1 with an SBC expression and an invalid trigger number answered with DSF's own error instead of RRF's.**
+  - Upstream's `SbcTriggerService.ConfigureAsync` answered "T parameter must be between 0 and 31". RRF answers with its parameter error (`GCodes3.cpp:417`, `GCodeBuffer.cpp:685-700`). No board has more than 32 triggers (`MaxTriggers` in `src/Config/Pins_*.h`).
+  - Fix: DSF passes the code on to RRF (`DuetControlServer/Model/SbcTriggerService.cs:128-132`), as the fork did before. Test: `SbcTriggers.InvalidTriggerNumberIsPassedToFirmware`.
+- **SU6 (medium, fork split with upstream rollback, open). A failed installation of a SuperUser plugin is not rolled back in the root service.**
+  - The service that installs the plugin directory registers the plugin before it installs the files (`DuetPluginService/Commands/InstallPlugin.cs:181`, `:237-241`). For a SuperUser plugin that is the root service (fork split eaa840bdb).
+  - DCS rolls a failed installation back through the regular service only (`DuetControlServer/Commands/Plugins/InstallPlugin.cs:175-190`). Upstream's comment there says the root service has nothing on record, which is true for upstream only. In the fork, the root service keeps the registration and the root-owned files of the failed plugin.
+  - Not changed in the sync. Open: a rollback through the root service for the plugins it installs, with a test in `src/UnitTests/Plugins/DpsRootService.cs`.
+- **SU7 (low, upstream code, open). An SBC trigger whose expression fails later is deleted, where RRF disables it or, for an emergency stop trigger, fires it.**
+  - Upstream 66f1afcbb reports the error and "Trigger N disabled" to all channels, but removes the trigger (`DuetControlServer/Model/SbcTriggerService.cs:445-456`). RRF keeps it with condition -1 (RRF `TriggerItem.cpp:182-184`), so M581.1 T<n> still reports it and R0 enables it again. The wiki says that the trigger is disabled (`User_manual/Reference/Gcodes.md:7353`, M581.1 notes).
+  - RRF fires an emergency stop trigger (action 0) when its expression fails (`TriggerItem.cpp:175-181`) and keeps one whose expression fails at registration (`TriggerItem.cpp:380-386`). DSF removes it in both cases.
+  - Upstream 08bd47fdc fixed the error at registration (`SbcTriggerService.cs:174-187`), so `SbcTriggerEvaluation.ErrorInExpressionIsReported` runs again. `ErrorInLaterEvaluationDisablesTheTrigger` stays Explicit with the new reason.
+  - The CHX triggers use no SBC fields (`config/chx350-config/sys/config.g:214-291`), so RRF evaluates them.
+  - Upstream report candidate. Open for Tim: whether the fork aligns the emergency stop case with RRF before upstream does.
