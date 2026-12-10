@@ -135,11 +135,11 @@ public sealed class UninstallPlugin(IPermissionManager permissionManager, Plugin
                 }
             }
 
-            // Remove the files installed on the virtual SD card, sparing config files on an upgrade
+            // Remove the files installed on the virtual SD card, sparing config files on an upgrade or rollback
             foreach (string sdFile in removesSdFiles ? plugin.SdFiles : [])
             {
                 string fileName = Path.Combine(sdPath, sdFile);
-                if (IsInside(fileName, sdPath) && File.Exists(fileName) && !(ForUpgrade && plugin.SbcConfigFiles.Any(file => fileName == Path.Combine(sdPath, "sys", file) || fileName == Path.Combine(sdPath, file))))
+                if (IsInside(fileName, sdPath) && File.Exists(fileName) && !((ForUpgrade || ForRollback) && plugin.SbcConfigFiles.Any(file => fileName == Path.Combine(sdPath, "sys", file) || fileName == Path.Combine(sdPath, file))))
                 {
                     if (Path.GetFileName(sdFile).Equals("daemon.g"))
                     {
@@ -191,6 +191,28 @@ public sealed class UninstallPlugin(IPermissionManager permissionManager, Plugin
                 logger.LogDebug("Removing plugin directory {Directory}", pluginBase);
                 Directory.Delete(pluginBase, true);
             }
+        }
+
+        // Upgrades keep the masked units, the following installation releases those no longer listed
+        string maskRecord = Path.Combine(_settings.MaskedUnitsDirectory, $"{Plugin}.masked");
+        if (privileges.IsPrivileged && !ForUpgrade && File.Exists(maskRecord))
+        {
+            foreach (string unit in await File.ReadAllLinesAsync(maskRecord, cancellationToken))
+            {
+                if (InstallPlugin.IsUnitMaskedByOtherPlugin(_settings, Plugin, unit))
+                {
+                    logger.LogInformation("Unit {Unit} remains masked for another plugin", unit);
+                }
+                else
+                {
+                    logger.LogInformation("Unmasking unit {Unit}", unit);
+                    if (await InstallPlugin.RunUnitCommandAsync(_settings.UnmaskUnitCommand, _settings.UnmaskUnitArguments, unit, cancellationToken) != 0)
+                    {
+                        logger.LogWarning("Failed to unmask unit {Unit}", unit);
+                    }
+                }
+            }
+            File.Delete(maskRecord);
         }
 
         // Remove the security policy

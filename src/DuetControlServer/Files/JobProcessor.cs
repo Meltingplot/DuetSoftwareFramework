@@ -166,6 +166,19 @@ public class JobProcessor : BackgroundService, IAsyncDiagnostics
     public bool IsProcessing { get; private set; }
 
     /// <summary>
+    /// Indicates if a job is running, from its start until it has ended and including any pauses, like RRF's PrintMonitor::IsPrinting
+    /// </summary>
+    /// <remarks>
+    /// This is volatile to allow fast access without locking the class first
+    /// </remarks>
+    public bool IsJobRunning
+    {
+        get => _isJobRunning;
+        private set => _isJobRunning = value;
+    }
+    private volatile bool _isJobRunning;
+
+    /// <summary>
     /// Indicates if a file is being simulated
     /// </summary>
     /// <remarks>
@@ -851,7 +864,7 @@ public class JobProcessor : BackgroundService, IAsyncDiagnostics
                     }
                     _startPendingFile = false;
                     startingNewPrint = !_file!.IsClosed;
-                    IsProcessing = startingNewPrint;
+                    IsProcessing = IsJobRunning = startingNewPrint;
                 }
 
                 // Deal with the file print
@@ -932,11 +945,11 @@ public class JobProcessor : BackgroundService, IAsyncDiagnostics
                         isAborted = true;
                     }
 
-                    // Update special fields that are not available in RRF. The file name goes too: RRF reports null for it once the job has
-                    // ended, which the non-nullable model property cannot take, so without this the previous job stays visible as the current one
+                    // Update special fields that are not available in RRF. The file name is cleared right away too, because RRF does
+                    // not report the end of a job when the connection has been lost
                     using (await _model.AccessReadWriteAsync(stoppingToken))
                     {
-                        _model.Job.File.FileName = string.Empty;
+                        _model.Job.File.FileName = null;
                         _model.Job.File.CustomInfo.Clear();
                         _model.Job.LastFileAborted = isAborted;
                         _model.Job.LastFileCancelled = isCancelled;
@@ -1000,7 +1013,7 @@ public class JobProcessor : BackgroundService, IAsyncDiagnostics
 
                     // End, un-forking the file input reader like RRF does when a print stops
                     _codeProcessor.SetFileStreamsForked(false);
-                    IsProcessing = IsSimulating = IsPaused = false;
+                    IsProcessing = IsJobRunning = IsSimulating = IsPaused = false;
 
                     // Select the file that the job just finished asked for with M23 or M32
                     if (_pendingFile is not null)
@@ -1017,13 +1030,7 @@ public class JobProcessor : BackgroundService, IAsyncDiagnostics
                 }
                 catch (OperationCanceledException) when (!stoppingToken.IsCancellationRequested)
                 {
-                    // RRF did not get the file because the link was reset or lost meanwhile, which aborts the job. When a client selects a file,
-                    // that abort wakes this loop up to deselect it. Here the loop was not waiting yet, so it goes on without waiting instead
-                    using (await LockAsync(stoppingToken))
-                    {
-                        Abort();
-                        _startPendingFile = true;
-                    }
+                    // An emergency stop or a controller reset invalidates the request before it is sent and aborts the newly selected file as well
                 }
             } while (!stoppingToken.IsCancellationRequested);
         }

@@ -12,12 +12,16 @@ chmod 755 /opt/dsf/plugins/DuetPiManagementPlugin
 # Reload the plugin manifest
 if [ -f /opt/dsf/plugins/DuetPiManagementPlugin/.start ]; then
         rm /opt/dsf/plugins/DuetPiManagementPlugin/.start
+
+        # The prerm stopped the plugin, which removed it from this list, and the live start below can lose against a DCS restart.
+        # dsf may put a symlink in place of the list at any time, so it is read and written with the rights of dsf
+        if ! setpriv --reuid=dsf --regid=dsf --clear-groups sed -e '1s/^\xEF\xBB\xBF//' /opt/dsf/conf/plugins.txt 2>/dev/null | grep -q -x -e "DuetPiManagementPlugin"; then
+                echo "DuetPiManagementPlugin" | setpriv --reuid=dsf --regid=dsf --clear-groups tee -a /opt/dsf/conf/plugins.txt > /dev/null
+        fi
+
         if (systemctl is-active -q duetcontrolserver && systemctl is-active -q duetpluginservice && systemctl is-active -q duetpluginservice-root); then
 				# Don't wait for the plugin manager to complete because it could result in a deadlock in case the installation was kicked off from DPS-root
                 /opt/dsf/bin/PluginManager -q reload DuetPiManagementPlugin && /opt/dsf/bin/PluginManager -q start DuetPiManagementPlugin &
-        else
-                # dsf may put a symlink in place of the list of plugins to start at any time, so it is written with the rights of dsf
-                echo "DuetPiManagementPlugin" | setpriv --reuid=dsf --regid=dsf --clear-groups tee -a /opt/dsf/conf/plugins.txt > /dev/null
         fi
 fi
 

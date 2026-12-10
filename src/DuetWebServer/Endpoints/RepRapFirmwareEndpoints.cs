@@ -258,10 +258,10 @@ public class RepRapFirmwareEndpoints
                     string partFile = resolvedPath + ".part";
                     try
                     {
-                        // Write .part file
                         uint computedCrc32 = 0;
                         await using (FileStream stream = new(partFile, FileMode.Create, FileAccess.ReadWrite))
                         {
+                            // Write .part file
                             await context.Request.Body.CopyToAsync(stream);
 
                             // Compute CRC32
@@ -281,20 +281,18 @@ public class RepRapFirmwareEndpoints
                             return Results.Text("{\"err\":1}", "application/json");
                         }
 
-                        // Move it into place
                         File.Move(partFile, resolvedPath, true);
-
-                        // Set last modified time if applicable
-                        if (!string.IsNullOrEmpty(time) && DateTime.TryParse(time, out DateTime lastModified))
-                        {
-                            File.SetLastWriteTime(resolvedPath, lastModified);
-                        }
                     }
                     catch
                     {
-                        // Delete the file on error
                         File.Delete(partFile);
                         throw;
+                    }
+
+                    // Set last modified time if applicable
+                    if (!string.IsNullOrEmpty(time) && DateTime.TryParse(time, out DateTime lastModified))
+                    {
+                        File.SetLastWriteTime(resolvedPath, lastModified);
                     }
 
                     _lastUploadSuccessful = true;

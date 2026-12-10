@@ -186,16 +186,20 @@ public sealed class PipelineStackItem
     /// <param name="code">Code to enqueue</param>
     public void WriteCode(Code code)
     {
+        // The code must be queued under the same lock as the busy flag, else the processor task may clear the flag
+        // in between because it finds the queue still empty, and a flush returns before the code has been processed.
+        // If the queue is full, it is not empty either, so the flag stays set while waiting for space outside the lock.
+        bool written;
         lock (this)
         {
             Busy = true;
-            if (PendingCodes.Writer.TryWrite(code))
-            {
-                return;
-            }
+            written = PendingCodes.Writer.TryWrite(code);
         }
-        _pipeline.ChannelProcessor.Logger.LogError("Pipeline failed to store code immediately so waiting synchronously for it to be added");
-        WriteCodeAsync(code, _lifetime.ApplicationStopping).AsTask().Wait();
+        if (!written)
+        {
+            _pipeline.ChannelProcessor.Logger.LogError("Pipeline failed to store code immediately so waiting synchronously for it to be added");
+            PendingCodes.Writer.WriteAsync(code, _lifetime.ApplicationStopping).AsTask().Wait();
+        }
     }
 
     /// <summary>
@@ -206,12 +210,17 @@ public sealed class PipelineStackItem
     /// <returns>Asynchronous task</returns>
     public ValueTask WriteCodeAsync(Code code, CancellationToken cancellationToken = default)
     {
-        // Set the busy flag and store the code in one step, else the processor may reset the flag in between because it does not see the code yet.
-        // If the channel is full, the code is queued as a waiting write, which the channel moves into its items when the processor reads one
+        // The code must be queued under the same lock as the busy flag, else the processor task may clear the flag
+        // in between because it finds the queue still empty, and a flush returns before the code has been processed.
+        // If the queue is full, it is not empty either, so the flag stays set while waiting for space outside the lock.
         lock (this)
         {
             Busy = true;
-            return PendingCodes.Writer.WriteAsync(code, cancellationToken);
+            if (PendingCodes.Writer.TryWrite(code))
+            {
+                return ValueTask.CompletedTask;
+            }
         }
+        return PendingCodes.Writer.WriteAsync(code, cancellationToken);
     }
 }
