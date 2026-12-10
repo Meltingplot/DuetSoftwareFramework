@@ -117,7 +117,7 @@ public sealed class SbcTriggerService(
 
     /// <summary>
     /// Register, update, or remove an SBC expression trigger from an M581.1 code.
-    /// Returns null if the trigger is deleted or the expression contains no SBC fields (so RRF can handle M581.1 itself),
+    /// Returns null if the trigger number is invalid, the trigger is deleted or the expression contains no SBC fields (so RRF can handle M581.1 itself),
     /// or a <see cref="Message"/> when the request was fully handled by this service.
     /// </summary>
     /// <param name="code">M581.1 code with T, P, and optional R and K parameters</param>
@@ -127,7 +127,8 @@ public sealed class SbcTriggerService(
     {
         if (!code.TryGetInt('T', out int triggerNumber) || triggerNumber < 0 || triggerNumber >= 32)
         {
-            return new Message(MessageType.Error, "T parameter must be between 0 and 31");
+            // RRF refuses a missing or invalid trigger number with its own error (GCodes3.cpp:417), and it has no more triggers than DSF
+            return null;
         }
 
         if (!code.TryGetParameter('P', out CodeParameter? pParam))
