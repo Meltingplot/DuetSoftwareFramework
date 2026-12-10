@@ -261,8 +261,8 @@ public static class Reader
                 result = header.FloatValue;
                 break;
             case DataType.FloatWithDigits:
-                // decimal cannot hold NaN, infinity or values beyond its range
-                result = (Math.Abs(header.FloatValue) < (float)decimal.MaxValue) ? Math.Round((decimal)header.FloatValue, numDigits, MidpointRounding.AwayFromZero) : header.FloatValue;
+                // decimal cannot hold NaN, infinity or values beyond its range, and Math.Round takes at most 28 decimals while the header has a byte for them
+                result = (Math.Abs(header.FloatValue) < (float)decimal.MaxValue) ? Math.Round((decimal)header.FloatValue, Math.Min(numDigits, 28), MidpointRounding.AwayFromZero) : header.FloatValue;
                 break;
             case DataType.ULong:
             case DataType.Bitmap64:
