@@ -75,6 +75,29 @@ internal sealed partial class FakeGCodes
     }
 
     /// <summary>
+    /// Report job.duration, which RRF reports as a live field only while a print is processed (PrintMonitor.cpp:72), from StartedPrint (GCodes.cpp:4120)
+    /// to StoppedPrint. DSF starts a file that M24 has started only once it is reported (MCodeHandler.CodeExecutedAsync). The fake does not leave out pauses
+    /// like PrintMonitor::GetPrintDuration (PrintMonitor.cpp:484-495). Called with every status update while <see cref="FakeFirmware.EmulatePrinting"/> is set
+    /// </summary>
+    public void UpdateDuration()
+    {
+        double? duration = IsPrinting ? Math.Floor(Stopwatch.GetElapsedTime(_printStartTimestamp).TotalSeconds) : null;
+        if (Model.GetNumber("job.duration") != duration || (duration is null && Model.HasValue("job.duration")))
+        {
+            // RRF always reports the job key, the fake creates it on first use
+            JsonNode? value = (duration is null) ? null : JsonValue.Create((int)duration.Value);
+            if (Model.HasValue("job"))
+            {
+                Model.SetLive("job.duration", value);
+            }
+            else
+            {
+                Model.Set("job.duration", value);
+            }
+        }
+    }
+
+    /// <summary>
     /// Whether a file is simulated, see GCodes::IsSimulating (simulationMode != off). Only M37 P sets it, see <see cref="SimulateFile"/>
     /// </summary>
     public bool IsSimulating { get; private set; }
