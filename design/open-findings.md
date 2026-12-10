@@ -1857,3 +1857,7 @@ DSF sync of upstream `v3.7-dev` 26818b28f..d85651270 (3.7.1 and the fixes after 
   - Upstream 08bd47fdc fixed the error at registration (`SbcTriggerService.cs:174-187`), so `SbcTriggerEvaluation.ErrorInExpressionIsReported` runs again. `ErrorInLaterEvaluationDisablesTheTrigger` stays Explicit with the new reason.
   - The CHX triggers use no SBC fields (`config/chx350-config/sys/config.g:214-291`), so RRF evaluates them.
   - Upstream report candidate. Open for Tim: whether the fork aligns the emergency stop case with RRF before upstream does.
+- **SU8 (low, fake firmware, open). The fake firmware keeps object model arrays in variables that RRF of this round refuses.**
+  - RRF #129 takes upstream 96f5d2956 (RRF 60f1f3306): an object model array whose elements are objects or arrays is refused with "Cannot assign a value of type 'object' or 'object model array' to an array element" (RRF `src/ObjectModel/Variable.cpp:138-170`), e.g. `global m = move.kinematics.forwardMatrix`.
+  - The fake cannot tell an object model array from an array built in an expression. It copies nested arrays and answers an object in an array with "Cannot assign a value of type 'object' to a variable" (`UnitTests/FakeFirmware/FakeExpressionEvaluator.cs:2360-2373`).
+  - No CHX macro and no DSF test assigns such an array (grep for `Matrix` assignments in `config/chx350-config` and `src/UnitTests`). Open: mark object model arrays in the fake, or keep the gap.
