@@ -1363,7 +1363,9 @@ public class MCodeHandler(
                             Message moduleResult = await moduleCode.ExecuteAsync(cancellationToken) ?? new Message();
                             if (moduleResult.Type == MessageType.Error)
                             {
-                                return moduleResult;
+                                // The error of the module code starts with M997 already (Executed stage, or RRF for its own codes), and the Executed stage adds it again for this code
+                                string prefix = moduleCode.ToShortString() + ": ";
+                                return moduleResult.Content.StartsWith(prefix, StringComparison.Ordinal) ? new Message(MessageType.Error, moduleResult.Content[prefix.Length..]) : moduleResult;
                             }
                         }
 

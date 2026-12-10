@@ -63,7 +63,7 @@ public class JobStoppedBeforeTheNextUpdate
 
     /// <summary>
     /// M37 without P only changes or reports the simulation mode (GCodes2.cpp:1551-1574), so a file selected with M23 is not started. RRF reports
-    /// no job.duration then, which the Executed handler waits for (MCodeHandler.cs:1624-1625)
+    /// no job.duration then, which the Executed handler waits for (MCodeHandler.cs:1626-1627)
     /// </summary>
     [TestCase("M37 S0")]
     [TestCase("M37")]

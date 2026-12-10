@@ -102,7 +102,7 @@ public class FirmwareUpdates
     }
 
     /// <summary>
-    /// A package upgrade stops DuetPiManagementPlugin halfway through, so M997 S2 is not an error while one is in progress (MCodeHandler.cs:1495-1508).
+    /// A package upgrade stops DuetPiManagementPlugin halfway through, so M997 S2 is not an error while one is in progress (MCodeHandler.cs:1497-1510).
     /// The flag is set by SetUpdateStatus (Commands/Generic/SetUpdateStatus.cs:21)
     /// </summary>
     [Test]
@@ -120,7 +120,7 @@ public class FirmwareUpdates
 
     /// <summary>
     /// DCS updates module 0 itself, and RRF updates the other modules given with it before that, as a combined M997 does in standalone mode
-    /// (MCodeHandler.cs:1346-1368). Without the firmware file the update of module 0 stops before anything is flashed, so the modules RRF got
+    /// (MCodeHandler.cs:1346-1370). Without the firmware file the update of module 0 stops before anything is flashed, so the modules RRF got
     /// are the only effect. They used to be dropped silently, the fork refused them since f2048aa54 and upstream 35d31a58f passes them on
     /// </summary>
     [TestCase("M997 S0:4", "M997 S4")]
@@ -138,8 +138,10 @@ public class FirmwareUpdates
     }
 
     /// <summary>
-    /// P names the file of exactly one module like in RRF (GCodes3.cpp:807), so the update stops before any module
+    /// A module that fails stops the update before module 0: module 2 is DSF, which DuetPiManagementPlugin updates, and P names the file of
+    /// exactly one module like in RRF (GCodes3.cpp:807)
     /// </summary>
+    [TestCase("M997 S0:2", "Error: M997: Cannot update DSF because DuetPiManagementPlugin is not started\n")]
     [TestCase("M997 S0:4 P\"custom.bin\"", "Error: M997: Filename can only be provided when updating exactly one module\n")]
     public async Task UpdateOfMainBoardWithFailingModule(string code, string error)
     {
