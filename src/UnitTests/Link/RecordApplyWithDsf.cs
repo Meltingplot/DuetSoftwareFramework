@@ -103,7 +103,7 @@ public class RecordApplyWithDsf
     public async Task ChannelIsFreeAfterAnAbortWhileDsfRunsACodePassedOn(FakeRrfModel model, bool free)
     {
         // AC-18, CE-25 (b), K13: today InvalidateChannel leaves a code that RRF passed on to DSF alone, so the buffer of its channel stays executing on
-        // the SBC until a result comes, and none comes when DSF cancels the code (Executed.cs:224-228). The routine of the apply ends it. DSF's abort of
+        // the SBC until a result comes, and none comes when DSF cancels the code (Executed.cs:223-227). The routine of the apply ends it. DSF's abort of
         // the channel does not cancel the code here (it runs in DSF's own pipeline, not in the buffers of the channel), so the test holds it in DSF
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         await using FakeFirmwareHost host = await FakeFirmwareHost.StartAsync(firmware => firmware.Model = model, configureServices: services =>

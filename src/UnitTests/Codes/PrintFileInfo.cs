@@ -16,8 +16,8 @@ namespace UnitTests.Codes;
 
 /// <summary>
 /// The information about a selected job file that DSF sends to RRF with SetPrintFileInfo. JobProcessor.SelectFileAsync parses the file
-/// (JobProcessor.cs:312), ApplyFileSelectionAsync copies the information into the object model and asks the link task to send it
-/// (JobProcessor.cs:360-367, LinkInterface.SetPrintFileInfo), and the link task writes it into its next transfer (LinkService.cs:404-411)
+/// (JobProcessor.cs:325), ApplyFileSelectionAsync copies the information into the object model and asks the link task to send it
+/// (JobProcessor.cs:373-380, LinkInterface.SetPrintFileInfo), and the link task writes it into its next transfer (LinkService.cs:404-411)
 /// </summary>
 [TestFixture]
 public class PrintFileInfo
@@ -161,7 +161,7 @@ public class PrintFileInfo
 
     /// <summary>
     /// File positions are 32-bit values in the SBC protocol and in RRF (CodeHeader.FilePosition, Writer.cs:103; FilePosition in RepRapFirmware.h:726).
-    /// RRF reports the position of a pause back (PrintPaused), and JobProcessor rewinds the file to it on resume (JobProcessor.cs:677-679), so in a
+    /// RRF reports the position of a pause back (PrintPaused), and JobProcessor rewinds the file to it on resume (JobProcessor.cs:690-692), so in a
     /// file of 4 GiB or more a pause past 4 GiB resumed near the start of the file. RRF does not take such files either (FAT32 only, FF_FS_EXFAT 0 in
     /// ffconf.h:244), and M560 refuses them (CodeStream.cs:636-640). The file is sparse, with valid codes where FileInfoParser reads
     /// </summary>

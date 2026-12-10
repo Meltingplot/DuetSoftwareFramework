@@ -48,21 +48,21 @@ public sealed record JobInvariantViolation(string Invariant, string Message)
 /// I2 (<see cref="AssertStepAsync"/>): within <see cref="Deadline"/>, DSF keeps the job paused (JobProcessor.IsPaused) if and only if RRF is paused.
 /// RRF counts as paused in the pause states paused and resuming, and as not paused in notPaused and pausing, because of the order of the SBC protocol
 /// at RRF 00da63feb: RRF reports PrintPaused only when pause.g has finished (GCodes4.cpp:584-611 set reportPause, :2033-2042 report it), which makes
-/// DSF pause (LinkService.cs:1017-1056, JobProcessor.cs:974-988); M24 sets resuming and runs resume.g (GCodes2.cpp:1227-1277), sets notPaused when
-/// that has finished (GCodes4.cpp:613-616, :748-751) and completes then, and DSF resumes in the Executed stage of the M24 (MCodeHandler.cs:1477-1515,
-/// JobProcessor.cs:993-1015). Cancelling is not paused: M0/M1/M2 has stopped the print in RRF (GCodes2.cpp:849-857) and DSF has cancelled the job, which
-/// resumes it (MCodeHandler.cs:128-132, JobProcessor.cs:1022-1038). With <see cref="FakeFirmware.EmulatePrinting"/> the pause state is
+/// DSF pause (LinkService.cs:1018-1057, JobProcessor.cs:987-1001); M24 sets resuming and runs resume.g (GCodes2.cpp:1227-1277), sets notPaused when
+/// that has finished (GCodes4.cpp:613-616, :748-751) and completes then, and DSF resumes in the Executed stage of the M24 (MCodeHandler.cs:1531-1569,
+/// JobProcessor.cs:1006-1028). Cancelling is not paused: M0/M1/M2 has stopped the print in RRF (GCodes2.cpp:849-857) and DSF has cancelled the job, which
+/// resumes it (MCodeHandler.cs:149-152, JobProcessor.cs:1150-1172). With <see cref="FakeFirmware.EmulatePrinting"/> the pause state is
 /// <see cref="FakeFirmware.PauseState"/>, otherwise state.status: paused is paused, held and resuming are refused because a feed hold reports them
 /// whatever the pause state is (held, and resuming on the way back to the held position, RepRap.cpp:1975-1978), and the others are not paused
 /// (RepRap.cpp:1963-1989).
 /// </para>
 /// <para>
-/// I3 (<see cref="AssertEndAsync(string)"/>): a job that DSF finished normally ("Finished job file", JobProcessor.cs:858) has had every G/M/T-code of
+/// I3 (<see cref="AssertEndAsync(string)"/>): a job that DSF finished normally ("Finished job file", JobProcessor.cs:871) has had every G/M/T-code of
 /// its file from the last rewind on executed by RRF after that rewind. The rewind is the entry "Job on File has been paused at byte N"
-/// (JobProcessor.cs:687) after the last "Starting file print" (JobProcessor.cs:797), the start of the file if there is none. A print that chained to
-/// another file with M32 runs that file from the hand-over "Finished job file, the print goes on with {File}" (JobProcessor.cs:1018) on, so for it the
+/// (JobProcessor.cs:700) after the last "Starting file print" (JobProcessor.cs:810), the start of the file if there is none. A print that chained to
+/// another file with M32 runs that file from the hand-over "Finished job file, the print goes on with {File}" (JobProcessor.cs:1031) on, so for it the
 /// hand-over takes the place of the start, because both files have codes at the same positions. When RRF reported a
-/// position that DSF must take (LinkService.cs:1040-1043), the rewind must be at that position. Codes of the File channel count when they carry a file
+/// position that DSF must take (LinkService.cs:1041-1044), the rewind must be at that position. Codes of the File channel count when they carry a file
 /// position and do not come from a macro, compared by file position. Meta keywords of the file do not count, DSF runs them itself
 /// (Codes/Handlers/KeywordHandler.cs, Files/CodeFile.cs:504-651). A G/M/T-code inside an if, elif, else or while block from the rewind on is refused,
 /// because whether DSF sends it depends on the condition (Files/CodeFile.cs:504, Files/CodeBlock.cs:78); such codes before the rewind do not matter.
@@ -182,7 +182,7 @@ public sealed class JobInvariants
     /// <summary>
     /// Check at the end of a test whose job a stop code (M0, M1 or M2) of the job file or of a macro the job runs has ended: I4 and I5 with no job
     /// selected in DSF and, with <see cref="FakeFirmware.EmulatePrinting"/>, no print in RRF, DSF finished the job normally ("Finished job file",
-    /// JobProcessor.cs:858, because Cancel marks only a paused or held job as cancelled, JobProcessor.cs:1033), and I3 up to the stop: every code of
+    /// JobProcessor.cs:871, because Cancel marks only a paused or held job as cancelled, JobProcessor.cs:1040), and I3 up to the stop: every code of
     /// the file up to the stop has been executed by RRF and none after it has reached RRF
     /// </summary>
     /// <param name="jobFile">Job file, relative to the gcodes directory</param>
@@ -325,8 +325,8 @@ public sealed class JobInvariants
     /// <summary>
     /// Check I3, I4 and I5 at the end of a test whose job chained to another file with M32 and whose print then finished normally: I3 for the job file
     /// up to the M32 as for a stop code (<see cref="CheckEndStoppedByCodeAsync"/>) until DSF went on with the chained file ("Finished job file, the print
-    /// goes on with {File}", JobProcessor.cs:1018), and I3 for the chained file from there on (<see cref="CheckEndAsync"/>). DSF cancels the rest of the
-    /// job file when it selects the chained file (JobProcessor.cs:331-341), as RRF replaces the print file in standalone mode (GCodes.cpp:4075-4076)
+    /// goes on with {File}", JobProcessor.cs:1031), and I3 for the chained file from there on (<see cref="CheckEndAsync"/>). DSF cancels the rest of the
+    /// job file when it selects the chained file (JobProcessor.cs:344-354), as RRF replaces the print file in standalone mode (GCodes.cpp:4075-4076)
     /// </summary>
     /// <param name="jobFile">Job file, relative to the gcodes directory</param>
     /// <param name="chainPosition">Byte of the M32 in the job file</param>

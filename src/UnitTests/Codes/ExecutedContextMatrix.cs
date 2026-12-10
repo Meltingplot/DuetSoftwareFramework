@@ -21,7 +21,7 @@ using Code = DuetControlServer.Commands.Code;
 namespace UnitTests.Codes;
 
 /// <summary>
-/// U5 of design/job-path-regression-plan.md: every M-code with a case in MCodeHandler.CodeExecutedAsync (MCodeHandler.cs:1467-1606) in every origin
+/// U5 of design/job-path-regression-plan.md: every M-code with a case in MCodeHandler.CodeExecutedAsync (MCodeHandler.cs:1521-1662) in every origin
 /// and every nesting. RRF has executed the code when the Executed stage runs, so the step that DSF owes for it must happen, or the code must fail
 /// visibly. "RRF did it, DSF silently not" is the class of ST1 (M24 in a macro with M99 right after it) and ST2 (a pause while the job waits to be
 /// resumed).
@@ -149,7 +149,7 @@ public class ExecutedContextMatrix
         }
         if (code == "M606" && origin != Origin.JobFile)
         {
-            return "M606 S1 from a channel other than File is a warning in RRF (GCodes5.cpp:213-217), and the Executed handler returns for a result that is not a success (MCodeHandler.cs:1469)";
+            return "M606 S1 from a channel other than File is a warning in RRF (GCodes5.cpp:213-217), and the Executed handler returns for a result that is not a success (MCodeHandler.cs:1523)";
         }
         if (code == "M24" && origin == Origin.JobFile)
         {
@@ -177,7 +177,7 @@ public class ExecutedContextMatrix
     {
         if (code is "M260" or "M261" && HasM99(origin))
         {
-            return "TK3: the M99 right after M260/M261 V cancels the macro token while the Executed handler waits for the lock of the macro file, so the variable is not recorded (MCodeHandler.cs:1553-1563); the cell fails at random, depending on who holds the lock";
+            return "TK3: the M99 right after M260/M261 V cancels the macro token while the Executed handler waits for the lock of the macro file, so the variable is not recorded (MCodeHandler.cs:1607-1617); the cell fails at random, depending on who holds the lock";
         }
         return null;
     }
@@ -369,7 +369,7 @@ public class ExecutedContextMatrix
         // Read two bytes into a new variable (wiki Gcodes.md:3638-3665, :3775-3784)
         "M260" => "M260 A5 R2 V\"rx\"",
         "M261" => "M261 A5 B2 V\"rx\"",
-        // R1 makes DSF pass the query to RRF (MCodeHandler.cs:859-863)
+        // R1 makes DSF pass the query to RRF (MCodeHandler.cs:866-870)
         "M409" => "M409 K\"move\" R1 I1",
         "M596" => "M596 P1",
         "M606" => "M606 S1",
@@ -443,7 +443,7 @@ public class ExecutedContextMatrix
         switch (code)
         {
             case "M121":
-                // Two motion systems in use, as after M596 P1, so that the handler waits for a full update (MCodeHandler.cs:1528-1537).
+                // Two motion systems in use, as after M596 P1, so that the handler waits for a full update (MCodeHandler.cs:1582-1591).
                 // RRF passes M121 to DSF only then (GCodes2.cpp:769)
                 Firmware.ObjectModel.Set("move.motionSystems", JsonNode.Parse("[{},{}]"));
                 await Host.Model.WaitForFullUpdateAsync();
@@ -460,7 +460,7 @@ public class ExecutedContextMatrix
 
             case "M409":
                 // RRF at the pin answers M409 I1 from DSF without content (GCodes2.cpp:3365-3376). The handler clears the content that an older firmware
-                // sends (MCodeHandler.cs:1566-1572), so the fake firmware plays that firmware here
+                // sends (MCodeHandler.cs:1620-1628), so the fake firmware plays that firmware here
                 Firmware.OnCode("M409", item => item.HasParameter('I') ? FakeReply.Ok("{\"key\":\"move\",\"flags\":\"\",\"result\":{}}") : null);
                 break;
         }

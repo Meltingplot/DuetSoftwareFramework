@@ -56,7 +56,7 @@ public class J5J6MacrosOnOtherChannels : ChxJobScenario
 
     /// <summary>
     /// J6, trigger8.g:34-35, self-test/tick.g:56-59: the machine tick starts the self-test flow on the HTTP channel with M98.1 S0 W500 (DSF,
-    /// MCodeHandler.cs:648-720). tick.g does so only on an idle machine (tick.g:36, :48), so in a job it never runs; the scenario runs the call without
+    /// MCodeHandler.cs:655-727). tick.g does so only on an idle machine (tick.g:36, :48), so in a job it never runs; the scenario runs the call without
     /// that gate to show what the channel switch does to a running job. The flow refuses to run during a job (macros/meltingplot/maintenance/self-test,
     /// "a print job is running"), M98.1 reports that it started it (result 0, no warning of :59), and the job runs to its end
     /// </summary>

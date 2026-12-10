@@ -23,11 +23,11 @@ namespace UnitTests.Codes;
 /// latest frame of the M25's channel to pausing1 (GCodes.cpp:1243-1410). The state machine advances that frame to pausing2 and runs pause.g in a new
 /// frame on top of it (GCodes4.cpp:558-567). When pause.g has ended, pausing2 sets paused and reportPause (GCodes4.cpp:584-600, eventPausing2 at
 /// :602-611), and only then does the SBC task send PrintPaused (GCodes4.cpp:2032-2043, SbcInterface.cpp:1813-1819), which makes DSF pause the job and
-/// rewind it to the reported position (LinkService.cs:1017-1056, JobProcessor.cs:974-988).
+/// rewind it to the reported position (LinkService.cs:1018-1057, JobProcessor.cs:987-1001).
 /// </para>
 /// <para>
 /// DSF aborts all files of the channel when pause.g, or a macro it calls, runs <c>abort</c> (KeywordHandler.cs:168-171) or fails in a meta command or a
-/// move on DSF's internal processing stage (ProcessInternally.cs:38-53), and tells RRF with InvalidateChannel (LinkInterface.cs:564-570,
+/// move on DSF's internal processing stage (ProcessInternally.cs:38-53), and tells RRF with InvalidateChannel (LinkInterface.cs:565-571,
 /// Link/Channel/Processor.cs:954-1020, :1097-1110). RRF then runs PauseSequenceAborted, AbortStateMachine and AbortFile(true) on the channel
 /// (SbcInterface.cpp:1984-1998). AbortFile pops every file frame but the base one (GCodeBuffer.cpp:1207-1225). So:
 /// </para>
@@ -277,7 +277,7 @@ public class PauseSequenceAborted
     }
 
     /// <summary>
-    /// M0 from Telnet cancels the paused job (MCodeHandler.cs:94-135)
+    /// M0 from Telnet cancels the paused job (MCodeHandler.cs:106-163)
     /// </summary>
     private async Task CancelAsync()
     {
@@ -366,7 +366,7 @@ public class PauseSequenceAborted
 
     /// <summary>
     /// PA1, M0 after the aborted pause. Without the fix DSF does not see the job paused and refuses M0 from a channel other than File with "Pause the
-    /// print before attempting to cancel it", because RRF reports paused and not held (MCodeHandler.cs:111-121). DWC's cancel button sends M0 (DWC
+    /// print before attempting to cancel it", because RRF reports paused and not held (MCodeHandler.cs:128-138). DWC's cancel button sends M0 (DWC
     /// JobControlPanel.vue:32)
     /// </summary>
     [Test]

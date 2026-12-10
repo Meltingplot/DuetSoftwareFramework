@@ -19,9 +19,9 @@ namespace UnitTests.Codes;
 /// </summary>
 /// <remarks>
 /// <para>
-/// JobProcessor.Pause cancels the cancellation token source of the job and creates a new one (JobProcessor.cs:964-966). The print task takes the new
-/// token when it sees the pause before it reads the next code (JobProcessor.cs:495-497), rewinds the file and waits to be resumed
-/// (JobProcessor.cs:697). A second Pause while it waits cancels that token, too. After the resume the task read the rest of the file with it: every
+/// JobProcessor.Pause cancels the cancellation token source of the job and creates a new one (JobProcessor.cs:977-979). The print task takes the new
+/// token when it sees the pause before it reads the next code (JobProcessor.cs:508-510), rewinds the file and waits to be resumed
+/// (JobProcessor.cs:710). A second Pause while it waits cancels that token, too. After the resume the task read the rest of the file with it: every
 /// code was cancelled before it reached RRF, the task got to the end of the file and finished the job.
 /// </para>
 /// <para>
@@ -88,7 +88,7 @@ public class PauseWhileWaitingForResume
         Assert.That(await Host.ExecuteAsync("M32 \"job.g\""), Is.EqualTo("\n"));
         Assert.That(Host.Firmware.WaitUntil(firmware => firmware.GetExecutedCodes(CodeChannel.File).Any(code => code.Text == "G4 P1"), FakeFirmwareHost.DefaultTimeout), Is.True);
 
-        // Pause as RRF reports it (LinkService.cs:1037-1044) and let the task rewind and wait
+        // Pause as RRF reports it (LinkService.cs:1038-1045) and let the task rewind and wait
         using (Jobs.Lock())
         {
             Jobs.Pause(pausePosition, null, PrintPausedReason.User);

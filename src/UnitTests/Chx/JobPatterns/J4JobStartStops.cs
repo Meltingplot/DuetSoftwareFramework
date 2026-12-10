@@ -14,7 +14,7 @@ namespace UnitTests.Chx.JobPatterns;
 /// J4 of design/job-path-regression-plan.md: start.g and print/prepare.g stop the start of the job with M0 or M2 and return with M99. A stop code on
 /// the File channel, also from a macro of the job, stops the print with a normal completion (GCodes2.cpp:818-833 at RRF 00da63feb): RRF deletes
 /// resurrect.g through DSF and runs stop.g in the stopping state of File (GCodes.cpp:5113-5121, GCodes4.cpp:836-857). DSF cancels the job file when it
-/// handles the stop code (MCodeHandler.cs:94-139) and finishes the job normally (JobProcessor.cs:1033, :858)
+/// handles the stop code (MCodeHandler.cs:106-163) and finishes the job normally (JobProcessor.cs:1040, :858)
 /// </summary>
 /// <remarks>
 /// <para>
@@ -87,7 +87,7 @@ public class J4JobStartStops : ChxJobScenario
     /// The lab check of JP1 on 2026-11-30: the whole start.g of the pin refuses the job at :56-60 after a failed quick self-test, and stop.g runs as a
     /// macro of the M0 on top of start.g, the M99 ends start.g and the job ends. By then the reader of start.g may have read ahead to the if of :78. Its
     /// flush (CodeFile.cs:544) waits for the channel lock in the Firmware stage (Pipelines/Firmware.cs:35-38, LinkInterface.cs:283-291) while the abort
-    /// request of the M99 pops start.g under that lock (LinkService.cs:999-1005), and then logs <see cref="FlushFallbackWarning"/> (Processor.cs:761).
+    /// request of the M99 pops start.g under that lock (LinkService.cs:1000-1006), and then logs <see cref="FlushFallbackWarning"/> (Processor.cs:761).
     /// The printer logged it in each of its six runs, the fake firmware only now and then. It is harmless: the flush falls back to the base level and
     /// the reader returns null for the aborted file (CodeFile.cs:544), so it is the one warning this case allows
     /// </summary>

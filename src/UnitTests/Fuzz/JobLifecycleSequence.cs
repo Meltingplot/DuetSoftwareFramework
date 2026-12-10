@@ -135,7 +135,7 @@ public enum JobLineKind
 
     /// <summary>
     /// M32 of a second file with a move, a gate and a move, which the print goes on with instead of the rest of the job file: DSF cancels the rest when
-    /// it selects the second file (JobProcessor.cs:331-341), as RRF replaces the print file in standalone mode (GCodes.cpp:4075-4076). The gate of the
+    /// it selects the second file (JobProcessor.cs:344-354), as RRF replaces the print file in standalone mode (GCodes.cpp:4075-4076). The gate of the
     /// second file comes after every gate of the job file
     /// </summary>
     Chain

@@ -34,7 +34,7 @@ namespace UnitTests.Chx;
 /// </para>
 /// <para>
 /// Each error must run filament-error.g while the job is processing, pause.g and the recovery while it is pausing, resume.g while it is resuming and
-/// end in processing again, with filament-error.g aborted by its M99 after the M24 (ST1, MCodeHandler.cs:1477-1500). The second error comes 48 mm of
+/// end in processing again, with filament-error.g aborted by its M99 after the M24 (ST1, MCodeHandler.cs:1531-1554). The second error comes 48 mm of
 /// filament after the first resume, so filament-error.g counts it as the first relapse (N124-N126) and recovers once more.
 /// </para>
 /// <para>

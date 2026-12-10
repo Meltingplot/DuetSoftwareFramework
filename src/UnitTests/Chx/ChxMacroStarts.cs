@@ -336,7 +336,7 @@ public sealed class ChxMacroStart
                 return reply + "job ended before the pause";
             }
             // The M25 reply comes before the PrintPaused request in the same transfer, and DSF refuses M0 from HTTP until its job is paused
-            // (MCodeHandler.cs:102-121), so wait for the pause in RRF and in DSF as JobFiles.CancelPausedJob does
+            // (MCodeHandler.cs:128-138), so wait for the pause in RRF and in DSF as JobFiles.CancelPausedJob does
             reply += await run.CodeAsync("M25");
             JobProcessor jobs = run.Host.Services.GetRequiredService<JobProcessor>();
             await run.WaitForAsync(() => firmware.PauseState == FakePauseState.Paused && jobs.IsPaused || run.JobEnded);

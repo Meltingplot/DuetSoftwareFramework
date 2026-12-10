@@ -118,7 +118,7 @@ public class JobProcessorFailures
     }
 
     /// <summary>
-    /// Pause the job like LinkService.HandlePrintPaused does when RRF reports a pause (LinkService.cs:1037-1043).
+    /// Pause the job like LinkService.HandlePrintPaused does when RRF reports a pause (LinkService.cs:1038-1044).
     /// The fake firmware does not pause prints itself (FakeFirmware.ReadPrintPaused)
     /// </summary>
     private void Pause(long filePosition)
@@ -209,7 +209,7 @@ public class JobProcessorFailures
     public async Task RewindDoesNotHoldTheJobLockWhileItsVariableRequestsAreAnswered()
     {
         // The link task takes the job lock in its packet handling (Processor.FilesAborted, Processor.cs:904 and :943; LinkService.HandlePrintPaused,
-        // LinkService.cs:1038) before it writes the variable requests and reads their answers (LinkService.cs:436-447, :585-612). A rewind that waits
+        // LinkService.cs:1039) before it writes the variable requests and reads their answers (LinkService.cs:437-448, :585-612). A rewind that waits
         // for its variable requests while it holds the job lock stops the link for good when RRF reports an abort or a pause meanwhile. Here the link
         // is held while RRF has yet to answer the request, and the test takes the job lock the way the link task does
         await StartAsync(bufferedPrintCodes: 1);
@@ -227,7 +227,7 @@ public class JobProcessorFailures
         Assert.That(await Task.WhenAny(jobLock, Task.Delay(FakeFirmwareHost.DefaultTimeout)), Is.SameAs(jobLock), "The rewind holds the job lock while it waits for RRF");
 
         // Resume before RRF has answered. The codes read after the rewind must not reach RRF before the variable they use exists again: DSF writes
-        // the codes and evaluations of a transfer before its variable requests (LinkService.cs:487 and :585), so the job reads on only when they are done
+        // the codes and evaluations of a transfer before its variable requests (LinkService.cs:488 and :585), so the job reads on only when they are done
         using (Jobs.Lock())
         {
             Jobs.Resume();

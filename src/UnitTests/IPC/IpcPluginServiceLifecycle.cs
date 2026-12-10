@@ -78,7 +78,7 @@ public class IpcPluginServiceLifecycle
     [Test]
     public async Task RootPluginNeedsTheRootService()
     {
-        // A plugin with SuperUser is started by the root plugin service (StartPlugin.cs: rootPlugin), which refuses while it is not there (PluginService.cs:109-116).
+        // A plugin with SuperUser is started by the root plugin service (StartPlugin.cs: rootPlugin), which refuses while it is not there (PluginService.cs:134-141).
         // Root plugins need root plugin support for that
         DuetControlServer.Settings settings = _host.Services.GetRequiredService<IOptions<DuetControlServer.Settings>>().Value;
         settings.RootPluginSupport = true;
@@ -111,7 +111,7 @@ public class IpcPluginServiceLifecycle
     [Test]
     public async Task SecondRootServiceIsRefusedWhileTheFirstIsAlive()
     {
-        // PluginService.cs:195-203
+        // PluginService.cs:220-228
         await using FakePluginService first = await FakePluginService.StartAsync(_host, asRoot: true);
         InvalidOperationException e = (await Assert.ThrowsAsync<InvalidOperationException>(async () => await FakePluginService.StartAsync(_host, asRoot: true)))!;
         Assert.That(e.Message, Is.EqualTo("Plugin service (root) is already connected"));
@@ -143,7 +143,7 @@ public class IpcPluginServiceLifecycle
     [Test]
     public async Task PluginServiceIsRefusedWithoutPluginSupport()
     {
-        // PluginService.cs:182-185
+        // PluginService.cs:207-210
         await using FakeFirmwareHost host = await FakeFirmwareHost.StartAsync(configureSettings: settings => settings.PluginSupport = false, ipc: true);
         NotSupportedException e = (await Assert.ThrowsAsync<NotSupportedException>(async () => await FakePluginService.StartAsync(host)))!;
         Assert.That(e.Message, Is.EqualTo("Plugin support has been disabled"));
@@ -172,7 +172,7 @@ public class IpcPluginServiceLifecycle
     [Test]
     public async Task CommandDoesNotHangWhenThePluginServiceDiesWhileRunningIt()
     {
-        // The receive of the response fails with a SocketException, which is passed on to the waiting command (PluginService.cs:269-280)
+        // The receive of the response fails with a SocketException, which is passed on to the waiting command (PluginService.cs:294-305)
         using CommandConnection connection = await ConnectAsync();
         await AddPluginAsync("Crashing");
         await using FakePluginService service = await FakePluginService.StartAsync(_host);
@@ -189,7 +189,7 @@ public class IpcPluginServiceLifecycle
     }
 
     /// <summary>
-    /// PluginService.ProcessAsync passes the SocketException of the lost plugin service connection to the waiting command (PluginService.cs:269-280,
+    /// PluginService.ProcessAsync passes the SocketException of the lost plugin service connection to the waiting command (PluginService.cs:294-305,
     /// "Unexpected exception"), but Command.ProcessAsync takes every SocketException for the loss of its own client connection (Command.cs:126-130,
     /// "Connection has been terminated") and closes it without a response. The client should get the error like for any other failed command
     /// and keep its connection
@@ -219,7 +219,7 @@ public class IpcPluginServiceLifecycle
     public async Task PendingRequestsAreCancelledWhenThePluginServiceUnregisters()
     {
         // The processor forwards one request at a time. When it ends, the request in flight fails with its cancellation and the queued ones
-        // are cancelled (PluginService.cs:282-286, 326-330), so both clients get a response
+        // are cancelled (PluginService.cs:307-311, 326-330), so both clients get a response
         using CommandConnection starter = await ConnectAsync();
         using CommandConnection notifier = await ConnectAsync();
         await AddPluginAsync("Slow");

@@ -198,7 +198,7 @@ public class PauseBeforeJobStart
 
     /// <summary>
     /// M0 from another channel cancels the paused print (GCodes2.cpp:835-862). DSF accepts it only while it has the job paused or RRF holds it
-    /// (MCodeHandler.cs:111-121), so it refused M0 with "Pause the print before attempting to cancel it" while it printed the job that RRF had paused
+    /// (MCodeHandler.cs:128-138), so it refused M0 with "Pause the print before attempting to cancel it" while it printed the job that RRF had paused
     /// </summary>
     [Test]
     public async Task M0CancelsTheJob()

@@ -155,7 +155,7 @@ public class MetaExpressions
     [Test]
     public async Task FileExistsFollowsSystemDirectory()
     {
-        // A relative name is looked for in the system directory that M505 set (MCodeHandler.cs:995-1010)
+        // A relative name is looked for in the system directory that M505 set (MCodeHandler.cs:1002-1017)
         WriteFile("sys/a.g", "G1 X1\n");
         WriteFile("sys/custom/c.g", "G1 X1\n");
         Assert.That(await _host.ExecuteAsync("M505 P\"0:/sys/custom\""), Is.EqualTo("\n"));

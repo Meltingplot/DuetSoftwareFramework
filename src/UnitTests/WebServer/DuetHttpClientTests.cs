@@ -249,7 +249,7 @@ public class DuetHttpClientTests : WebServerFixture
         options.ObserveMessages = true;
         await using DuetHttpSession session = CreatePollSession(options);
 
-        // limits, then the frequently changing values and every key whose sequence number changed (PollConnector.cs:285-419)
+        // limits, then the frequently changing values and every key whose sequence number changed (PollConnector.cs:292-433)
         await session.WaitForModelUpdateAsync().WaitAsync(FakeFirmwareHost.DefaultTimeout);
         await WaitUntilAsync(() =>
         {
@@ -261,14 +261,14 @@ public class DuetHttpClientTests : WebServerFixture
         Dcs.Firmware.ObjectModel.Set("state.upTime", 4321);
         await WaitUntilAsync(() => { lock (session.Model) { return session.Model.State.UpTime == 4321; } }, "The model was not updated");
 
-        // A new seqs.reply makes it fetch rr_reply, and unclaimed replies become messages (PollConnector.cs:824-882)
+        // A new seqs.reply makes it fetch rr_reply, and unclaimed replies become messages (PollConnector.cs:847-905)
         Dcs.Firmware.SendMessage(DuetControlServer.Link.Protocol.Shared.MessageTypeFlags.GenericMessage, "poll message\n");
         await WaitUntilAsync(() => { lock (session.Model) { return session.Model.Messages.Any(m => m.Content.Contains("poll message")); } }, "The reply was not fetched");
     }
 
     /// <summary>
     /// PollConnector fetches a key in full only if its sequence number is greater than the last one it knows, which starts at 0
-    /// (PollConnector.cs:320-330). RRF starts all sequence numbers at 0 (RepRap.cpp:450) and increments e.g. directoriesSeq only when a
+    /// (PollConnector.cs:325-335). RRF starts all sequence numbers at 0 (RepRap.cpp:450) and increments e.g. directoriesSeq only when a
     /// folder is configured (Platform.cpp:3976), so keys that never change are never loaded; the root query with flag f has only the live
     /// fields. The connector of DWC queries every key once after connecting (@duet3d/connectors PollConnector.js, doUpdate)
     /// </summary>
@@ -290,7 +290,7 @@ public class DuetHttpClientTests : WebServerFixture
         await using DuetHttpSession session = CreatePollSession(Options(observe: false));
         await CheckFilesAsync(session);
 
-        // rr_ errors become exceptions (PollConnector.cs:958-961, 1008-1011, 1092-1095, 1139-1142, 1209-1212)
+        // rr_ errors become exceptions (PollConnector.cs:981-984, 1008-1011, 1092-1095, 1139-1142, 1209-1212)
         Assert.That(async () => await session.DownloadAsync("0:/sys/missing.txt"), Throws.InstanceOf<FileNotFoundException>());
         Assert.That(async () => await session.DeleteAsync("0:/sys/missing.txt"), Throws.InstanceOf<FileNotFoundException>());
         Assert.That(async () => await session.MoveAsync("0:/sys/missing.txt", "0:/sys/other.txt"), Throws.InstanceOf<FileNotFoundException>());
@@ -311,7 +311,7 @@ public class DuetHttpClientTests : WebServerFixture
         DuetHttpSession session = CreatePollSession(Options("poll-secret", observe: false));
         Assert.That((await session.GetFileListAsync("0:/")).Any(item => item.IsDirectory && item.Filename == "sys"), Is.True);
 
-        // DisposeAsync sends rr_disconnect, which removes that IP session (PollConnector.cs:666-680)
+        // DisposeAsync sends rr_disconnect, which removes that IP session (PollConnector.cs:689-703)
         int sessions = (await GetUserSessionsAsync()).Length;
         await session.DisposeAsync();
         Assert.That(await GetUserSessionsAsync(), Has.Length.EqualTo(sessions - 1));
@@ -343,7 +343,7 @@ public class DuetHttpClientTests : WebServerFixture
         try
         {
             // The job values are live, so the root query with flag f has them (Job.cs, LiveAttribute, Filter.cs:77). The connector derives
-            // the layers from layer changes (PollConnector.cs:521-630)
+            // the layers from layer changes (PollConnector.cs:544-653)
             await SetJobAsync(duration: 10, warmUp: 2, layer: 1, filePosition: 100, rawExtrusion: 1F);
             await WaitUntilAsync(() => { lock (session.Model) { return session.Model.Job.Layer == 1; } }, "The first layer was not seen");
             await SetJobAsync(duration: 30, warmUp: 2, layer: 3, filePosition: 500, rawExtrusion: 5F);
@@ -387,7 +387,7 @@ public class DuetHttpClientTests : WebServerFixture
     [Test]
     public async Task PollQueriesManyAxesInChunks()
     {
-        // move.axes is queried on its own if there are at least limits.reportedAxes or 9 axes (PollConnector.cs:382-401)
+        // move.axes is queried on its own if there are at least limits.reportedAxes or 9 axes (PollConnector.cs:405-424)
         System.Text.Json.Nodes.JsonArray axes = [];
         foreach (char letter in "XYZUVWABCD")
         {

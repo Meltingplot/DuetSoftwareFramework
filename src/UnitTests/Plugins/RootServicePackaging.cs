@@ -12,7 +12,7 @@ using File = System.IO.File;
 
 /// <summary>
 /// What the packages leave below /opt/dsf for the root plugin service (duetpluginservice-root.service has no User=). As root it runs the commands configured in
-/// /opt/dsf/conf/plugins.json (InstallPlugin.cs:58-70, :364-433, InstallSystemPackage.cs:103-149, UninstallSystemPackage.cs:32-33,
+/// /opt/dsf/conf/plugins.json (InstallPlugin.cs:58-65, :468-513, InstallSystemPackage.cs:103-149, UninstallSystemPackage.cs:32-33,
 /// AppArmorPermissionManager.cs:171, :194), writes and loads AppArmor profiles made from /opt/dsf/conf/apparmor.conf (AppArmorPermissionManager.cs:42-171),
 /// and runs on the files in /opt/dsf/bin. The dsf user, and everything that runs as dsf, must be able to change none of it, else it makes root run its code.
 /// The Debian maintainer scripts and the RPM scriptlets run with /bin/sh against a tree in a temporary directory: /opt/dsf in the scripts is replaced by
@@ -524,7 +524,7 @@ public class RootServicePackaging
     }
 
     /// <summary>
-    /// The root service, and every program it starts without a working directory of its own (InstallPlugin.cs:62, :374-384, :411-423,
+    /// The root service, and every program it starts without a working directory of its own (InstallPlugin.cs:63, :478-488, :508-512, :542-554,
     /// AppArmorPermissionManager.cs:171, :194), run in the WorkingDirectory of duetpluginservice-root.service. Host.CreateDefaultBuilder (Program.cs:42) uses
     /// that directory as content root and reads its appsettings.json as configuration before plugins.json, so a setting that plugins.json leaves out comes from
     /// there, e.g. SystemdRunCommand or another entry of InstallPackageEnvironment. pipInstall2.py runs python -m venv and python -m pip (pipInstall2.py:435,

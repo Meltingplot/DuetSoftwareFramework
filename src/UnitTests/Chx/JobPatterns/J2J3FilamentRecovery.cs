@@ -61,7 +61,7 @@ public class J2J3FilamentRecovery : ChxJobScenario
 
     /// <summary>
     /// J3: while pause.g runs the recovery RRF is pausing. The operator's M24 is ignored (GCodes2.cpp:1243-1246 at RRF 00da63feb) and DSF does not resume
-    /// the job that it does not have paused yet (MCodeHandler.cs:1477-1500, JobProcessor.cs:993-1015). The operator's M25 is refused with "Printing is
+    /// the job that it does not have paused yet (MCodeHandler.cs:1531-1554, JobProcessor.cs:1006-1028). The operator's M25 is refused with "Printing is
     /// already paused!" (GCodes2.cpp:1373-1377). The recovery passes, filament-error.g resumes with M24 and M99 and the job runs to its end
     /// </summary>
     [Test]

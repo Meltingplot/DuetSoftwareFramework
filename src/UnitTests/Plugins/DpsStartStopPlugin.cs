@@ -485,7 +485,7 @@ public class DpsStartStopPlugin : DpsTestBase
     [Test]
     public async Task ServiceStopStopsThePlugins()
     {
-        // PluginService.StopAsync stops every plugin with a process (PluginService.cs:125-143)
+        // PluginService.StopAsync stops every plugin with a process (PluginService.cs:144-162)
         await StartDpsAsync(register: false);
         await AddPluginAsync("First", "exec sleep 30");
         await AddPluginAsync("Second", "exec sleep 30");

@@ -46,7 +46,7 @@ public class DpsServiceConnection : DpsTestBase
     public async Task ServiceRegistersAsPluginServiceOfDcs()
     {
         // CommandService.StartAsync connects in PluginService mode (CommandService.cs:19-38, PluginServiceConnection.cs:30-34), DCS registers it
-        // (DuetControlServer/IPC/Processors/PluginService.cs:191-215)
+        // (DuetControlServer/IPC/Processors/PluginService.cs:216-240)
         await StartDpsAsync();
         Assert.That(DcsPluginService.IsConnected(false), Is.True);
         Assert.That(DcsPluginService.IsConnected(true), Is.False);

@@ -1290,7 +1290,7 @@ internal sealed partial class FakeGCodes
     /// End of the resume, see resuming3 (GCodes4.cpp:697-753) and MovementState::ResumeAfterPause (RawMove.cpp:334-343): the virtual extruder position
     /// comes back from the pause restore point. The feed rate of the print file comes back only if File is executing a code (GCodes4.cpp:711-723,
     /// SUPPORT_ASYNC_MOVES is set for the MB6HC, Pins_Duet3_MB6HC.h:88); in SBC mode File is usually idle then, because DSF resumes the job only after
-    /// RRF has executed the M24 (MCodeHandler.cs:1476-1500). Not emulated: firstCommandAfterRestart for a pause in a macro and the restart of File from
+    /// RRF has executed the M24 (MCodeHandler.cs:1530-1554). Not emulated: firstCommandAfterRestart for a pause in a macro and the restart of File from
     /// the earliest file offset
     /// </summary>
     private void ResumeAfterPause()

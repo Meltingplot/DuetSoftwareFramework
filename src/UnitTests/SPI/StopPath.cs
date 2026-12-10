@@ -27,9 +27,9 @@ namespace UnitTests.SPI;
 /// </summary>
 /// <remarks>
 /// The emergency stop takes the path of M112: SimpleCode marks M112 as prioritized (SimpleCode.cs:113-119), MCodeHandler calls
-/// LinkInterface.EmergencyStopAsync (MCodeHandler.cs:751-774), which sets FirmwareHaltRequest (LinkInterface.cs:340-351), the transfer thread
+/// LinkInterface.EmergencyStopAsync (MCodeHandler.cs:758-781), which sets FirmwareHaltRequest (LinkInterface.cs:340-351), the transfer thread
 /// writes the EmergencyStop request into its next transfer (LinkService.cs:324-335) and completes the request once the transfer that carried it is
-/// done and the data RRF sent with it is processed (LinkService.cs:452-454, 597). RRF performs the emergency stop as soon as it reads the
+/// done and the data RRF sent with it is processed (LinkService.cs:453-455, 597). RRF performs the emergency stop as soon as it reads the
 /// request (SbcInterface.cpp:336-338), and also whenever it loses an established connection (SbcInterface.cpp:194-230).
 /// A trigger macro starts in RRF with DoFileMacro(..., AsyncSystemMacroCode) for trigger&lt;N&gt;.g (GCodes.cpp:1050-1052), which asks the SBC for
 /// the file with fromCode false (GCodes.cpp:3699, GCodeBuffer.cpp:1243-1283) through WriteMacroRequest (DataTransfer.cpp:1543-1564). DSF starts the
@@ -600,7 +600,7 @@ public partial class StopPath
                     HaltSeenAt = Rrf.Now;
                     if (Stopped.Time is null)
                     {
-                        // DSF completes the request once it has the Success of RRF for the data response (LinkService.cs:452-454, 597). RRF processes the
+                        // DSF completes the request once it has the Success of RRF for the data response (LinkService.cs:453-455, 597). RRF processes the
                         // data only once it has the Success of DSF for it (DataTransfer.cpp ExchangingDataResponse), which nothing confirms to DSF
                         HaltBeforeStop = true;
                         HaltBeforeData = StopDataAcceptedAt is null;
@@ -813,7 +813,7 @@ public partial class StopPath
         }
 
         // Request the emergency stop like M112 does: SimpleCode makes M112 a prioritized code (SimpleCode.cs:113-119) and MCodeHandler waits for the stop
-        // (MCodeHandler.cs:751-774). DSF is held, so it writes the request into its next transfer
+        // (MCodeHandler.cs:758-781). DSF is held, so it writes the request into its next transfer
         Task<Message?>? m112 = null;
         void RequestStop()
         {
@@ -1092,7 +1092,7 @@ public partial class StopPath
     #region Tests
     /// <summary>
     /// On a clean link the emergency stop reaches RRF once, in the transfer after the one DSF had set up, and M112 replies only after RRF has processed it,
-    /// with the machine halted (MCodeHandler.cs:751-774, LinkService.cs:452-454 and 542)
+    /// with the machine halted (MCodeHandler.cs:758-781, LinkService.cs:453-455 and 542)
     /// </summary>
     /// <param name="capabilities">Extended or plain link</param>
     [TestCase(LinkCapabilities.All), TestCase(LinkCapabilities.None)]
@@ -1187,7 +1187,7 @@ public partial class StopPath
     }
 
     /// <summary>
-    /// M112 replies once DSF has completed the transfer that carried the stop (LinkService.cs:452-454, 597, PR #88), which tells only that DSF got the Success of RRF
+    /// M112 replies once DSF has completed the transfer that carried the stop (LinkService.cs:453-455, 597, PR #88), which tells only that DSF got the Success of RRF
     /// for its data. RRF processes the data once it has the Success of DSF for it (DataTransfer.cpp:1202-1216), and nothing confirms that one to DSF. A lost Success
     /// of DSF (one bit error on the plain link, four on the extended one, whose codes correct three) makes M112 reply one exchange before RRF stops. A single bit error
     /// in the Success of DSF for the header (read as BadHeaderChecksum) shifts the phases: DSF completes the transfer on the data response RRF repeats for the transfer
