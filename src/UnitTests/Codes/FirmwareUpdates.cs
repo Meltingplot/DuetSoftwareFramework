@@ -102,7 +102,7 @@ public class FirmwareUpdates
     }
 
     /// <summary>
-    /// A package upgrade stops DuetPiManagementPlugin halfway through, so M997 S2 is not an error while one is in progress (MCodeHandler.cs:1340-1353).
+    /// A package upgrade stops DuetPiManagementPlugin halfway through, so M997 S2 is not an error while one is in progress (MCodeHandler.cs:1495-1508).
     /// The flag is set by SetUpdateStatus (Commands/Generic/SetUpdateStatus.cs:21)
     /// </summary>
     [Test]
@@ -119,20 +119,35 @@ public class FirmwareUpdates
     }
 
     /// <summary>
-    /// DCS updates module 0 itself and the update restarts RRF and DCS, so other modules given with it are refused before anything is updated,
-    /// as RRF refuses a module it cannot update (GCodes3.cpp:816-836). The wiki lists M997 S0:1 as standalone only
+    /// DCS updates module 0 itself, and RRF updates the other modules given with it before that, as a combined M997 does in standalone mode
+    /// (MCodeHandler.cs:1346-1368). Without the firmware file the update of module 0 stops before anything is flashed, so the modules RRF got
+    /// are the only effect. They used to be dropped silently, the fork refused them since f2048aa54 and upstream 35d31a58f passes them on
     /// </summary>
-    [TestCase("M997 S0:4", "4")]
-    [TestCase("M997 S4:0", "4")]
-    [TestCase("M997 S0:1:4:1", "1:4")]
-    [TestCase("M997 S0:2", "2")]
-    public async Task UpdateOfMainBoardWithOtherModules(string code, string modules)
+    [TestCase("M997 S0:4", "M997 S4")]
+    [TestCase("M997 S4:0", "M997 S4")]
+    [TestCase("M997 S0:1:4:1", "M997 S1:4:1")]
+    public async Task UpdateOfMainBoardWithOtherModules(string code, string moduleCode)
+    {
+        FakeFirmwareHost host = await StartAsync(IapFile);
+        System.IO.File.WriteAllText(Path.Combine(host.BaseDirectory, "firmware", IapFile), "iap");
+
+        Assert.That(await host.ExecuteAsync(code), Is.EqualTo($"Error: M997: Failed to find firmware file {FirmwareFile}\n"));
+        Assert.That(Received(), Is.EqualTo(new[] { moduleCode }));
+        Assert.That(host.Firmware.GetIapSegments(), Is.Empty);
+        Assert.That(System.IO.File.Exists(Path.Combine(host.BaseDirectory, "startError.txt")), Is.False);
+    }
+
+    /// <summary>
+    /// P names the file of exactly one module like in RRF (GCodes3.cpp:807), so the update stops before any module
+    /// </summary>
+    [TestCase("M997 S0:4 P\"custom.bin\"", "Error: M997: Filename can only be provided when updating exactly one module\n")]
+    public async Task UpdateOfMainBoardWithFailingModule(string code, string error)
     {
         FakeFirmwareHost host = await StartAsync(IapFile);
         System.IO.File.WriteAllText(Path.Combine(host.BaseDirectory, "firmware", IapFile), "iap");
         System.IO.File.WriteAllText(Path.Combine(host.BaseDirectory, "firmware", FirmwareFile), "firmware");
 
-        Assert.That(await host.ExecuteAsync(code), Is.EqualTo($"Error: M997: Module 0 cannot be updated together with other modules in SBC mode, update module {modules} separately\n"));
+        Assert.That(await host.ExecuteAsync(code), Is.EqualTo(error));
         Assert.That(Received(), Is.Empty);
         Assert.That(host.Firmware.GetIapSegments(), Is.Empty);
         Assert.That(System.IO.File.Exists(Path.Combine(host.BaseDirectory, "startError.txt")), Is.False);

@@ -82,7 +82,7 @@ public class ReaderRobustness
         // A date that DateTime cannot hold fails only the request (finding LT1). RRF prints the year with %04u (ObjectModel.cpp:80-88),
         // so datetime("9999-12-31T23:59:59") + 1 gives a five-digit year; the packet itself is well formed
         Assert.That(ReadEvaluationResult(DataType.DateTime, "10000-01-01T00:00:00"),
-            Is.InstanceOf<CodeParserException>().With.Message.EqualTo("date and time 10000-01-01T00:00:00 is out of range"));
+            Is.InstanceOf<CodeParserException>().With.Message.EqualTo("Invalid date/time '10000-01-01T00:00:00'"));
         Assert.That(ReadEvaluationResult(DataType.DateTime, "2026-11-01T\u00002:34:56"), Is.InstanceOf<CodeParserException>());
     }
 

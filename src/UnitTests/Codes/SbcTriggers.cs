@@ -55,7 +55,8 @@ public class SbcTriggers
     /// Register a trigger that DSF evaluates
     /// </summary>
     /// <remarks>
-    /// M581.1 registers such a trigger only after RRF has cleared the slot, which needs a firmware, so the trigger state is added directly
+    /// M581.1 registers such a trigger only after RRF has cleared the slot, which needs a firmware, so the trigger state is added directly.
+    /// Its action is the default of the trigger number, as M581.1 without K sets it (SbcTriggerService.ConfigureAsync, TriggerItem::GetAction)
     /// </remarks>
     private void AddSbcTrigger(int condition)
     {
@@ -64,6 +65,7 @@ public class SbcTriggers
         stateType.GetProperty("Expression")!.SetValue(state, SbcExpression);
         stateType.GetProperty("WatchedPaths")!.SetValue(state, new[] { SbcExpression });
         stateType.GetProperty("Condition")!.SetValue(state, condition);
+        stateType.GetProperty("Action")!.SetValue(state, 2);
 
         IDictionary triggers = (IDictionary)typeof(SbcTriggerService).GetField("_triggers", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(_triggers)!;
         triggers[TriggerNumber] = state;
@@ -71,7 +73,11 @@ public class SbcTriggers
 
     private static CancellationToken Timeout => new CancellationTokenSource(TimeSpan.FromSeconds(5)).Token;
 
-    private Task<Message?> ConfigureAsync(params CodeParameter[] parameters) => _triggers.ConfigureAsync(MakeM581(1, parameters), Timeout);
+    /// <summary>
+    /// Process M581.1 like a code from a channel. MCodeHandler passes it to SbcTriggerService.ConfigureAsync only with P, and to UpdateAsync without it
+    /// </summary>
+    private async Task<Message?> ConfigureAsync(params CodeParameter[] parameters) =>
+        await _provider.GetRequiredKeyedService<ICodeHandler>(Keys.MCodes).ProcessAsync(MakeM581(1, parameters), Timeout);
 
     private async Task<Message?> ProcessM581Async(params CodeParameter[] parameters) =>
         await _provider.GetRequiredKeyedService<ICodeHandler>(Keys.MCodes).ProcessAsync(MakeM581(0, parameters), Timeout);
@@ -106,11 +112,11 @@ public class SbcTriggers
         Assert.That(await ProcessM581Async(TParameter, new('R', 1)), Is.Null);
     }
 
-    // Same wording as RRF's TriggerItem::Configure
-    [TestCase(0, "Trigger 30 fires when expression {sbc.dsf.pluginSupport} becomes true")]
-    [TestCase(1, "Trigger 30 fires only when printing and expression {sbc.dsf.pluginSupport} becomes true")]
-    [TestCase(2, "Trigger 30 fires only when not printing and expression {sbc.dsf.pluginSupport} becomes true")]
-    [TestCase(-1, "Trigger 30 if enabled would fire when expression {sbc.dsf.pluginSupport} becomes true")]
+    // Same wording as RRF's TriggerItem::Configure (TriggerItem.cpp:392-441)
+    [TestCase(0, "Trigger 30 (K2, run macro) fires when expression {sbc.dsf.pluginSupport} becomes true")]
+    [TestCase(1, "Trigger 30 (K2, run macro) fires only when printing and expression {sbc.dsf.pluginSupport} becomes true")]
+    [TestCase(2, "Trigger 30 (K2, run macro) fires only when not printing and expression {sbc.dsf.pluginSupport} becomes true")]
+    [TestCase(-1, "Trigger 30 (K2, run macro) if enabled would fire when expression {sbc.dsf.pluginSupport} becomes true")]
     public async Task ReportSbcTrigger(int condition, string report)
     {
         AddSbcTrigger(condition);
@@ -125,11 +131,11 @@ public class SbcTriggers
 
         Message? result = await ConfigureAsync(TParameter, new('R', 2));
         Assert.That(result?.Type, Is.EqualTo(MessageType.Success));
-        Assert.That((await ConfigureAsync(TParameter))?.Content, Does.StartWith("Trigger 30 fires only when not printing and"));
+        Assert.That((await ConfigureAsync(TParameter))?.Content, Does.StartWith("Trigger 30 (K2, run macro) fires only when not printing and"));
 
         result = await ProcessM581Async(TParameter, new('R', -1));
         Assert.That(result?.Type, Is.EqualTo(MessageType.Success), "plain M581");
-        Assert.That((await ConfigureAsync(TParameter))?.Content, Does.StartWith("Trigger 30 if enabled would fire when"));
+        Assert.That((await ConfigureAsync(TParameter))?.Content, Does.StartWith("Trigger 30 (K2, run macro) if enabled would fire when"));
     }
 
     [Test]
@@ -154,10 +160,10 @@ public class SbcTriggers
 
     [TestCase(-1, ExpectedResult = false)]
     [TestCase(0, ExpectedResult = true)]
-    public async Task<bool> EnableCondition(int condition)
+    public bool EnableCondition(int condition)
     {
-        // R-1 disables a trigger like in RRF; the printer is not printing here, so R2 would fire as well
-        MethodInfo isConditionMet = typeof(SbcTriggerService).GetMethod("IsTriggerConditionMetAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        return await (Task<bool>)isConditionMet.Invoke(_triggers, [condition, Timeout])!;
+        // R-1 disables a trigger like in RRF; no job runs here, so R2 would fire as well
+        MethodInfo isConditionMet = typeof(SbcTriggerService).GetMethod("IsTriggerConditionMet", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        return (bool)isConditionMet.Invoke(_triggers, [condition])!;
     }
 }

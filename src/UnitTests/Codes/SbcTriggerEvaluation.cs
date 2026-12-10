@@ -1,11 +1,13 @@
 using System;
 using System.Collections;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using DuetAPI;
 using DuetAPI.ObjectModel;
+using DuetControlServer.Files;
 using DuetControlServer.Model;
 using Microsoft.Extensions.DependencyInjection;
 using Nito.AsyncEx;
@@ -67,7 +69,7 @@ public class SbcTriggerEvaluation
     }
 
     /// <summary>
-    /// Number of times DSF fired a trigger. SbcTriggerService sends M582 T<n> S1 on the trigger channel, and RRF starts the macro (SbcTriggerService.cs:302-325).
+    /// Number of times DSF fired a trigger. SbcTriggerService sends M582 T<n> S1 on the trigger channel, and RRF starts the macro (SbcTriggerService.cs:415-437).
     /// The executed codes count, because RRF discards the codes it has buffered when a macro starts and DSF sends them again
     /// </summary>
     private int Runs(int trigger) => _host.Firmware.GetExecutedCodes(CodeChannel.Trigger).Count(code => code.Text == $"M582 T{trigger} S1");
@@ -81,7 +83,7 @@ public class SbcTriggerEvaluation
 
     /// <summary>
     /// Register the sentinel triggers last. The evaluation loop checks a snapshot of the triggers in the order of the dictionary
-    /// (SbcTriggerService.cs:278-285), which is the order of registration while nothing has been removed
+    /// (SbcTriggerService.cs:383-390), which is the order of registration while nothing has been removed
     /// </summary>
     private async Task RegisterSentinelAsync()
     {
@@ -113,21 +115,21 @@ public class SbcTriggerEvaluation
     {
         Assert.That(await _host.ExecuteAsync("M581.1 T20 P\"sbc.cpu.avgLoad > 0.5\""), Is.EqualTo("\n"));
 
-        // DSF clears the trigger in RRF with M581 P-1 on the same channel and keeps M581.1 to itself (SbcTriggerService.cs:136-145)
+        // DSF clears the trigger in RRF with M581 P-1 on the same channel and keeps M581.1 to itself (SbcTriggerService.cs:169-170, 221-231)
         Assert.That(_host.Firmware.GetReceivedCodes().Select(code => code.Text), Is.EqualTo(new[] { "M581 T20 P-1" }));
         Assert.That(_host.Firmware.GetReceivedCodes().Single().Channel, Is.EqualTo(CodeChannel.HTTP));
 
         // Reports and condition changes answer like RRF's TriggerItem::Configure for both codes (wiki M581.1 notes, TriggerItem.cpp:343-388)
-        Assert.That(await _host.ExecuteAsync("M581.1 T20"), Is.EqualTo("Trigger 20 fires when expression {sbc.cpu.avgLoad > 0.5} becomes true\n"));
+        Assert.That(await _host.ExecuteAsync("M581.1 T20"), Is.EqualTo("Trigger 20 (K2, run macro) fires when expression {sbc.cpu.avgLoad > 0.5} becomes true\n"));
         Assert.That(await _host.ExecuteAsync("M581 T20 R1"), Is.EqualTo("\n"));
-        Assert.That(await _host.ExecuteAsync("M581 T20"), Is.EqualTo("Trigger 20 fires only when printing and expression {sbc.cpu.avgLoad > 0.5} becomes true\n"));
+        Assert.That(await _host.ExecuteAsync("M581 T20"), Is.EqualTo("Trigger 20 (K2, run macro) fires only when printing and expression {sbc.cpu.avgLoad > 0.5} becomes true\n"));
         Assert.That(await _host.ExecuteAsync("M581.1 T20 R-1"), Is.EqualTo("\n"));
-        Assert.That(await _host.ExecuteAsync("M581.1 T20"), Is.EqualTo("Trigger 20 if enabled would fire when expression {sbc.cpu.avgLoad > 0.5} becomes true\n"));
+        Assert.That(await _host.ExecuteAsync("M581.1 T20"), Is.EqualTo("Trigger 20 (K2, run macro) if enabled would fire when expression {sbc.cpu.avgLoad > 0.5} becomes true\n"));
         Assert.That(_host.Firmware.GetReceivedCodes(), Has.Count.EqualTo(1));
 
         // R given with the expression
         Assert.That(await _host.ExecuteAsync("M581.1 T21 P\"sbc.cpu.avgLoad > 0.5\" R2"), Is.EqualTo("\n"));
-        Assert.That(await _host.ExecuteAsync("M581.1 T21"), Is.EqualTo("Trigger 21 fires only when not printing and expression {sbc.cpu.avgLoad > 0.5} becomes true\n"));
+        Assert.That(await _host.ExecuteAsync("M581.1 T21"), Is.EqualTo("Trigger 21 (K2, run macro) fires only when not printing and expression {sbc.cpu.avgLoad > 0.5} becomes true\n"));
     }
 
     [Test]
@@ -175,7 +177,7 @@ public class SbcTriggerEvaluation
     public async Task ExpressionThatIsTrueAlreadyDoesNotFire()
     {
         // The initial value of the expression is determined when the trigger is created and when R changes, so neither fires it
-        // (SbcTriggerService.cs:144-146, 183-192, like TriggerItem.cpp:323-332)
+        // (SbcTriggerService.cs:172-178, 295-301, like TriggerItem.cpp:364-378)
         await SetAsync(avgLoad: 0.9F);
         Assert.That(await _host.ExecuteAsync("M581.1 T20 P\"sbc.cpu.avgLoad > 0.5\""), Is.EqualTo("\n"));
         await RegisterSentinelAsync();
@@ -196,7 +198,7 @@ public class SbcTriggerEvaluation
     [Test]
     public async Task EnableConditions()
     {
-        // R1 fires only while printing, R2 only while not printing, R-1 never (wiki M581.1, SbcTriggerService.cs:330-349)
+        // R1 fires only while printing, R2 only while not printing, R-1 never (wiki M581.1, SbcTriggerService.cs:398-410, 470-476)
         Assert.That(await _host.ExecuteAsync("M581.1 T20 P\"sbc.cpu.avgLoad > 0.5\" R1"), Is.EqualTo("\n"));
         Assert.That(await _host.ExecuteAsync("M581.1 T21 P\"sbc.cpu.avgLoad > 0.5\" R2"), Is.EqualTo("\n"));
         Assert.That(await _host.ExecuteAsync("M581.1 T22 P\"sbc.cpu.avgLoad > 0.5\" R-1"), Is.EqualTo("\n"));
@@ -210,23 +212,16 @@ public class SbcTriggerEvaluation
         await PassSentinelAsync();
         Assert.That((Runs(20), Runs(21), Runs(22), Runs(23)), Is.EqualTo((0, 1, 0, 1)));
 
-        // Printing: RRF reports the status, the fake firmware keeps it once it is seeded
-        _host.Firmware.ObjectModel.AutoStatus = false;
-        _host.Firmware.ObjectModel.Set("state.status", "processing");
-        using (CancellationTokenSource cts = new(FakeFirmwareHost.DefaultTimeout))
-        {
-            while (true)
-            {
-                using (await _host.Model.AccessReadOnlyAsync(cts.Token))
-                {
-                    if (_host.Model.State.Status == MachineStatus.Processing)
-                    {
-                        break;
-                    }
-                }
-                await Task.Delay(5, cts.Token);
-            }
-        }
+        // Printing: a job runs until the dwell of its file is released. RRF counts it as printing from StartedPrint to StoppedPrint
+        // (TriggerItem.cpp:189-190), DSF from the start of the job to its end (JobProcessor.IsJobRunning, SbcTriggerService.IsTriggerConditionMet)
+        using ManualResetEventSlim releaseJob = new();
+        _host.Firmware.OnCode("G4", code => (code.Channel == CodeChannel.File && !releaseJob.IsSet) ? FakeReply.NotFinished : null);
+        System.IO.File.WriteAllText(Path.Combine(_host.BaseDirectory, "gcodes", "job.g"), "G4 P1\n");
+        Assert.That(await _host.ExecuteAsync("M32 \"job.g\""), Does.Not.StartWith("Error"));
+        JobProcessor jobProcessor = _host.Services.GetRequiredService<JobProcessor>();
+        Assert.That(_host.Firmware.WaitUntil(firmware => firmware.GetExecutedCodes(CodeChannel.File).Any(code => code.Text == "G4 P1"), FakeFirmwareHost.DefaultTimeout), Is.True, "The job did not reach its dwell");
+        Assert.That(jobProcessor.IsJobRunning, Is.True, "DSF does not count the job as running");
+
         await SetAsync(avgLoad: 0.1F);
         await PassSentinelAsync();
         await SetAsync(avgLoad: 0.9F);
@@ -234,6 +229,10 @@ public class SbcTriggerEvaluation
         WaitForRuns(20, 1);
         await PassSentinelAsync();
         Assert.That((Runs(20), Runs(21), Runs(22), Runs(23)), Is.EqualTo((1, 1, 0, 2)));
+
+        // The job ends
+        releaseJob.Set();
+        Assert.That(SpinWait.SpinUntil(() => !jobProcessor.IsJobRunning, FakeFirmwareHost.DefaultTimeout), Is.True, "The job did not end");
     }
 
     [Test]
@@ -241,7 +240,7 @@ public class SbcTriggerEvaluation
     {
         // M581.1 P-1, M581 with inputs and M581.1 with an expression without SBC fields go to RRF, which takes the trigger number back
         // (wiki M581.1: "Using M581.1 to create an expression-based trigger deletes any trigger conditions previously configured by M581 on the same
-        // trigger number, and vice versa", SbcTriggerService.cs:123-128)
+        // trigger number, and vice versa", SbcTriggerService.cs:139-157)
         await RegisterSentinelAsync();
         foreach (int trigger in new[] { 20, 21, 22 })
         {
@@ -267,7 +266,7 @@ public class SbcTriggerEvaluation
     public async Task EvaluationErrorDoesNotStopTheOtherTriggers()
     {
         // The expression can be evaluated while avgLoad is low because || stops there, RRF evaluates the rest and fails at the unknown field
-        // once avgLoad is high. An error must not stop the evaluation loop (SbcTriggerService.cs:317-320). What happens to the failing trigger
+        // once avgLoad is high. An error must not stop the evaluation loop (SbcTriggerService.cs:445-456). What happens to the failing trigger
         // itself is the subject of ErrorInLaterEvaluationDisablesTheTrigger
         Assert.That(await _host.ExecuteAsync("M581.1 T20 P\"sbc.cpu.avgLoad < 0.5 || sbc.cpu.noSuchField == 1\""), Is.EqualTo("\n"));
         await RegisterSentinelAsync();
@@ -279,7 +278,7 @@ public class SbcTriggerEvaluation
         Assert.That((Runs(SentinelLow), Runs(SentinelHigh)), Is.EqualTo((1, 1)));
     }
 
-    [Test, Explicit("SbcTriggerService.cs:220-224 only logs an error of the initial evaluation, so M581.1 succeeds and creates the trigger (upstream 4229f552)")]
+    [Test]
     public async Task ErrorInExpressionIsReported()
     {
         // Wiki M581.1: "If an error occurs while evaluating the expression during execution of M581.1 then an error message is returned and the
@@ -291,7 +290,7 @@ public class SbcTriggerEvaluation
         Assert.That(report, Is.EqualTo("\n"), "DSF still reports the trigger as its own");
     }
 
-    [Test, Explicit("SbcTriggerService.cs:317-320 only logs a later evaluation error, the trigger stays enabled and nobody is told (upstream 4229f552)")]
+    [Test, Explicit("SbcTriggerService.cs:445-456 deletes the trigger instead of disabling it, so it reports no trigger and R0 cannot enable it again (upstream 66f1afcbb, open-findings SU7)")]
     public async Task ErrorInLaterEvaluationDisablesTheTrigger()
     {
         // Wiki M581.1: "If no error occurs while executing M581.1 but an error occurs while evaluating the expression subsequently, an error message
@@ -383,8 +382,8 @@ public class SbcTriggerServiceState
     [Test]
     public void ChangesOfWatchedFields()
     {
-        // Paths are built from the property names and the names of item nodes (SbcTriggerService.cs:43-51) and compared without case
-        // with the watched paths, their parents and their children (SbcTriggerService.cs:56-79)
+        // Paths are built from the property names and the names of item nodes (SbcTriggerService.cs:51-59) and compared without case
+        // with the watched paths, their parents and their children (SbcTriggerService.cs:64-87)
         AddTrigger(20, "sbc.cpu.avgLoad", "network.interfaces.actualIP");
 
         Assert.Multiple(() =>
@@ -410,34 +409,19 @@ public class SbcTriggerServiceState
         Assert.That(Signals("sbc", "cpu", "avgLoad"), Is.False, "trigger without fields");
     }
 
-    // RRF fires R1 while PrintMonitor::IsPrinting and R2 otherwise (TriggerItem.cpp:153-156). That is true from StartedPrint to StoppedPrint
-    // (GCodes.cpp:3993), and the status is pausing, resuming, paused, cancelling, simulating or processing then (RepRap::GetStatusIndex,
-    // RepRap.cpp:1961-1968). Halted, off, starting and updating take priority over it, so RRF can be printing or not then; those are left out
-    [TestCase(MachineStatus.Processing, 1, ExpectedResult = true)]
-    [TestCase(MachineStatus.Pausing, 1, ExpectedResult = true)]
-    [TestCase(MachineStatus.Paused, 1, ExpectedResult = true)]
-    [TestCase(MachineStatus.Resuming, 1, ExpectedResult = true)]
-    [TestCase(MachineStatus.Idle, 1, ExpectedResult = false)]
-    [TestCase(MachineStatus.Busy, 1, ExpectedResult = false)]
-    [TestCase(MachineStatus.ChangingTool, 1, ExpectedResult = false)]
-    [TestCase(MachineStatus.Processing, 2, ExpectedResult = false)]
-    [TestCase(MachineStatus.Paused, 2, ExpectedResult = false)]
-    [TestCase(MachineStatus.Idle, 2, ExpectedResult = true)]
-    [TestCase(MachineStatus.Busy, 2, ExpectedResult = true)]
-    [TestCase(MachineStatus.ChangingTool, 2, ExpectedResult = true)]
-    [TestCase(MachineStatus.Simulating, 1, ExpectedResult = true, Explicit = true,
-        Reason = "SbcTriggerService.cs:343-346 does not count a simulation as printing, RRF does (PrintMonitor::IsPrinting, GCodes.cpp:3993)")]
-    [TestCase(MachineStatus.Cancelling, 1, ExpectedResult = true, Explicit = true,
-        Reason = "SbcTriggerService.cs:343-346 does not count cancelling a print as printing, RRF does (RepRap.cpp:1964)")]
-    public async Task<bool> EnableConditionWhilePrinting(MachineStatus status, int condition)
+    // RRF fires R1 while PrintMonitor::IsPrinting and R2 otherwise (TriggerItem.cpp:189-190). That is true from StartedPrint to StoppedPrint
+    // (GCodes.cpp:4120), so also while the print is paused, simulated or cancelled. DSF follows its job for it (JobProcessor.IsJobRunning,
+    // SbcTriggerService.IsTriggerConditionMet), which is set from the start of a job until it has ended, including any pauses and simulations
+    [TestCase(true, 1, ExpectedResult = true)]
+    [TestCase(false, 1, ExpectedResult = false)]
+    [TestCase(true, 2, ExpectedResult = false)]
+    [TestCase(false, 2, ExpectedResult = true)]
+    public bool EnableConditionWhilePrinting(bool jobRunning, int condition)
     {
-        DuetControlServer.Model.ObjectModel model = _provider.GetRequiredService<DuetControlServer.Model.ObjectModel>();
-        using (await model.AccessReadWriteAsync())
-        {
-            model.State.Status = status;
-        }
+        JobProcessor jobProcessor = _provider.GetRequiredService<JobProcessor>();
+        typeof(JobProcessor).GetProperty(nameof(JobProcessor.IsJobRunning))!.SetValue(jobProcessor, jobRunning);
 
-        MethodInfo isConditionMet = typeof(SbcTriggerService).GetMethod("IsTriggerConditionMetAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        return await (Task<bool>)isConditionMet.Invoke(_triggers, [condition, CancellationToken.None])!;
+        MethodInfo isConditionMet = typeof(SbcTriggerService).GetMethod("IsTriggerConditionMet", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        return (bool)isConditionMet.Invoke(_triggers, [condition])!;
     }
 }

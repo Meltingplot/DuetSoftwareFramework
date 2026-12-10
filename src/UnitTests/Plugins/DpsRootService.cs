@@ -60,7 +60,7 @@ public class DpsRootService : DpsTestBase
 
     /// <summary>
     /// Replace a fake tool by one that also records the value of DSF_TEST_FRONTEND. The test process may have DEBIAN_FRONTEND already, which
-    /// EnvironmentVariables.Add (InstallPlugin.cs:342-345) refuses, so the tests pass their own variable via InstallPackageEnvironment
+    /// EnvironmentVariables.Add (InstallPlugin.cs:485, :551) refuses, so the tests pass their own variable via InstallPackageEnvironment
     /// </summary>
     private static string EnvironmentTool(string path)
     {
@@ -79,7 +79,7 @@ public class DpsRootService : DpsTestBase
     [Test]
     public async Task PackagesAndProfileAreInstalledByTheRootService()
     {
-        // InstallPlugin.cs:54-80: the preinstall command once, then each package with InstallPackageEnvironment, then the profile
+        // InstallPlugin.cs:56-176: the preinstall command once, then each package with InstallPackageEnvironment, then the profile
         await StartRootDpsAsync();
         await InstallAsync(Package(Manifest("Confined", manifest =>
         {
@@ -96,12 +96,38 @@ public class DpsRootService : DpsTestBase
         Assert.That(FakeTool.Calls(Dps.Settings.AppArmorParser), Is.EqualTo(new[] { $"-r {Dps.ProfilePath("Confined")}" }));
         Assert.That(Dps.Log.Contains("Security profile installed"), Is.True);
 
-        // The files, the manifest and the Python packages are up to the regular service (InstallPlugin.cs:81-270), the root service only registers the plugin
+        // The files, the manifest and the Python packages are up to the regular service (InstallPlugin.cs:178-420), the root service only registers the plugin
         Assert.That(Directory.Exists(Path.Combine(PluginDirectory, "Confined")), Is.False);
         Assert.That(File.Exists(Path.Combine(PluginDirectory, "Confined.json")), Is.False);
         Assert.That(File.Exists(Path.Combine(SdDirectory, "macros/confined.g")), Is.False);
         Assert.That(FakeTool.Calls(Dps.Settings.InstallPythonPackageCommand), Is.Empty);
         Assert.That(await Dps.GetPluginAsync("Confined"), Is.Not.Null);
+    }
+
+    [Test]
+    public async Task UnitsAreMaskedForThePackagesAndUnmaskedOnUninstall()
+    {
+        // The root service masks a listed unit that does not exist yet before it installs the packages, records it, and unmasks it on uninstall
+        await StartRootDpsAsync();
+        FakeTool.SetExitCode(Dps!.Settings.CheckUnitCommand, 1);
+        Directory.CreateDirectory(Dps.Settings.PackageUnitDirectories[0]);
+        File.WriteAllText(Path.Combine(Dps.Settings.PackageUnitDirectories[0], "daemon.service"), "[Unit]\n");
+        await InstallAsync(Package(Manifest("Masking", manifest =>
+        {
+            manifest["sbcExecutable"] = "masking";
+            manifest["sbcPackageDependencies"] = new JsonArray("daemon");
+            manifest["sbcMaskedUnits"] = new JsonArray("daemon.service");
+        }), ("dsf/masking", "binary")));
+
+        string maskRecord = Path.Combine(Dps.Settings.MaskedUnitsDirectory, "Masking.masked");
+        Assert.That(FakeTool.Calls(Dps.Settings.CheckUnitCommand), Is.EqualTo(new[] { "list-unit-files --no-legend daemon.service" }));
+        Assert.That(FakeTool.Calls(Dps.Settings.MaskUnitCommand), Is.EqualTo(new[] { "mask daemon.service" }));
+        Assert.That(FakeTool.Calls(Dps.Settings.InstallPackageCommand), Is.EqualTo(new[] { "install -y daemon" }));
+        Assert.That(File.ReadAllLines(maskRecord), Is.EqualTo(new[] { "daemon.service" }));
+
+        await UninstallAsync("Masking");
+        Assert.That(FakeTool.Calls(Dps.Settings.UnmaskUnitCommand), Is.EqualTo(new[] { "unmask daemon.service" }));
+        Assert.That(File.Exists(maskRecord), Is.False);
     }
 
     [Test]
@@ -117,7 +143,7 @@ public class DpsRootService : DpsTestBase
     [Test]
     public async Task RootPluginsGetNoProfile()
     {
-        // "Apply security profile for this plugin unless it gets root permissions anyway" (InstallPlugin.cs:72-79)
+        // "Apply security profile for this plugin unless it gets root permissions anyway" (InstallPlugin.cs:168-175)
         await StartRootDpsAsync();
         await InstallAsync(Package(Manifest("Root", manifest => manifest["sbcPermissions"] = new JsonArray("superUser")), ("dsf/root", "x")));
         Assert.That(File.Exists(Dps!.ProfilePath("Root")), Is.False);
@@ -137,7 +163,7 @@ public class DpsRootService : DpsTestBase
     [Test]
     public async Task FailingPackageInstallationIsReported()
     {
-        // InstallPlugin.cs:347-355
+        // InstallPlugin.cs:492-495
         await StartRootDpsAsync();
         FakeTool.SetExitCode(Dps!.Settings.InstallPackageCommand, 100);
         ArgumentException e = (await Assert.ThrowsAsync<ArgumentException>(async () =>
@@ -162,7 +188,7 @@ public class DpsRootService : DpsTestBase
     [Test]
     public async Task MissingProfilesAreRegeneratedAtStart()
     {
-        // PluginService.cs:67-117: the DSF package removes the dsf.* profiles on upgrade, the root service writes the missing ones again at start
+        // PluginService.cs:86-136: the DSF package removes the dsf.* profiles on upgrade, the root service writes the missing ones again at start
         Directory.CreateDirectory(PluginDirectory);
         File.WriteAllText(Path.Combine(PluginDirectory, "Missing.json"), "{\"id\":\"Missing\",\"name\":\"Missing\",\"sbcPermissions\":[\"readMacros\"]}");
         File.WriteAllText(Path.Combine(PluginDirectory, "Present.json"), "{\"id\":\"Present\",\"name\":\"Present\"}");
@@ -187,7 +213,7 @@ public class DpsRootService : DpsTestBase
     [Test]
     public async Task ProfileRegenerationGoesOnAfterAFailure()
     {
-        // PluginService.cs:110-115: StartPlugin refuses the plugin whose profile is still missing, the other plugins get theirs
+        // PluginService.cs:129-134: StartPlugin refuses the plugin whose profile is still missing, the other plugins get theirs
         File.WriteAllText(Path.Combine(PluginDirectory, "First.json"), "{\"id\":\"First\",\"name\":\"First\"}");
         File.WriteAllText(Path.Combine(PluginDirectory, "Second.json"), "{\"id\":\"Second\",\"name\":\"Second\"}");
         await StartDpsAsync(settings => FakeTool.SetExitCode(settings.AppArmorParser, 1), register: false, privileged: true);
@@ -200,7 +226,7 @@ public class DpsRootService : DpsTestBase
     [Test]
     public async Task ProfileRegenerationIsSkippedWithoutDcs()
     {
-        // PluginService.cs:90-101
+        // PluginService.cs:109-120
         File.WriteAllText(Path.Combine(PluginDirectory, "Waiting.json"), "{\"id\":\"Waiting\",\"name\":\"Waiting\"}");
         await using DpsHost dps = await DpsHost.StartAsync(null, PluginDirectory, register: false, privileged: true);
         Assert.That(dps.Log.Contains("Could not resolve SD path; skipping AppArmor profile regeneration"), Is.True);
@@ -552,7 +578,7 @@ public class DpsRootService : DpsTestBase
     [Test]
     public async Task RootServiceRemovesOnlyTheProfileOfRegularPlugins()
     {
-        // UninstallPlugin.cs:172-176
+        // UninstallPlugin.cs:220-224
         await StartDpsAsync(register: false, privileged: true);
         Plugin plugin = new() { Id = "Confined", Name = "Confined", SbcExecutable = "confined", Pid = -1 };
         plugin.DsfFiles.Add("confined");

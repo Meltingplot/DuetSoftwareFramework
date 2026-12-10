@@ -327,9 +327,11 @@ public class IpcPluginService
         Assert.That(await GetPluginAsync("ToRemove"), Is.Null);
         Assert.That(await System.IO.File.ReadAllLinesAsync(Path.Combine(_host.BaseDirectory, "plugins.txt")), Does.Contain("Keeper").And.Not.Contain("ToRemove"));
 
-        // ForUpgrade is reserved for DPS
+        // ForUpgrade and ForRollback are reserved for DCS and DPS (UninstallPlugin.cs:43-46)
         using JsonDocument response = await raw.RequestAsync("{\"command\":\"UninstallPlugin\",\"plugin\":\"Keeper\",\"forUpgrade\":true}");
-        Assert.That(response.RootElement.GetProperty("errorMessage").GetString(), Does.Contain("ForUpgrade switch must not be used by third-party applications"));
+        Assert.That(response.RootElement.GetProperty("errorMessage").GetString(), Does.Contain("ForUpgrade and ForRollback switches must not be used by third-party applications"));
+        using JsonDocument rollbackResponse = await raw.RequestAsync("{\"command\":\"UninstallPlugin\",\"plugin\":\"Keeper\",\"forRollback\":true}");
+        Assert.That(rollbackResponse.RootElement.GetProperty("errorMessage").GetString(), Does.Contain("ForUpgrade and ForRollback switches must not be used by third-party applications"));
     }
 
     [Test]

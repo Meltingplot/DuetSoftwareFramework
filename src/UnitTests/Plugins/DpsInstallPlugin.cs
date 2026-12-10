@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -14,9 +15,9 @@ namespace UnitTests.Plugins;
 using File = System.IO.File;
 
 /// <summary>
-/// Installation of plugin packages by the DuetPluginService instance that runs as dsf user (DuetPluginService/Commands/InstallPlugin.cs:81-270).
+/// Installation of plugin packages by the DuetPluginService instance that runs as dsf user (DuetPluginService/Commands/InstallPlugin.cs:178-420).
 /// The command is created and run like CommandService does for a command from DCS, DCS resolves 0:/ for it.
-/// The part of the root service (InstallPlugin.cs:54-80: the preinstall command, the installation of SbcPackageDependencies and the AppArmor profile at
+/// The part of the root service (InstallPlugin.cs:56-176: the preinstall command, the installation of SbcPackageDependencies and the AppArmor profile at
 /// installation time) is covered by <see cref="DpsRootService"/>, <see cref="DpsAppArmorProfiles"/> covers the profile itself
 /// </summary>
 [TestFixture]
@@ -31,12 +32,56 @@ public class DpsInstallPlugin : DpsTestBase
         return manifest.ToJsonString();
     }
 
+    /// <summary>
+    /// Install a package the way DCS has the regular service install it. The service registers the plugin before it installs the files
+    /// (InstallPlugin.cs:237-241), and DCS rolls a failed installation back through the regular service (DuetControlServer/Commands/Plugins/InstallPlugin.cs:175-190)
+    /// </summary>
     private async Task InstallAsync(string package, bool upgrade = false)
     {
         DuetPluginService.IPC.InstallPlugin command = Dps!.Create<DuetPluginService.IPC.InstallPlugin>();
         command.PluginFile = package;
         command.Upgrade = upgrade;
-        await command.ExecuteAsync();
+        try
+        {
+            await command.ExecuteAsync();
+        }
+        catch
+        {
+            // DCS knows the id from the manifest it has read before (DuetControlServer/Commands/Plugins/InstallPlugin.cs:46)
+            string? id = ManifestId(package);
+            if (id is not null && await Dps.GetPluginAsync(id) is not null)
+            {
+                DuetPluginService.IPC.UninstallPlugin rollback = Dps.Create<DuetPluginService.IPC.UninstallPlugin>();
+                rollback.Plugin = id;
+                rollback.ForUpgrade = upgrade;
+                rollback.ForRollback = true;
+                await rollback.ExecuteAsync();
+            }
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Id in the manifest of a package, or null if it has none that can be read
+    /// </summary>
+    private static string? ManifestId(string package)
+    {
+        using ZipArchive zip = ZipFile.OpenRead(package);
+        ZipArchiveEntry? entry = zip.GetEntry("plugin.json");
+        if (entry is null)
+        {
+            return null;
+        }
+        try
+        {
+            using Stream stream = entry.Open();
+            using JsonDocument json = JsonDocument.Parse(stream);
+            return json.RootElement.TryGetProperty("id", out JsonElement id) && id.ValueKind == JsonValueKind.String ? id.GetString() : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private Plugin ReadManifest(string id)
@@ -65,7 +110,7 @@ public class DpsInstallPlugin : DpsTestBase
             ("README.md", "readme"));
         await InstallAsync(package);
 
-        // dsf/ and dwc/ go to <PluginDirectory>/<id>, sd/ to 0:/, everything else is skipped (InstallPlugin.cs:138-164)
+        // dsf/ and dwc/ go to <PluginDirectory>/<id>, sd/ to 0:/, everything else is skipped (InstallPlugin.cs:271-303)
         string pluginBase = Path.Combine(PluginDirectory, "Demo");
         Assert.That(File.ReadAllText(Path.Combine(pluginBase, "dsf/demo")), Is.EqualTo("binary"));
         Assert.That(File.ReadAllText(Path.Combine(pluginBase, "dsf/sub/data.txt")), Is.EqualTo("data"));
@@ -76,20 +121,20 @@ public class DpsInstallPlugin : DpsTestBase
         Assert.That(File.Exists(Path.Combine(SdDirectory, "README.md")), Is.False);
         Assert.That(Dps!.Log.Contains("Skipping installation of file README.md"), Is.True);
 
-        // plugin.json is not extracted, the refreshed manifest is written next to the plugin directory instead (InstallPlugin.cs:129-134, 256-262)
+        // plugin.json is not extracted, the refreshed manifest is written next to the plugin directory instead (InstallPlugin.cs:261-266, 402-411)
         Assert.That(File.Exists(Path.Combine(pluginBase, "plugin.json")), Is.False);
         Plugin manifest = ReadManifest("Demo");
         Assert.That(manifest.DsfFiles, Is.EqualTo(new[] { "demo", "tool", "settings.json", "sub/data.txt" }));
         Assert.That(manifest.DwcFiles, Is.EqualTo(new[] { "Demo.js", "css/Demo.css" }));
         Assert.That(manifest.SdFiles, Is.EqualTo(new[] { "macros/demo.g", "sys/demo.conf" }));
 
-        // The executable and the extra executables get mode 770, other files keep the default (InstallPlugin.cs:195-204)
+        // The executable and the extra executables get mode 770, other files keep the default (InstallPlugin.cs:338-345)
         Assert.That(File.GetUnixFileMode(Path.Combine(pluginBase, "dsf/demo")), Is.EqualTo(Executable));
         Assert.That(File.GetUnixFileMode(Path.Combine(pluginBase, "dsf/tool")), Is.EqualTo(Executable));
         Assert.That(File.GetUnixFileMode(Path.Combine(pluginBase, "dsf/settings.json")).HasFlag(UnixFileMode.UserExecute), Is.False);
 
-        // Web files are symlinked from 0:/www to the plugin directory (InstallPlugin.cs:223-254). PLUGINS.md:27 says they go to 0:/www/<PluginName>,
-        // the code puts them directly below 0:/www (Path.Combine(sdPath, "www", dwcFile), InstallPlugin.cs:227)
+        // Web files are symlinked from 0:/www to the plugin directory (InstallPlugin.cs:364-400). PLUGINS.md:27 says they go to 0:/www/<PluginName>,
+        // the code puts them directly below 0:/www (Path.Combine(sdPath, "www", dwcFile), InstallPlugin.cs:365-369)
         Assert.That(new FileInfo(Path.Combine(SdDirectory, "www/Demo.js")).LinkTarget, Is.EqualTo(Path.Combine(pluginBase, "dwc/Demo.js")));
         Assert.That(new FileInfo(Path.Combine(SdDirectory, "www/css/Demo.css")).LinkTarget, Is.EqualTo(Path.Combine(pluginBase, "dwc/css/Demo.css")));
 
@@ -98,7 +143,7 @@ public class DpsInstallPlugin : DpsTestBase
         Assert.That(plugin, Is.Not.Null);
         Assert.That(plugin!.Pid, Is.EqualTo(-1));
 
-        // The regular service neither writes an AppArmor profile nor runs a package manager, that is up to the root service (InstallPlugin.cs:54-80)
+        // The regular service neither writes an AppArmor profile nor runs a package manager, that is up to the root service (InstallPlugin.cs:56-176)
         Assert.That(File.Exists(Dps.ProfilePath("Demo")), Is.False);
         Assert.That(FakeTool.Calls(Dps.Settings.AppArmorParser), Is.Empty);
         Assert.That(FakeTool.Calls(Dps.Settings.InstallPackageCommand), Is.Empty);
@@ -141,7 +186,7 @@ public class DpsInstallPlugin : DpsTestBase
     [TestCase("{\"id\":\"Return\",\"name\":\"Return\",\"sbcExecutableArguments\":\"a\\rb\"}", "SbcExecutableArguments must not contain shell metacharacters")]
     public async Task ManifestIsChecked(string? manifest, string error)
     {
-        // InstallPlugin.ExtractManifest (InstallPlugin.cs:288-316) runs before anything is installed or DCS is asked for 0:/
+        // InstallPlugin.ExtractManifest (InstallPlugin.cs:441-456) runs before anything is installed or DCS is asked for 0:/
         await StartDpsAsync(register: false);
         ArgumentException e = (await Assert.ThrowsAsync<ArgumentException>(async () => await InstallAsync(Package(manifest, ("dsf/file", "x")))))!;
         Assert.That(e.Message, Does.StartWith(error));
@@ -165,7 +210,7 @@ public class DpsInstallPlugin : DpsTestBase
     [TestCase("sd//tmp/Escaped/file")]
     public async Task EntriesOutsideTheirDirectoryAreRefused(string entry)
     {
-        // Zip-slip guard (InstallPlugin.cs:166-173). DCS refuses names with ".." before (DuetControlServer/Commands/Plugins/InstallPlugin.cs:47-56)
+        // Zip-slip guard (InstallPlugin.cs:305-310). DCS refuses names with ".." before (DuetControlServer/Commands/Plugins/InstallPlugin.cs:49-58)
         await StartDpsAsync(register: false);
         ArgumentException e = (await Assert.ThrowsAsync<ArgumentException>(async () => await InstallAsync(Package(Manifest("Slip"), (entry, "escaped")))))!;
         Assert.That(e.Message, Is.EqualTo($"Refusing to install entry {entry}: path escapes plugin directory"));
@@ -188,7 +233,7 @@ public class DpsInstallPlugin : DpsTestBase
     [Test]
     public async Task ConfigFilesAreNotOverwritten()
     {
-        // SbcConfigFiles may be given relative to 0:/sys or to 0:/ (PluginManifest.cs:229-236, InstallPlugin.cs:184)
+        // SbcConfigFiles may be given relative to 0:/sys or to 0:/ (PluginManifest.cs:229-236, InstallPlugin.cs:324-327)
         await StartDpsAsync(register: false);
         File.WriteAllText(Path.Combine(SdDirectory, "sys/kept.conf"), "user");
         File.WriteAllText(Path.Combine(SdDirectory, "macros/kept.g"), "user");
@@ -208,7 +253,7 @@ public class DpsInstallPlugin : DpsTestBase
     [Test]
     public async Task PreviousInstallationIsDeletedUnlessItIsAnUpgrade()
     {
-        // InstallPlugin.cs:83-102
+        // InstallPlugin.cs:216-229
         await StartDpsAsync(register: false);
         string leftOver = Path.Combine(PluginDirectory, "Again/dsf/left-over");
         Directory.CreateDirectory(Path.GetDirectoryName(leftOver)!);
@@ -226,7 +271,7 @@ public class DpsInstallPlugin : DpsTestBase
     [Test]
     public async Task PreviousInstallationThatCannotBeDeletedIsReported()
     {
-        // InstallPlugin.cs:87-101
+        // InstallPlugin.cs:219-228
         await StartDpsAsync(register: false);
         string locked = Path.Combine(PluginDirectory, "Locked/dsf");
         Directory.CreateDirectory(locked);
@@ -247,7 +292,7 @@ public class DpsInstallPlugin : DpsTestBase
     [Test]
     public async Task StaleWebFilesAreReplaced()
     {
-        // A left-over file or a dead symlink is deleted before the new symlink is created (InstallPlugin.cs:236-241)
+        // A left-over file or a dead symlink is deleted before the new symlink is created (InstallPlugin.cs:382-387)
         await StartDpsAsync(register: false);
         File.WriteAllText(Path.Combine(SdDirectory, "www/File.js"), "stale");
         File.CreateSymbolicLink(Path.Combine(SdDirectory, "www/Dead.js"), Path.Combine(PluginDirectory, "Gone/dwc/Dead.js"));
@@ -260,8 +305,8 @@ public class DpsInstallPlugin : DpsTestBase
     [Test]
     public async Task PythonPackagesAreInstalledLast()
     {
-        // InstallPythonPackages (InstallPlugin.cs:363-395) runs the installer as regular user after the manifest has been written (InstallPlugin.cs:264-269),
-        // with the variables of InstallPackageEnvironment added to its environment (DEBIAN_FRONTEND=noninteractive by default, Settings.cs:90-93). A test
+        // InstallPythonPackages (InstallPlugin.cs:531-585) runs the installer as regular user after the manifest has been written (InstallPlugin.cs:402-418),
+        // with the variables of InstallPackageEnvironment added to its environment (DEBIAN_FRONTEND=noninteractive by default, Settings.cs:129-133). A test
         // variable is used here, so that the check does not depend on the environment of the test process (see VariableOfTheServiceIsOverridden)
         string installer = "";
         await StartDpsAsync(settings =>
@@ -285,8 +330,8 @@ public class DpsInstallPlugin : DpsTestBase
 
     /// <summary>
     /// A variable of InstallPackageEnvironment that DPS already has in its own environment is set for the installer instead of refused. Before,
-    /// EnvironmentVariables.Add threw "Value does not fall within the expected range" (InstallPlugin.cs:344, :382), e.g. on GitHub's runners, which
-    /// have DEBIAN_FRONTEND, the default variable (Settings.cs:90-93), and the Python installation of a plugin failed
+    /// EnvironmentVariables.Add threw "Value does not fall within the expected range" (InstallPlugin.cs:485, :551), e.g. on GitHub's runners, which
+    /// have DEBIAN_FRONTEND, the default variable (Settings.cs:129-133), and the Python installation of a plugin failed
     /// </summary>
     [Test]
     public async Task VariableOfTheServiceIsOverridden()
@@ -328,8 +373,8 @@ public class DpsInstallPlugin : DpsTestBase
     [Test]
     public async Task PackageDependenciesAreLeftToTheRootService()
     {
-        // The regular service skips SbcPackageDependencies (InstallPlugin.cs:54-70), DCS forwards InstallPlugin to the root service as well
-        // (DuetControlServer/Commands/Plugins/InstallPlugin.cs:148-152)
+        // The regular service skips SbcPackageDependencies (InstallPlugin.cs:56-176), DCS forwards InstallPlugin to the root service as well
+        // (DuetControlServer/Commands/Plugins/InstallPlugin.cs:193-197)
         await StartDpsAsync(register: false);
         await InstallAsync(Package(Manifest("Packages", manifest => manifest["sbcPackageDependencies"] = new JsonArray("nano")), ("dsf/file", "x")));
         Assert.That(FakeTool.Calls(Dps!.Settings.PreinstallPackageCommand), Is.Empty);
@@ -366,7 +411,7 @@ public class DpsInstallPlugin : DpsTestBase
 
     /// <summary>
     /// A plugin can write below its own directory (owner {pluginDirectory}/** rwmlk, apparmor.conf:29), so it can replace its dsf directory with a
-    /// symlink. When the same plugin is upgraded, DCS uninstalls it with ForUpgrade (DuetControlServer/Commands/Plugins/InstallPlugin.cs:139-146), which
+    /// symlink. When the same plugin is upgraded, DCS uninstalls it with ForUpgrade (DuetControlServer/Commands/Plugins/InstallPlugin.cs:158-165), which
     /// deletes only the files listed in the manifest and keeps the symlink, and InstallPlugin keeps the plugin directory (Upgrade). DPS runs without
     /// AppArmor profile, so writing through the symlink would reach wherever the dsf user may write, e.g. 0:/sys/config.g, which DCS refuses as sd/ entry.
     /// The zip-slip guard resolves the symlinks of the parent directories (Path.IsInside, DuetSharedLibrary/PathExtensions.cs)
@@ -448,7 +493,7 @@ public class DpsInstallPlugin : DpsTestBase
 
     /// <summary>
     /// The id is optional in PluginManifest (PluginManifest.cs:25-26). With an empty id the plugin base would be the plugin directory itself
-    /// (InstallPlugin.cs:84), which would be deleted with all installed plugins (InstallPlugin.cs:85-102). DPS refuses such a manifest with the check that
+    /// (InstallPlugin.cs:210), which would be deleted with all installed plugins (InstallPlugin.cs:216-229). DPS refuses such a manifest with the check that
     /// DCS makes before it forwards InstallPlugin (DuetSharedLibrary/PluginManifestCheck.cs, DuetControlServer/Commands/Plugins/InstallPlugin.cs)
     /// </summary>
     [Test]
