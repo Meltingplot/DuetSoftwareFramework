@@ -1621,7 +1621,8 @@ public class MCodeHandler(
                     jobRunning = jobProcessor.IsJobRunning;
                 }
 
-                if (jobPaused || !jobRunning)
+                // M32 and M37 P start the file whenever they succeed (GCodes2.cpp:1216, GCodes3.cpp:330), and start.g may stop it again before the next update. M37 S does not (GCodes2.cpp:1551-1574)
+                if (jobPaused || (!jobRunning && !(code.MajorNumber == 32 || (code.MajorNumber == 37 && code.HasParameter('P')))))
                 {
                     // M24 only releases a feed hold while one is active, so RRF decides if the paused job has been resumed or the selected file
                     // started as well. Starting a file makes RRF report job.duration straight away
