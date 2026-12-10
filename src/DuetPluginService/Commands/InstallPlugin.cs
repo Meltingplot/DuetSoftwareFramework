@@ -67,6 +67,11 @@ public sealed class InstallPlugin(IPermissionManager permissionManager, PluginSt
             // Mask only units that do not exist yet, before the package scripts can enable or start them.
             // The record lists the units masked by this plugin so that upgrades and uninstalls leave other masks alone
             string maskRecord = Path.Combine(_settings.MaskedUnitsDirectory, $"{plugin.Id}.masked");
+            if (plugin.SbcMaskedUnits.Count > 0 || File.Exists(maskRecord))
+            {
+                // The unit commands run as root and root writes the record, so they must come from settings that nobody else may change
+                privileges.CheckSettings();
+            }
             List<string> maskedUnits = File.Exists(maskRecord) ? [.. await File.ReadAllLinesAsync(maskRecord, cancellationToken)] : [];
             int previouslyMasked = maskedUnits.Count;
             try

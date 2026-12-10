@@ -197,6 +197,8 @@ public sealed class UninstallPlugin(IPermissionManager permissionManager, Plugin
         string maskRecord = Path.Combine(_settings.MaskedUnitsDirectory, $"{Plugin}.masked");
         if (privileges.IsPrivileged && !ForUpgrade && File.Exists(maskRecord))
         {
+            // The unmask command runs as root, so it must come from settings that nobody else may change
+            privileges.CheckSettings();
             foreach (string unit in await File.ReadAllLinesAsync(maskRecord, cancellationToken))
             {
                 if (InstallPlugin.IsUnitMaskedByOtherPlugin(_settings, Plugin, unit))

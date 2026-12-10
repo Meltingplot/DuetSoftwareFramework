@@ -32,7 +32,8 @@ using Settings = DuetPluginService.Settings;
 /// connections it opens itself (ResolvePath, SetPluginProcess, WriteMessage, SetUpdateStatus).
 /// The settings point to a temporary directory: AppArmor profiles go to a directory of their own, apparmor_parser, the Python package installer and the
 /// package managers are replaced by <see cref="FakeTool"/> scripts that record their arguments, and the profile template is a copy of the one that DSF ships
-/// (pkg/common/duetpluginservice/opt/dsf/conf/apparmor.conf), systemd-run is a <see cref="FakeTool"/> as well and aa-exec a <see cref="FakeAppArmorExec"/>.
+/// (pkg/common/duetpluginservice/opt/dsf/conf/apparmor.conf), systemd-run and the systemctl commands that check, mask and unmask units are <see cref="FakeTool"/> scripts as well, aa-exec is a <see cref="FakeAppArmorExec"/>,
+/// and the records of masked units and the unit directories of packages are below the temporary directory too.
 /// The template and a settings file are in a directory conf like the packages install them in /opt/dsf/conf, so that nobody but the user of the test may
 /// change them, which the root service checks (<see cref="ServicePrivileges.ForSettingsFile"/>, <see cref="RootSettingsFiles"/>). The tests run as a regular
 /// user. By default DPS is
@@ -151,6 +152,11 @@ public sealed class DpsHost : IAsyncDisposable
             InstallLocalPackageCommand = FakeTool.Create(directory, "dpkg-install"),
             UninstallLocalPackageCommand = FakeTool.Create(directory, "dpkg-remove"),
             SystemdRunCommand = FakeTool.Create(directory, "systemd-run"),
+            CheckUnitCommand = FakeTool.Create(directory, "systemctl-check"),
+            MaskUnitCommand = FakeTool.Create(directory, "systemctl-mask"),
+            UnmaskUnitCommand = FakeTool.Create(directory, "systemctl-unmask"),
+            PackageUnitDirectories = [Path.Combine(directory, "units")],
+            MaskedUnitsDirectory = Path.Combine(directory, "masked"),
             AppArmorExecCommand = FakeAppArmorExec.Create(directory)
         };
         configure?.Invoke(settings);

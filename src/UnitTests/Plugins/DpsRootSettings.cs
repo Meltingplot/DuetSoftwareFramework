@@ -97,7 +97,8 @@ public class DpsRootSettings : DpsTestBase
     {
         DuetPluginService.Settings settings = Dps!.Settings;
         foreach (string tool in new[] { settings.PreinstallPackageCommand, settings.InstallPackageCommand, settings.InstallPythonPackageCommand, settings.InstallLocalPackageCommand,
-            settings.UninstallLocalPackageCommand, settings.SystemdRunCommand, settings.AppArmorParser })
+            settings.UninstallLocalPackageCommand, settings.SystemdRunCommand, settings.AppArmorParser, settings.CheckUnitCommand, settings.MaskUnitCommand,
+            settings.UnmaskUnitCommand })
         {
             Assert.That(FakeTool.Calls(tool), Is.Empty, Path.GetFileName(tool));
         }
@@ -137,6 +138,12 @@ public class DpsRootSettings : DpsTestBase
         ArgumentException e = (await Assert.ThrowsAsync<ArgumentException>(async () => await InstallAsync(Package("Packages", manifest =>
             manifest["sbcPackageDependencies"] = new JsonArray("nano"), ("dsf/file", "x")))))!;
         Assert.That(e.Message, Is.EqualTo(SettingsError));
+
+        // Units to mask for a regular plugin: neither the check nor the mask command, and root writes no record
+        e = (await Assert.ThrowsAsync<ArgumentException>(async () => await InstallAsync(Package("Masking", manifest =>
+            manifest["sbcMaskedUnits"] = new JsonArray("daemon.service"), ("dsf/file", "x")))))!;
+        Assert.That(e.Message, Is.EqualTo(SettingsError));
+        Assert.That(Path.Exists(Path.Combine(Dps!.Settings.MaskedUnitsDirectory, "Masking.masked")), Is.False);
 
         // Security profile of a regular plugin: neither the template nor apparmor_parser
         e = (await Assert.ThrowsAsync<ArgumentException>(async () => await InstallAsync(Package("Confined", null, ("dsf/file", "x")))))!;
@@ -182,6 +189,16 @@ public class DpsRootSettings : DpsTestBase
         Assert.That(e.Message, Is.EqualTo(SettingsError));
         Assert.That(File.Exists(Path.Combine(PluginDirectory, "Root/dsf/plugin.sh")), Is.True);
         Assert.That(File.Exists(Path.Combine(PluginDirectory, "Root.json")), Is.True);
+
+        // Units masked for a regular plugin stay masked, and their record stays
+        Plugin masking = new() { Id = "Masking", Name = "Masking", Pid = -1 };
+        await Dps.AddToStoreAsync(masking);
+        Directory.CreateDirectory(Dps.Settings.MaskedUnitsDirectory);
+        string maskRecord = Path.Combine(Dps.Settings.MaskedUnitsDirectory, "Masking.masked");
+        File.WriteAllText(maskRecord, "daemon.service\n");
+        e = (await Assert.ThrowsAsync<ArgumentException>(async () => await UninstallAsync("Masking")))!;
+        Assert.That(e.Message, Is.EqualTo(SettingsError));
+        Assert.That(File.ReadAllText(maskRecord), Is.EqualTo("daemon.service\n"));
 
         // A root plugin is not started from the plugin directory of the settings
         e = (await Assert.ThrowsAsync<ArgumentException>(async () => await StartAsync("Root")))!;
