@@ -267,7 +267,7 @@ public class SbcTriggerEvaluation
     {
         // The expression can be evaluated while avgLoad is low because || stops there, RRF evaluates the rest and fails at the unknown field
         // once avgLoad is high. An error must not stop the evaluation loop (SbcTriggerService.cs:445-456). What happens to the failing trigger
-        // itself is the subject of ErrorInLaterEvaluationDisablesTheTrigger
+        // itself is the subject of ErrorInLaterEvaluationDeletesTheTrigger
         Assert.That(await _host.ExecuteAsync("M581.1 T20 P\"sbc.cpu.avgLoad < 0.5 || sbc.cpu.noSuchField == 1\""), Is.EqualTo("\n"));
         await RegisterSentinelAsync();
 
@@ -290,21 +290,24 @@ public class SbcTriggerEvaluation
         Assert.That(report, Is.EqualTo("\n"), "DSF still reports the trigger as its own");
     }
 
-    [Test, Explicit("SbcTriggerService.cs:445-456 deletes the trigger instead of disabling it, so it reports no trigger and R0 cannot enable it again (upstream 66f1afcbb, open-findings SU7)")]
-    public async Task ErrorInLaterEvaluationDisablesTheTrigger()
+    [Test]
+    public async Task ErrorInLaterEvaluationDeletesTheTrigger()
     {
         // Wiki M581.1: "If no error occurs while executing M581.1 but an error occurs while evaluating the expression subsequently, an error message
-        // is reported to all input channels and the trigger is disabled", like TriggerItem.cpp:133-149 (condition = -1, "Trigger N disabled")
+        // is reported to all input channels and the trigger is disabled". RRF keeps such a trigger with condition -1 (TriggerItem.cpp:182-184), so
+        // M581.1 T<n> still reports it and R0 enables it again. Upstream 66f1afcbb deletes it (SbcTriggerService.cs:445-456), so the report goes to
+        // RRF afterwards. Tim decided on 2026-12-10 that the fork keeps upstream's behaviour (design/open-findings.md, SU7)
         Assert.That(await _host.ExecuteAsync("M581.1 T20 P\"sbc.cpu.avgLoad < 0.5 || sbc.cpu.noSuchField == 1\""), Is.EqualTo("\n"));
         await RegisterSentinelAsync();
         await SetAsync(avgLoad: 0.9F);
         await PassSentinelAsync();
 
-        Assert.That(await _host.ExecuteAsync("M581.1 T20"), Does.StartWith("Trigger 20 if enabled would fire"));
         using (await _host.Model.AccessReadOnlyAsync())
         {
-            Assert.That(_host.Model.Messages.Any(message => message.Type == MessageType.Error && message.Content.Contains("Trigger 20 disabled")), Is.True);
+            Assert.That(_host.Model.Messages.Any(message => message.Type == MessageType.Error && message.Content.EndsWith("\nTrigger 20 disabled")), Is.True);
         }
+        await _host.ExecuteAsync("M581.1 T20");
+        Assert.That(_host.Firmware.GetReceivedCodes(CodeChannel.HTTP).Select(code => code.Text), Has.Member("M581.1 T20"), "DSF still reports the trigger as its own");
     }
 
     [Test]
