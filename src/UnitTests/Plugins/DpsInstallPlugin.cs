@@ -171,6 +171,25 @@ public class DpsInstallPlugin : DpsTestBase
         Assert.That(File.Exists(Path.Combine(PluginDirectory, "NoExe.json")), Is.False);
     }
 
+    /// <summary>
+    /// The installation lists the web files while it extracts the archive (InstallPlugin.cs:285) and creates their directories and links only after that
+    /// (:365-400). The rollback of an installation that failed in between looked into a web directory that did not exist, stopped with a
+    /// DirectoryNotFoundException and left the plugin directory and the files on the virtual SD card behind (UninstallPlugin.cs:130-136)
+    /// </summary>
+    [Test]
+    public async Task RollbackBeforeTheWebFilesRemovesTheOtherFiles()
+    {
+        await StartDpsAsync(register: false);
+        Directory.CreateDirectory(Path.Combine(SdDirectory, "sys/blocked.g"));
+        Exception e = (await Assert.CatchAsync(async () =>
+            await InstallAsync(Package(Manifest("Early"), ("dsf/early", "x"), ("dwc/Early/Early.js", "js"), ("sd/macros/early.g", "M117"), ("sd/sys/blocked.g", "M117")))))!;
+        Assert.That(e.Message, Does.Contain("blocked.g"), "The rollback failed instead of the installation");
+        Assert.That(File.Exists(Path.Combine(SdDirectory, "macros/early.g")), Is.False);
+        Assert.That(Directory.Exists(Path.Combine(PluginDirectory, "Early")), Is.False);
+        Assert.That(Path.Exists(Path.Combine(SdDirectory, "www/Early")), Is.False);
+        Assert.That(await Dps!.GetPluginAsync("Early"), Is.Null);
+    }
+
     [TestCase(null, "plugin.json not found in the ZIP file")]
     [TestCase("{\"name\":\"No id\"}", "Plugin manifest must provide an id and a name")]
     [TestCase("{\"id\":\"NoName\"}", "Plugin manifest must provide an id and a name")]

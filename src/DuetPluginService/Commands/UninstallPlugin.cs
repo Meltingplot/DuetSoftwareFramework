@@ -127,8 +127,9 @@ public sealed class UninstallPlugin(IPermissionManager permissionManager, Plugin
                     File.Delete(installWwwPath);
                 }
 
+                // A failed installation lists the web files before it creates their directories and links (InstallPlugin.cs:285, :365-400)
                 string directory = Path.GetDirectoryName(installWwwPath)!;
-                if (!Directory.EnumerateFileSystemEntries(directory).Any())
+                if (Directory.Exists(directory) && !Directory.EnumerateFileSystemEntries(directory).Any())
                 {
                     logger.LogDebug("Removing {Directory}", directory);
                     Directory.Delete(directory);
