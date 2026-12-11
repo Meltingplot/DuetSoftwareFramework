@@ -167,25 +167,33 @@ public sealed class InstallPlugin(CommandFactory commandFactory, Model.ObjectMod
         // Forward this command to the plugin services
         // 1) Install regular files via dsf user
         // 2) Perform policy generation using AppArmor profiles via root
+        bool rollBackAsRoot = false;
         try
         {
             await PluginService.PerformCommandAsync(this, false, cancellationToken);
+
+            // The root service installs the plugin directory and the manifest of a plugin with super-user permissions and registers it before that
+            // (DuetPluginService/Commands/InstallPlugin.cs:178-186, :237-241). Any other plugin it registers only once its part has succeeded (:422-429)
+            rollBackAsRoot = plugin.SbcPermissions.HasFlag(SbcPermissions.SuperUser);
             await PluginService.PerformCommandAsync(this, true, cancellationToken);
         }
         catch
         {
-            // The root service has nothing on record for a failed installation, so the regular one removes whatever got installed
-            UninstallPlugin rollbackCommand = commandFactory.Create<UninstallPlugin>();
-            rollbackCommand.Plugin = plugin.Id;
-            rollbackCommand.ForUpgrade = Upgrade;
-            rollbackCommand.ForRollback = true;
-            try
+            // Each service removes what it has on record for the failed installation, as for an uninstallation
+            foreach (bool asRoot in rollBackAsRoot ? new[] { false, true } : [false])
             {
-                await PluginService.PerformCommandAsync(rollbackCommand, false, CancellationToken.None);
-            }
-            catch (Exception e)
-            {
-                logger.LogWarning(e,"Failed to roll back installation of plugin {Plugin}", plugin.Id);
+                UninstallPlugin rollbackCommand = commandFactory.Create<UninstallPlugin>();
+                rollbackCommand.Plugin = plugin.Id;
+                rollbackCommand.ForUpgrade = Upgrade;
+                rollbackCommand.ForRollback = true;
+                try
+                {
+                    await PluginService.PerformCommandAsync(rollbackCommand, asRoot, CancellationToken.None);
+                }
+                catch (Exception e)
+                {
+                    logger.LogWarning(e,"Failed to roll back installation of plugin {Plugin}", plugin.Id);
+                }
             }
             throw;
         }

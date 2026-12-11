@@ -148,6 +148,65 @@ public class DpsThroughDcs : DpsTestBase
     }
 
     /// <summary>
+    /// SU6 (design/open-findings.md): DCS rolled a failed installation back through the regular service only. For a plugin with SuperUser the root service
+    /// installs the plugin directory and the manifest and registers the plugin before that (DuetPluginService/Commands/InstallPlugin.cs:178-186, :237-241),
+    /// so it kept all of it, and DCS and the root service would load the manifest again at the next start (Model/PeriodicUpdateService.cs:97-125,
+    /// DuetPluginService/PluginService.cs:43-77). Now each service that has the plugin on record gets the rollback
+    /// (DuetControlServer/Commands/Plugins/InstallPlugin.cs:170-199). Any other plugin the root service registers only once its part has succeeded
+    /// (DuetPluginService/Commands/InstallPlugin.cs:422-429), and it has nothing at all when the regular service failed before it
+    /// </summary>
+    [TestCase(true, false)]
+    [TestCase(false, false)]
+    [TestCase(true, true)]
+    public async Task FailedInstallationIsRolledBackByTheServicesThatHaveItOnRecord(bool superUser, bool regularServiceFails)
+    {
+        using CommandConnection client = await ConnectAsync();
+        await StartDpsAsync();
+        await using FakePluginService root = await StartRootServiceAsync();
+        await EnableRootPluginSupportAsync();
+        root.Responder = command => Task.FromResult((command.GetProperty("command").GetString() == "InstallPlugin")
+            ? "{\"success\":false,\"errorType\":\"ArgumentException\",\"errorMessage\":\"Failed to install packages for plugin Failing, package manager exited with code 1\"}"
+            : FakePluginService.DefaultResponse(command));
+
+        // The regular service fails at the last SD file if a directory is in its way
+        if (regularServiceFails)
+        {
+            Directory.CreateDirectory(Path.Combine(SdDirectory, "sys/blocked.g"));
+        }
+        string package = PluginPackage.Create(OutsidePath("Failing.zip"), new JsonObject
+        {
+            ["id"] = "Failing",
+            ["name"] = "Failing",
+            ["sbcExecutable"] = "plugin.sh",
+            ["sbcPermissions"] = new JsonArray(superUser ? "superUser" : "readGCodes")
+        }.ToJsonString(), ("dsf/plugin.sh", "#!/bin/sh\nexec sleep 30"), ("dwc/Failing.js", "js"), ("sd/macros/failing.g", "M117"), ("sd/sys/blocked.g", "M117"));
+        InternalServerException e = (await Assert.ThrowsAsync<InternalServerException>(async () => await client.InstallPluginAsync(package)))!;
+        Assert.That(e.Message, Does.Contain(regularServiceFails ? "blocked.g" : "Failed to install packages for plugin Failing"));
+
+        // The regular service has removed its part
+        Assert.That(File.Exists(Path.Combine(SdDirectory, "macros/failing.g")), Is.False);
+        Assert.That(Path.Exists(Path.Combine(SdDirectory, "www/Failing.js")), Is.False);
+        Assert.That(Directory.Exists(Path.Combine(PluginDirectory, "Failing")), Is.False);
+        Assert.That(await Dps!.GetPluginAsync("Failing"), Is.Null);
+        Assert.That(await GetFromDcsAsync("Failing"), Is.Null);
+
+        // The root service gets the rollback only if it has the plugin on record
+        JsonElement[] rollbacks = [.. root.ReceivedCommands.Where(command => command.GetProperty("command").GetString() == "UninstallPlugin")];
+        Assert.That(root.ReceivedCommands.Any(command => command.GetProperty("command").GetString() == "InstallPlugin"), Is.EqualTo(!regularServiceFails));
+        if (superUser && !regularServiceFails)
+        {
+            Assert.That(rollbacks, Has.Length.EqualTo(1));
+            Assert.That(rollbacks[0].GetProperty("plugin").GetString(), Is.EqualTo("Failing"));
+            Assert.That(rollbacks[0].GetProperty("forRollback").GetBoolean(), Is.True);
+            Assert.That(rollbacks[0].GetProperty("forUpgrade").GetBoolean(), Is.False);
+        }
+        else
+        {
+            Assert.That(rollbacks, Is.Empty);
+        }
+    }
+
+    /// <summary>
     /// "By default root plugins are not allowed" (PLUGINS.md:15-16): DCS refuses to install a plugin with SuperUser unless RootPluginSupport is set. The
     /// plugin directory belongs to the dsf user, and plugins with ManagePlugins may write it (AppArmorPermissionManager.cs:69-72), ManagePlugins is also what
     /// ReloadPlugin and StartPlugin require (DuetAPI/Commands/Plugins). So ReloadPlugin makes the check of the installation

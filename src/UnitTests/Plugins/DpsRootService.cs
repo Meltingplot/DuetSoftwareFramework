@@ -309,6 +309,49 @@ public class DpsRootService : DpsTestBase
         Assert.That(plugin.SdFiles, Is.EqualTo(new[] { "macros/root.g" }));
     }
 
+    /// <summary>
+    /// SU6 (design/open-findings.md): the Python packages of a plugin with SuperUser fail after the root service has registered it, masked its unit and
+    /// written its plugin directory and manifest (InstallPlugin.cs:69-101, :237-241, :404-418). The rollback that DCS sends to the root service as well
+    /// (DuetControlServer/Commands/Plugins/InstallPlugin.cs:170-199) removes all of it, as an uninstallation does (UninstallPlugin.cs)
+    /// </summary>
+    [Test]
+    public async Task FailedInstallationOfARootPluginIsRolledBack()
+    {
+        await StartRootDpsAsync();
+        FakeTool.SetExitCode(Dps!.Settings.CheckUnitCommand, 1);
+        FakeTool.SetExitCode(Dps.Settings.InstallPythonPackageCommand, 1);
+        Directory.CreateDirectory(Dps.Settings.PackageUnitDirectories[0]);
+        File.WriteAllText(Path.Combine(Dps.Settings.PackageUnitDirectories[0], "daemon.service"), "[Unit]\n");
+        string package = Package(Manifest("Root", manifest =>
+        {
+            manifest["sbcExecutable"] = "root";
+            manifest["sbcPermissions"] = new JsonArray("superUser");
+            manifest["sbcPythonDependencies"] = new JsonArray("requests");
+            manifest["sbcMaskedUnits"] = new JsonArray("daemon.service");
+        }), ("dsf/root", "#!/bin/sh\nexec sleep 30\n"), ("sd/macros/root.g", "M117"));
+        ArgumentException e = (await Assert.ThrowsAsync<ArgumentException>(async () => await InstallAsync(package)))!;
+        Assert.That(e.Message, Is.EqualTo("Failed to install packages for plugin Root, package manager exited with code 1"));
+
+        // What the root service has left behind
+        string pluginBase = Path.Combine(PluginDirectory, "Root");
+        string manifestFile = Path.Combine(PluginDirectory, "Root.json");
+        string maskRecord = Path.Combine(Dps.Settings.MaskedUnitsDirectory, "Root.masked");
+        Assert.That(await Dps.GetPluginAsync("Root"), Is.Not.Null);
+        Assert.That(File.Exists(manifestFile), Is.True);
+        Assert.That(File.Exists(Path.Combine(pluginBase, "dsf/root")), Is.True);
+        Assert.That(File.ReadAllLines(maskRecord), Is.EqualTo(new[] { "daemon.service" }));
+
+        DuetPluginService.IPC.UninstallPlugin rollback = Dps.Create<DuetPluginService.IPC.UninstallPlugin>();
+        rollback.Plugin = "Root";
+        rollback.ForRollback = true;
+        await rollback.ExecuteAsync();
+        Assert.That(await Dps.GetPluginAsync("Root"), Is.Null);
+        Assert.That(File.Exists(manifestFile), Is.False);
+        Assert.That(Directory.Exists(pluginBase), Is.False);
+        Assert.That(FakeTool.Calls(Dps.Settings.UnmaskUnitCommand), Is.EqualTo(new[] { "unmask daemon.service" }));
+        Assert.That(File.Exists(maskRecord), Is.False);
+    }
+
     [Test]
     public async Task InstalledRootPluginIsStarted()
     {
