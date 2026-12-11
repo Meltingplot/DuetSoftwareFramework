@@ -119,7 +119,7 @@ public class FileInfoReplies : LabTest
         await G3Helpers.RequireControlServerWithNewFixesAsync("#218");
         string nested = new string('(', DeepNesting) + "1" + new string(')', DeepNesting);
         string cursor = await Lab.GetJournalCursorAsync();
-        int lines;
+        (int Lines, bool Settled) journal;
         try
         {
             await CheckNestedCustomInfoAsync(nested);
@@ -127,9 +127,10 @@ public class FileInfoReplies : LabTest
         finally
         {
             // Before DSF #251 the refusal was logged with a stack trace of thousands of lines (lab run 2026-11-25), which journald limits
-            lines = await G1Helpers.LetJournaldRateLimitPassAsync(cursor);
+            journal = await G1Helpers.LetJournaldRateLimitPassAsync(cursor);
         }
-        Assert.That(lines, Is.LessThan(G1Helpers.MaxRefusalLines), "The refusal was logged with a stack frame per nesting level (DSF #251)");
+        Assert.That(journal.Settled, Is.True, $"DCS still logged {G1Helpers.MaxJournalSettleSeconds} s after the refusal, so its lines cannot be counted");
+        Assert.That(journal.Lines, Is.LessThan(G1Helpers.MaxRefusalLines), "The refusal was logged with a stack frame per nesting level (DSF #251)");
     }
 
     /// <summary>
