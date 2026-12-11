@@ -169,14 +169,22 @@ internal static partial class G1Helpers
     /// interval (journald.conf(5) RateLimitIntervalSec, default 30 s; the lab image keeps about 4000 lines of one refusal). Later tests would miss the
     /// lines they look for: on 2026-11-25 FirmwareRestart started 16 s after a refusal and missed "Connection to controller has been reset".
     /// The wait is unconditional: when the reply comes, DCS may still be writing the trace, and journald notes "Suppressed N messages" only once the
-    /// unit logs again after the interval. So the helper waits until the number of kept lines stops growing, then for one interval
+    /// unit logs again after the interval. So the helper waits until the number of kept lines stops growing, then for one interval.
+    /// A DCS that never stops logging ends the wait after <see cref="MaxJournalSettleSeconds"/>: on 2026-12-11 two SBC plugins crashed and were
+    /// restarted every 2 to 4 s, DCS logged each crash, and the wait went on for half an hour until the run was stopped
     /// </summary>
-    /// <returns>Number of lines of DCS since the cursor that journald kept</returns>
-    public static async Task<int> LetJournaldRateLimitPassAsync(string cursor)
+    /// <returns>Number of lines of DCS since the cursor that journald kept, and whether DCS stopped logging within the limit</returns>
+    public static async Task<(int Lines, bool Settled)> LetJournaldRateLimitPassAsync(string cursor)
     {
+        Stopwatch waited = Stopwatch.StartNew();
         int lines = await CountJournalLinesAsync(cursor), last;
         do
         {
+            if (waited.Elapsed.TotalSeconds > MaxJournalSettleSeconds)
+            {
+                TestContext.Progress.WriteLine($"DCS still logs after {MaxJournalSettleSeconds} s, journald kept {lines} lines of DCS");
+                return (lines, false);
+            }
             last = lines;
             await Task.Delay(TimeSpan.FromSeconds(2));
             lines = await CountJournalLinesAsync(cursor);
@@ -184,8 +192,14 @@ internal static partial class G1Helpers
         while (lines != last);
         TestContext.Progress.WriteLine($"journald kept {lines} lines of DCS, waiting 31 s for its rate limit interval");
         await Task.Delay(TimeSpan.FromSeconds(31));
-        return lines;
+        return (lines, true);
     }
+
+    /// <summary>
+    /// Longest time in seconds that <see cref="LetJournaldRateLimitPassAsync"/> waits for DCS to stop logging. A refusal and its trace are logged
+    /// within seconds, so a DCS that still logs after this time logs for another reason, and the count of lines says nothing about the refusal
+    /// </summary>
+    public const int MaxJournalSettleSeconds = 120;
 
     /// <summary>
     /// Longest time in seconds in which the model of the session showed no new state.upTime, which RRF counts once a second

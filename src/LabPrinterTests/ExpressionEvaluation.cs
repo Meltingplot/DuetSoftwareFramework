@@ -79,7 +79,7 @@ public class ExpressionEvaluation : LabTest
         string pid = await Lab.GetControlServerPidAsync();
         string cursor = await Lab.GetJournalCursorAsync();
 
-        int lines;
+        (int Lines, bool Settled) journal;
         try
         {
             string reply = await G1Helpers.SendOrRecoverAsync(Session, code, pid, 60);
@@ -89,9 +89,10 @@ public class ExpressionEvaluation : LabTest
         }
         finally
         {
-            lines = await G1Helpers.LetJournaldRateLimitPassAsync(cursor);
+            journal = await G1Helpers.LetJournaldRateLimitPassAsync(cursor);
         }
-        Assert.That(lines, Is.LessThan(G1Helpers.MaxRefusalLines), "The refusal was logged with a stack frame per nesting level (DSF #251)");
+        Assert.That(journal.Settled, Is.True, $"DCS still logged {G1Helpers.MaxJournalSettleSeconds} s after the refusal, so its lines cannot be counted");
+        Assert.That(journal.Lines, Is.LessThan(G1Helpers.MaxRefusalLines), "The refusal was logged with a stack frame per nesting level (DSF #251)");
     }
 
     /// <summary>
