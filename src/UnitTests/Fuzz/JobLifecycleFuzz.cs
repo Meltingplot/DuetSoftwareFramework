@@ -925,12 +925,14 @@ internal sealed class JobLifecycleRun(JobLifecycleSequence input) : IAsyncDispos
         await WaitForAllStepsAsync(checkReplies: true);
 
         // DSF ends the job the way RRF ended the print. An abort in pause.g on File aborts the job with the files of File (Processor.cs:1008-1014),
-        // and RRF then stops the print with "Cancelled printing file" as well (FakeGCodesPrinting.StopPrint, GCodes.cpp:5093-5096)
-        string? rrfEnd = RrfPrintEnd();
-        if (rrfEnd is null)
+        // and RRF then stops the print with "Cancelled printing file" as well (FakeGCodesPrinting.StopPrint, GCodes.cpp:5149-5151). RRF only queues
+        // that message (SbcInterface.cpp:2752-2790) and sends it with a later transfer (:310-323, :1526), but it stops printing at once (GCodes.cpp:5165),
+        // so the job can count as ended before the message has been sent. The fake firmware does the same (FakeFirmware.cs:2236-2260, :2151-2157)
+        if (!await WaitForAnyAsync(() => RrfPrintEnd() is not null, Timeout))
         {
             throw Fail("outcome", $"RRF did not report the end of the print: {DescribeState()}");
         }
+        string rrfEnd = RrfPrintEnd()!;
         bool cancelled = rrfEnd.StartsWith("Cancelled", StringComparison.Ordinal);
         bool pauseAbortedOnFile = input.PauseMacro && input.PauseSuffix == LifecycleSuffix.Abort && Firmware.GetSentPackets()
             .Any(packet => packet.Request == Request.ExecuteMacro && packet.Channel == CodeChannel.File && packet.Text == "pause.g" && packet.Timestamp > _jobStart);
