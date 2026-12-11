@@ -1197,3 +1197,33 @@ Bewertung:
 - Der Kandidat 72cecca4c ist als Side-Load ohne Befund gegen RRF 3.7.1-rc.1+mp.2 und den Link durchgelaufen. Ausgelieferter Code seit dem Baum 912e26727 ist nur `ParserChecksum.cs` (#327); der Lauf deckt R2 für das Tag v3.7.1-rc.1+mp.5.
 - Die Zählungen gleichen denen vom 2026-12-01 (H2 in den M99-Tests, Resends um eine Minute gehäuft).
 - Nicht auf der Maschine geprüft: die Fälle aus dem Commit 1c31da3 von chx350-config (Laden mit nicht referenziertem Z, Türzyklus mit dem PA6-Profil, Referenzfahrt im Automatikmodus). Sie brauchen Bewegung und Heizen (Stufe 4) und ein Image mit dem neuen Pin.
+
+### 2026-12-11: Release-Prüfung des Upstream-Syncs 3.7.1, abgebrochen (Befund SU10)
+
+```
+Datum, Zeit (UTC): 2026-12-11, 11:00:12 bis 11:01:51 Firmware-Side-Load, 11:02:04 bis 12:40:57 Standardlauf (ab 11:05:57 ohne Fortschritt, um 12:40:26 abgebrochen), 12:47:56 bis 12:50:25 Prüfung der Testfixes ohne Side-Load, 12:50:35 bis 12:59:32 mit Side-Load
+Anlass, PR, Commit: Upstream-Sync vom 2026-12-10 (#335, Pin #336, dazu #337 und #338), Kandidat v3.7-dev 49fcb487f. Umfang "Neues RRF-Release", weil RRF und Duet3Expansion 3.7.1 übernommen haben, dazu M-5 (R3), weil #335 den Jobpfad geändert hat
+DSF: 3.7.1-rc.1+mp.5 im Image. Side-Load von DCS und DWS aus 49fcb487f (Baum 8ce0e10d4815b9ec67b12ce023f6ed1eb79efc38), 33 Dateien: die 5 DLLs von DSF und die 28 `.dll`, die sich vom Image unterscheiden (keine `.so`)
+RRF: Lab-Build des Pins f10931c3c mit der Versionszeile 3.7.1+1.mp.1 (Regel für das nächste Release; nur `src/Version.h` geändert, nicht committet), sha256 a956433b5a3423a2..., 1.029.308 B, Firmware-Side-Load mit firmware/sideload/fw-sideload.sh
+Erweiterungen: Lab-Builds des Pins da3730c7 mit der Versionszeile 3.7.1+mp.1: TOOL1LC 408b9b004e4c48a9..., EXP1HCL 2fe4d8fa40ee337c..., SZP cd8805ce24d76aed..., alle 7 Boards geflasht. Gebaut nach `git clean -fdx` aller Submodule, also ohne die -g-Objekte des Pointer-Checks
+DWC: nicht geprüft
+Stufen und Freigabe durch: 2, Tim ("Lab-Lauf freigegeben, starte ihn")
+Block 0: CI auf 49fcb487f (Unit tests, RRF harness) grün. Labortests: 156 gelistet
+Standardlauf: 17 bestanden, 1 fehlgeschlagen (DateBeyondYear9999IsAnError), 4 übersprungen, 4 explizit nicht gelaufen, dann hing DeeplyNestedExpressionIsRefused in G1Helpers.LetJournaldRateLimitPassAsync. Abgebrochen durch Beenden des Testhosts, der Runner hat ausgewertet und zurückgebaut
+Ursache des Hängens: QualityAssurance und Vigil stürzten ab dem ersten Start des side-geladenen DCS 3.7.1 (11:03:23) in dsf-python ab ("State._power_fail_script must be of type <class 'str'> ... Got NoneType", Befund SU10 in design/open-findings.md) und wurden alle 2 bis 4 s neu gestartet, 1307 Mal in 35 min. Die Zahl der DCS-Zeilen wuchs deshalb ständig, und der Helfer wartete ohne Obergrenze darauf, dass sie stehen bleibt
+Fehlgeschlagen: DateBeyondYear9999IsAnError erwartete den Text von #250 ("date and time ... is out of range"). Upstream 9dd1556d7 (in #335) antwortet mit "Invalid date/time '10000-01-01T00:00:00'"
+Journal: 59892 Zeilen, 7 DCS-Starts. Keine Zeile einer Befundkategorie. Nur notiert: 4040 x "Client with outdated protocol version" (die Plugins mit dsf-python 3.7.0b1 sprechen Protokoll 12, DCS 3.7.1 erwartet 13; Warnung, die Verbindung bleibt), 2680 x "has no value" (Warnungen der Plugin-Patches bei jedem Neustart), 15 x "Resending packet #"
+M122: DSF-Zähler und RRF-Link-Zähler 0 -> 0
+Rückbau: Runner (Abschnitt 10) ok bis auf den leeren Ordner 0:/macros/lab-tests des abgebrochenen Tests, von Hand als dsf entfernt. Danach DCS 3.7.1-rc.1+mp.5 des Images, idle, Default-Modus (vorher Automatik). Unter diesem DCS laufen die Plugins mit der neuen Firmware ohne Absturz (0 Zeilen seit seinem Start). Der Firmware-Side-Load bleibt bis zum nächsten Neustart des SBC
+Prüfung der Testfixes ohne Side-Load (DCS des Images): DateBeyondYear9999IsAnError, DeeplyNestedExpressionIsRefused (2 Fälle), DeeplyNestedCustomInfoIsSkipped: 4 bestanden. journald behielt 25, 22 und 6 Zeilen, das Journal kam jeweils zur Ruhe
+Prüfung der Testfixes mit Side-Load (bdf700486, DSF-Code gleich 49fcb487f): DateBeyondYear9999IsAnError bestanden mit dem Text von upstream. Die 3 Verschachtelungstests schlugen wie erwartet nach 120 s mit "DCS still logged 120 s after the refusal, so its lines cannot be counted" fehl, weil die Plugins wieder abstürzten (1251, 1411 und 1268 Zeilen). Rückbau ok
+```
+
+Bewertung:
+- Der Kandidat 49fcb487f ist nicht freigegeben. Mit DSF 3.7.1 stürzen zwei der drei SBC-Plugins des CHX im Kreis ab (SU10). Die Firmware-Builds 3.7.1+1.mp.1 und 3.7.1+mp.1 liefen unter dem DCS des Images ohne Befund, sind aber ohne Standardlauf, F-1, F-2 und Stufe 4 nicht geprüft.
+- Die beiden Fehler der Labortests sind behoben (`fix/lab-tests-3.7.1-sync`): Der Helfer wartet höchstens 120 s, und der Datumstest prüft, dass der Fehler das Datum nennt.
+- Nicht gelaufen: der Rest des Standardlaufs, F-1, F-2, `PortMatchesRealFirmware` auf den Lab-Builds (auf dem Baum von #335 bestanden, 6/6 usb1 und usb0), RG-20 bis RG-22 und M-5.
+
+Entscheidungen Tim, 2026-12-11:
+- SU10: Option A ("A"). Die Plugins lernen, null anzunehmen, und Duet3D bekommt einen Bericht zu dsf-python. DSF bleibt bei upstreams null. Folge, wie in der Option genannt: DSF 3.7.1+mp.1 kommt erst mit einem Image, dessen Plugins null annehmen, und die Release-Prüfung läuft dann neu.
+- Die Labortests werden in einem PR repariert ("fix die Labortests in einem PR").
