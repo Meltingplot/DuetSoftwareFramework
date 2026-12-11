@@ -929,6 +929,20 @@
             <param name="length">Number of bytes of the line in the buffer</param>
             <returns>Line number as it appears in the line</returns>
         </member>
+        <member name="F:DuetAPI.Commands.Code.KeywordsWithArgument">
+            <summary>
+            Meta commands whose argument the parser reads as an expression (see Parser.cs, "Check for conditional G-code")
+            </summary>
+        </member>
+        <member name="M:DuetAPI.Commands.Code.StartsWithKeywordArgument(System.Byte[],System.Int32)">
+            <summary>
+            Check if a numbered line holds a meta command with an argument. The parser lowers only the first letter of a keyword,
+            and the keyword ends at whitespace or at a '(' that follows it directly
+            </summary>
+            <param name="line">Buffer holding the line content that follows the leading 'N' character</param>
+            <param name="length">Number of bytes of the line in the buffer</param>
+            <returns>Whether the line holds a meta command with an argument</returns>
+        </member>
         <member name="M:DuetAPI.Commands.Code.VerifyLineChecksum(System.Byte[],System.Int32,DuetAPI.Commands.LineChecksumType@,System.Boolean@)">
             <summary>
             Verify the checksum or CRC block of a line that starts with a line number
@@ -946,6 +960,8 @@
             - 1 to 3 decimal digits are an XOR checksum, exactly 5 decimal digits are a CRC-16. Other lengths are invalid
             - Lines without any content between the line number and the '*' are not verified. Unlike RepRapFirmware in FFF mode,
               encapsulated comments are not content either, so comment-only lines are never verified
+            - Like the parser (<see cref="M:DuetAPI.Commands.Code.IsChecksumStart(DuetAPI.Commands.Code.ParserState)"/>), a '(' starts an encapsulated comment only in a G/M/T-code. In the argument of
+              a meta command it opens a bracket of the expression, and a '*' inside such brackets does not start the checksum block either
             </remarks>
         </member>
         <member name="M:DuetAPI.Commands.Code.UpdateFromJson(System.Text.Json.JsonElement)">
