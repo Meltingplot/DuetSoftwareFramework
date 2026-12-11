@@ -33,7 +33,7 @@ public class WebServerFindings : WebServerFixture
 
     /// <summary>
     /// A failed rr_upload keeps the file it was meant to replace. rr_upload writes to name + ".part", deletes only that file on a CRC mismatch
-    /// or another error and moves it over the original only on success (RepRapFirmwareEndpoints.cs:258-298), as RRF does
+    /// or another error and moves it over the original only on success (RepRapFirmwareEndpoints.cs:258-296), as RRF does
     /// (UploadingNetworkResponder.cpp:59-62 with UPLOAD_EXTENSION ".part" from Configuration.h:314, then :108-128) and as PUT /machine/file of
     /// DWS does (MachineEndpoints.cs:269-291). Before, rr_upload wrote straight into the target and deleted it on a CRC mismatch
     /// </summary>
@@ -58,7 +58,7 @@ public class WebServerFindings : WebServerFixture
     /// <summary>
     /// An upload under the name of a file that is open keeps the content of the open file for its reader. This is the case of a job file,
     /// which CodeFile opens with FileShare.Read and the FileBufferSize of DCS (CodeFile.cs:69, DuetControlServer/Settings.cs:294) and reads
-    /// until the job ends. Both upload endpoints write name + ".part" and move it over the file (RepRapFirmwareEndpoints.cs:258-285,
+    /// until the job ends. Both upload endpoints write name + ".part" and move it over the file (RepRapFirmwareEndpoints.cs:258-284,
     /// MachineEndpoints.cs:269-279); rename(2) gives the name to the new file and leaves the open handle on the old one. Before, rr_upload
     /// truncated the file in place (FileMode.Create): nothing refuses that open on Linux, and the reader went on at its byte offset inside
     /// the new content, so a running job executed the rest of another file from an arbitrary offset, or ended early if the new file was
@@ -120,7 +120,7 @@ public class WebServerFindings : WebServerFixture
     /// <summary>
     /// rr_gcode answers {"bufferSpace":255,"err":0} (RepRapFirmwareEndpoints.cs:182). RRF answers {"buff":N} (HttpResponder.cpp:566) and the
     /// RRF HTTP request docs say "Returns {"buff": bufferSpace}"; DuetHttpClient reads "buff" too (GcodeReply.cs), so its PollConnector
-    /// takes 0 bytes of buffer space and throws "G-code buffer is full" (PollConnector.cs:765-769)
+    /// takes 0 bytes of buffer space and throws "G-code buffer is full" (PollConnector.cs:788-792)
     /// </summary>
     [Test]
     [Explicit("Deviation: rr_gcode reports bufferSpace instead of buff")]

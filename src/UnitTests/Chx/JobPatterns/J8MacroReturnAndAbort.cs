@@ -57,7 +57,7 @@ public class J8MacroReturnAndAbort : ChxJobScenario
     /// <summary>
     /// homex.g:27 without the guard of :26: a G28 X of the job runs homex.g (the test handler lets RRF home X, see <see cref="FakeReply.Home"/>), whose
     /// abort makes DSF abort all files of File (KeywordHandler.cs:168-171). DSF aborts the job and tells RRF (PrintStopped with the reason Abort,
-    /// JobProcessor.cs:846-850), RRF stops the print without stop.g (GCodes.cpp:5072-5124 at RRF 00da63feb), and no code of the job after the G28 runs
+    /// JobProcessor.cs:859-863), RRF stops the print without stop.g (GCodes.cpp:5072-5124 at RRF 00da63feb), and no code of the job after the G28 runs
     /// </summary>
     [Test]
     public async Task AbortInAMacroOfTheJobAbortsTheJob()

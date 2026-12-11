@@ -14,7 +14,7 @@ namespace UnitTests.Startup;
 
 /// <summary>
 /// A stop of DCS while the main firmware is updated through the IAP program. v3.6 waited for a running update before it shut down (SIGTERM handler,
-/// SPI.Interface.WaitForUpdate, Program.cs:169-188 of upstream v3.6-dev); upstream c5e3214b dropped that with the generic host. A flash of the main board
+/// SPI.Interface.WaitForUpdate, Program.cs:176-195 of upstream v3.6-dev); upstream c5e3214b dropped that with the generic host. A flash of the main board
 /// took 11 s on the lab printer (journal 2026-11-02), longer than the shutdown timeout of 10 s, and systemd kills DCS after TimeoutStopSec=15.
 /// LinkService.StopAsync now waits for the update first, ignores the shutdown timeout for it, and asks systemd for more time meanwhile
 /// (EXTEND_TIMEOUT_USEC, sd_notify(3)).

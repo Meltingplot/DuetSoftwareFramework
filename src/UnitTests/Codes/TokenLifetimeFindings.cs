@@ -60,10 +60,10 @@ public class TokenLifetimeFindings
     }
 
     /// <summary>
-    /// TK1: M121 waited for a full object model update with the token of the code (now MCodeHandler.cs:1537) when more than one motion system is in use.
+    /// TK1: M121 waited for a full object model update with the token of the code (now MCodeHandler.cs:1591) when more than one motion system is in use.
     /// RRF passes M121 to DSF only then (RRF src/GCodes/GCodes2.cpp:769), and move.motionSystems has one entry per motion system in use
     /// (src/Movement/Move.cpp:119), which M596 raises (src/GCodes/GCodes5.cpp:134). The M99 after the M121 aborts the macro while the M121 waits.
-    /// Before the fix (channel token at MCodeHandler.cs:1525-1526) the wait then threw, Executed.ProcessCodeAsync does not catch it (Executed.cs:88-96 are outside the try of :166), and
+    /// Before the fix (channel token at MCodeHandler.cs:1579-1580) the wait then threw, Executed.ProcessCodeAsync does not catch it (Executed.cs:88-96 are outside the try of :166), and
     /// PipelineStackItem.cs:85-88 logs it as an error, as in the journal of ST1. Invariant I4 of design/job-path-regression-plan.md forbids that
     /// </summary>
     [Test]
@@ -98,10 +98,10 @@ public class TokenLifetimeFindings
 
     /// <summary>
     /// TK2: M32 from a macro outside the job channels keeps the token of its macro (ProcessAsync switches to the channel token only for File/File2,
-    /// MCodeHandler.cs:282-286), and the Executed stage took the job lock with it before it called Resume, until the fix at MCodeHandler.cs:1511-1512. If another
+    /// MCodeHandler.cs:284-288), and the Executed stage took the job lock with it before it called Resume, until the fix at MCodeHandler.cs:1565-1566. If another
     /// holder has that lock when the M99 after the M32 aborts the macro, the lock wait throws and Resume is skipped. RRF has started the print by
-    /// then, DSF keeps the file selected and its print loop waits for a resume (JobProcessor.cs:787). Holders of the job lock are the pause
-    /// handling (LinkService.cs:1038), file aborts (Processor.cs:904, :943, :1012), job codes on other channels and M122 (JobProcessor.cs:1074).
+    /// then, DSF keeps the file selected and its print loop waits for a resume (JobProcessor.cs:800). Holders of the job lock are the pause
+    /// handling (LinkService.cs:1039), file aborts (Processor.cs:904, :943, :1012), job codes on other channels and M122 (JobProcessor.cs:1085).
     /// The test plays that holder and keeps the lock until DSF has handled the abort of the macro
     /// </summary>
     [Test]

@@ -32,7 +32,7 @@ using HttpClient = System.Net.Http.HttpClient;
 /// contains a file from 0:/sys</item>
 /// <item>No 5xx status except where the source returns one on purpose: 500 from EndpointHelper.HandleDcsExceptionAsync for errors that
 /// DCS reports (EndpointHelper.cs:145-146, the "500: Generic error" of the DSF REST API wiki page), which DWS logs as warning with the
-/// exception, and 503 from rr_model (RepRapFirmwareEndpoints.cs:522, which the RRF HTTP request docs give for a lack of memory)</item>
+/// exception, and 503 from rr_model (RepRapFirmwareEndpoints.cs:520, which the RRF HTTP request docs give for a lack of memory)</item>
 /// <item>No unhandled exception in the DWS log</item>
 /// </list>
 /// Codes (rr_gcode, /machine/code) are left out, the G-code parsers have fuzz tests of their own and random codes would reset or stop
@@ -368,7 +368,7 @@ public class RequestFuzz : WebServerFixture
     /// <summary>
     /// POST rr_upload with and without crc32: the file is stored if and only if no crc32 is given or it matches, and GET rr_upload reports the
     /// result (RRF HTTP request docs: crc32 is the "CRC32 checksum of the file content as hex string without leading 0x", err 1 e.g. on a
-    /// CRC mismatch; RepRapFirmwareEndpoints.cs:258-301)
+    /// CRC mismatch; RepRapFirmwareEndpoints.cs:258-299)
     /// </summary>
     [Test]
     public void Uploads()

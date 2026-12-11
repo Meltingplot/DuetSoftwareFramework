@@ -268,8 +268,8 @@ public class GCodeFileFuzz
             throw new FuzzFailure("start", "The job did not reach the move to pause at");
         }
 
-        // Pause like LinkService.HandlePrintPaused does (LinkService.cs:886-904). RRF reports the position of the next code to execute,
-        // and none for a pause from a code, then the job resumes after the last code it executed (JobProcessor.cs:652-657)
+        // Pause like LinkService.HandlePrintPaused does (LinkService.cs:887-905). RRF reports the position of the next code to execute,
+        // and none for a pause from a code, then the job resumes after the last code it executed (JobProcessor.cs:665-670)
         long afterHeld = offsets[input.PauseAt] + held.Length + 1;
         using (await jobs.LockAsync())
         {
@@ -281,7 +281,7 @@ public class GCodeFileFuzz
             throw new FuzzFailure("pause", "The job did not pause");
         }
 
-        // The paused position is where the job goes on: after the held move, unless M26 sets another one (MCodeHandler.cs:286-321)
+        // The paused position is where the job goes on: after the held move, unless M26 sets another one (MCodeHandler.cs:288-323)
         long resumeAt = afterHeld;
         if (input.PositionMode == 2)
         {

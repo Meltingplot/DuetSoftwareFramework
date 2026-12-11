@@ -163,7 +163,7 @@ public class MetaCommandFiles
     public async Task EchoInMacro()
     {
         // echo writes the expressions separated by spaces (wiki, Echo command). Replies to codes of a macro are asynchronous,
-        // so DSF outputs them as generic messages instead of returning them with the reply to M98 (Executed.cs:212-215)
+        // so DSF outputs them as generic messages instead of returning them with the reply to M98 (Executed.cs:211-214)
         Assert.That(await RunMacroAsync("var x = 5\necho \"x is\", var.x, var.x * 2\n"), Is.EqualTo("\n"));
         using (await _host.Model.AccessReadOnlyAsync())
         {

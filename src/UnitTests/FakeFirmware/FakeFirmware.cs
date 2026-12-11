@@ -587,7 +587,7 @@ public sealed partial class FakeFirmware : ILinkAdapter
 
     /// <summary>
     /// Keep the replies to object model queries of the given key back until <see cref="ReleaseObjectModelReplies"/> is called, as if RRF took that
-    /// long to answer them. LinkService sends only the query at the head of its queue and dequeues it when the reply arrives (LinkService.cs:496-506,
+    /// long to answer them. LinkService sends only the query at the head of its queue and dequeues it when the reply arrives (LinkService.cs:497-507,
     /// :819-840), so this holds the update cycle of UpdateService that asked for the key, after it has read the live fields
     /// </summary>
     /// <param name="key">Key of the queries to hold, e.g. "global"</param>
@@ -1218,6 +1218,7 @@ public sealed partial class FakeFirmware : ILinkAdapter
             _gcodes.UpdateJobFileName();
             _gcodes.UpdateJobLayer();
             _gcodes.UpdateLastDuration();
+            _gcodes.UpdateDuration();
         }
         if (_emulateMachine)
         {

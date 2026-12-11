@@ -21,7 +21,7 @@ namespace UnitTests.Codes;
 /// CM3 of design/open-findings.md: RRF keeps the commanded motion system of M596 per stack frame. M596 sets the one of the frame that runs it
 /// (RRF src/GCodes/GCodes5.cpp:125-143, GCodeBuffer.h:176, GCodeMachineState.h:293), a pushed frame copies it (GCodeMachineState.cpp:67), and the
 /// frame of a macro ends with the macro, so its caller keeps its own (M99, GCodes.cpp:3894-3903). DSF handles an executed M596 in the Executed stage,
-/// after RRF has gone on. Until the fix the handler set the level that was on top then (MCodeHandler.cs:1575-1581, ChannelProcessor.cs:94-101 at
+/// after RRF has gone on. Until the fix the handler set the level that was on top then (MCodeHandler.cs:1631-1637, ChannelProcessor.cs:94-101 at
 /// aa8765f73), which is the caller once the macro has returned, or a macro that the code after the M596 has called.
 /// </summary>
 /// <remarks>

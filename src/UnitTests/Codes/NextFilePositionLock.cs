@@ -122,7 +122,7 @@ public class NextFilePositionLock
     [Test]
     public async Task MessageBoxDoesNotWaitForAFileRead()
     {
-        // RRF asks DSF to wait for the acknowledgement of an M291 in the job (LinkService.cs:1198-1210), the link task handles it under the channel lock
+        // RRF asks DSF to wait for the acknowledgement of an M291 in the job (LinkService.cs:1199-1211), the link task handles it under the channel lock
         using CodeFile file = CreateJobFile();
         Processor processor = ActivatorUtilities.CreateInstance<Processor>(_provider!, CodeChannel.File);
         Code m291 = MakeCode(file, 6, 6);

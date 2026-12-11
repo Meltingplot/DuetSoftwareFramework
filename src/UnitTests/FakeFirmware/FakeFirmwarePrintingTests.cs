@@ -254,7 +254,7 @@ public class FakeFirmwarePrintingTests
 
     /// <summary>
     /// M226 in the job file pauses synchronously with reason gcode at the position of the M226 (GCodes2.cpp:1331-1361, GCodes.cpp:1179-1238). DSF ignores
-    /// that position for this reason (LinkService.cs:1040-1043), so the job goes on after the M226. M226 P0 skips pause.g (pausing2, GCodes2.cpp:1351-1356).
+    /// that position for this reason (LinkService.cs:1041-1044), so the job goes on after the M226. M226 P0 skips pause.g (pausing2, GCodes2.cpp:1351-1356).
     /// M25 in the job file does the same since upstream 98f07e791 (GCodes2.cpp:1383-1390 at RRF 2943dcaab). With reason user, as before, DSF went back to
     /// the M25 and sent it again, so the print paused again after every resume
     /// </summary>
@@ -546,7 +546,7 @@ public class FakeFirmwarePrintingTests
     /// <summary>
     /// M0 from another channel cancels a paused print: RRF stops it as cancelled without deleting resurrect.g, runs cancel.g if it exists and otherwise
     /// stop.g on the channel of the M0, and replies once the cancelling state has ended (GCodes2.cpp:835-863, GCodes.cpp:4966-4969, :5109-5126,
-    /// GCodes4.cpp:755-760). DSF cancels the job before it sends the M0 (MCodeHandler.cs:94-132)
+    /// GCodes4.cpp:755-760). DSF cancels the job before it sends the M0 (MCodeHandler.cs:106-163)
     /// </summary>
     [TestCase("M0", false)]
     [TestCase("M1", false)]
@@ -583,7 +583,7 @@ public class FakeFirmwarePrintingTests
     /// <summary>
     /// M0 from HTTP cancels a paused print: "Cancelled printing file", cancel.g on HTTP while the status is cancelling, and the M0 gets its reply once
     /// cancel.g has ended (GCodes2.cpp:835-858, GCodes.cpp:5105-5111, :5122-5125, GCodes4.cpp:755-760, RepRap.cpp:1979-1980 with GCodes::IsCancellingPrint).
-    /// DSF cancels the job (MCodeHandler.cs:107-131, JobProcessor.cs:1022-1036)
+    /// DSF cancels the job (MCodeHandler.cs:106-163, JobProcessor.cs:1154-1176)
     /// </summary>
     [Test]
     public async Task M0FromHttpCancelsAPausedPrint()
@@ -622,7 +622,7 @@ public class FakeFirmwarePrintingTests
     /// <summary>
     /// M0 from HTTP cancels a print that a feed hold has stopped (RRF fork 3.7.1, wiki Gcodes.md "M0 in RepRapFirmware 3.5 and later"): the hold ends, the
     /// job channels drop what they have read and the print counts as paused while it is cancelled (GCodes2.cpp:835-843, GCodes3.cpp:1393-1431). DSF
-    /// invalidates the job channels first because a feed hold has not resolved them (MCodeHandler.cs:111-127)
+    /// invalidates the job channels first because a feed hold has not resolved them (MCodeHandler.cs:111-129)
     /// </summary>
     [Test]
     public async Task M0FromHttpCancelsAHeldPrint()
@@ -648,7 +648,7 @@ public class FakeFirmwarePrintingTests
     }
 
     /// <summary>
-    /// M0 from another channel without a paused print is refused (GCodes2.cpp:865-869). With a running print DSF refuses it before RRF (MCodeHandler.cs:111-121),
+    /// M0 from another channel without a paused print is refused (GCodes2.cpp:865-869). With a running print DSF refuses it before RRF (MCodeHandler.cs:128-138),
     /// so this needs no print
     /// </summary>
     [Test]
@@ -667,7 +667,7 @@ public class FakeFirmwarePrintingTests
     /// GCodes4.cpp:836-857). The first call does not matter for that choice: the code comes from DSF as a binary code, which is executing from the start
     /// (SbcInterface.cpp:2386-2389, BinaryParser.cpp:184), so StopPrint picks stoppingFromCode (GCodes.cpp:5118) and DSF runs the code once. The code
     /// gets its reply once stop.g has ended (GCodes4.cpp:851-857, :2018-2030). The codes after it never reach RRF. DSF closes the job file before it sends
-    /// the code (MCodeHandler.cs:94-139) and ends the job normally. Lab 2026-11-30 (RRF 3.7.1-rc.1+mp.1 = 00da63feb): stop.g ran from code
+    /// the code (MCodeHandler.cs:106-163) and ends the job normally. Lab 2026-11-30 (RRF 3.7.1-rc.1+mp.1 = 00da63feb): stop.g ran from code
     /// </summary>
     [TestCase("M0")]
     [TestCase("M1")]
@@ -724,7 +724,7 @@ public class FakeFirmwarePrintingTests
     }
 
     /// <summary>
-    /// M0 in the job file while another channel holds the movement lock (here a lock request of DSF on SBC, LinkInterface.cs:460-465) waits in DoSync
+    /// M0 in the job file while another channel holds the movement lock (here a lock request of DSF on SBC, LinkInterface.cs:461-466) waits in DoSync
     /// (GCodes.cpp:6017-6021, :2028-2043) and does not stop the print before the lock is free. Then it runs stop.g as its macro (GCodes.cpp:5118,
     /// GCodes4.cpp:836-849) and DSF runs it once. The lock is taken while start.g runs, because M32 itself waits for it (GCodes2.cpp:1169-1173 with DoSync, GCodes.cpp:6109-6115)
     /// </summary>
@@ -756,7 +756,7 @@ public class FakeFirmwarePrintingTests
     /// M0, M1 or M2 at standstill in a macro of the job (here start.g before the first job code, like the refusals of CHX start.g) is a binary code as
     /// well, so it runs stop.g as its macro (GCodes.cpp:5118, SbcInterface.cpp:2386-2389, BinaryParser.cpp:184). DSF refuses only a system macro while
     /// File runs a macro (Processor.cs:1671-1675), so it runs stop.g on top of start.g. Once the stop code has its reply, the M99 after it ends start.g
-    /// with an abort request (GCodes.cpp:3894-3918, LinkService.cs:984-1010), the code after the M99 and the job code never run, and DSF finishes the job.
+    /// with an abort request (GCodes.cpp:3894-3918, LinkService.cs:985-1011), the code after the M99 and the job code never run, and DSF finishes the job.
     /// The lab printer ran this sequence with the refusal of start.g:56-60 in 6 of 6 runs on 2026-11-30 (JP1 in design/open-findings.md)
     /// </summary>
     [TestCase("M0")]

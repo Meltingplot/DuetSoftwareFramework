@@ -260,7 +260,7 @@ public class IpcInterceptionStages
         await executed.ResolveCodeAsync(MessageType.Warning, "replaced");
         Assert.That(await reply.WaitAsync(FakeFirmwareHost.DefaultTimeout), Is.EqualTo("Warning: replaced"));
 
-        // Cancel makes the code fail with an OperationCanceledException (Executed.cs:232-240), which SimpleCode leaves out of the reply
+        // Cancel makes the code fail with an OperationCanceledException (Executed.cs:231-239), which SimpleCode leaves out of the reply
         reply = StartCode("M7506", CodeChannel.Telnet);
         await ReceiveAsync(executed);
         await executed.CancelCodeAsync();

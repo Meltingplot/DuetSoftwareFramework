@@ -21,7 +21,7 @@ namespace UnitTests.Codes;
 /// that it aborts itself (design/open-findings.md, UT4). <c>abort</c> (KeywordHandler.cs:170) and a failed meta command or G0-G3 of a file
 /// (ProcessInternally.cs:46) pass the token of their code, which is the token of their macro (MacroFile.cs:346, Code.cs:266). AbortAllFilesAsync cancels it when it
 /// aborts that macro (Processor.cs:991, MacroFile.cs:241). If it then waits for anything, here the lock of the calling macro (Processor.cs:968),
-/// AbortAllAsync stopped waiting for it through that token and released the lock of the channel (LinkInterface.cs:566-569). The link task then ran the
+/// AbortAllAsync stopped waiting for it through that token and released the lock of the channel (LinkInterface.cs:567-570). The link task then ran the
 /// channel with the calling macro still on the stack and not aborted, and sent the code after its M98 to RRF, which ran it.
 /// The tests hold the lock of the calling macro, as its reader does while it parses a line (CodeFile.cs:397), and hold the transfers, so that the
 /// abort runs on the test thread up to that wait and the window does not depend on timing

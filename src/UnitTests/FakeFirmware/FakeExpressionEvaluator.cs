@@ -108,8 +108,8 @@ internal readonly record struct RrfFloat(float Value, int Digits)
 /// puts the results in (Codes/Meta/Functions.cs:27-29, :45-56, Expressions.cs:931-955). Arrays become {a,b,} literals or vector(0,0),
 /// characters 'c', and strings get "" and '' escapes (Expressions.cs:510-639).</item>
 /// <item>What remains reaches RRF as an EvaluateExpression request (conditions, echo, abort, M98.1 parameters and triggers:
-/// Files/CodeFile.cs:555, Codes/Handlers/KeywordHandler.cs:139 and :166, Codes/Handlers/MCodeHandler.cs:668, Model/SbcTriggerService.cs:220
-/// and :293), as the expression of a SetVariable request (var, global and set only get the SBC substitution, KeywordHandler.cs:261 and
+/// Files/CodeFile.cs:555, Codes/Handlers/KeywordHandler.cs:139 and :166, Codes/Handlers/MCodeHandler.cs:675, Model/SbcTriggerService.cs:346
+/// for every evaluation of a trigger), as the expression of a SetVariable request (var, global and set only get the SBC substitution, KeywordHandler.cs:261 and
 /// :279, and set passes the indices of the variable name on, :265; DSF also sends exists(var.x) ? var.x : null when it hides block
 /// variables, CodeFile.cs:706), or as a {...} parameter of a G/M/T-code that RRF evaluates when it runs the code
 /// (Commands/Generic/Code.cs:246, Expressions.cs:470-480).</item>
@@ -2458,7 +2458,7 @@ internal sealed class FakeExpressionEvaluator
     /// <summary>
     /// Convert the value of an evaluation or variable result to what DSF reads from the packet: RRF writes arrays as JSON
     /// (src/SBC/SbcInterface.cpp:819-835 and :1166-1180), and DSF reads JSON numbers as double and characters as strings
-    /// (DSF Link/Protocol/Reader.cs:326-430). Other values are written in binary and keep their type (DataTransfer.cpp:1675-1832)
+    /// (DSF Link/Protocol/Reader.cs:327-431). Other values are written in binary and keep their type (DataTransfer.cpp:1675-1832)
     /// </summary>
     /// <param name="value">Result of the evaluator</param>
     /// <returns>Value as DSF receives it</returns>

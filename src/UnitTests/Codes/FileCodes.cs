@@ -121,7 +121,7 @@ public class FileCodes
     public async Task ListFilesWithTypeOutOfRangeIsAnError()
     {
         // Input of the weekly fuzz run (GCodeExecutionFuzz seed 1754056457). DSF parses 31e9 as a float that does not fit the int that
-        // M20 reads for S (MCodeHandler.cs:142). It is refused like a parameter of the wrong type (Code.cs:252-257); before, the
+        // M20 reads for S (MCodeHandler.cs:144). It is refused like a parameter of the wrong type (Code.cs:252-257); before, the
         // OverflowException of Convert.ToInt32 reached the client. RRF reads integers with StrToI32 and would stop at the e (StringParser.cpp:2049-2051)
         Assert.That(await _host.ExecuteAsync("M20 S31e9 P\"0:/macs\""), Does.StartWith("Error: M20: Cannot convert S parameter to Int32 (value 31e9)"));
     }
@@ -327,7 +327,7 @@ public class FileCodes
     public async Task ChecksumOfPathOutsideTheVolume()
     {
         // FilePathResolver refuses a path that escapes its volume (FilePathResolver.cs:70). Since upstream 26818b28f M38 resolves the path inside
-        // its try block and reports that like a file it cannot read (MCodeHandler.cs:626), with the code in front like any DSF error (Executed.cs:103-107)
+        // its try block and reports that like a file it cannot read (MCodeHandler.cs:633), with the code in front like any DSF error (Executed.cs:103-107)
         Message? result = await _host.ExecuteCodeAsync("M38 \"0:/../outside.g\"");
         Assert.That(result?.Type, Is.EqualTo(MessageType.Error));
         Assert.That(result?.Content, Is.EqualTo("M38: Could not compute CRC32 checksum for file 0:/../outside.g: Path ../outside.g escapes the volume root directory\n"));
@@ -491,7 +491,7 @@ public class FileCodes
     {
         string config = WriteFile("M550 P\"test\"\n", "sys", "config.g");
 
-        // M30 deletes files only (MCodeHandler.cs:430), and File.Delete does not remove a directory
+        // M30 deletes files only (MCodeHandler.cs:437), and File.Delete does not remove a directory
         Message? result = await _host.ExecuteCodeAsync("M30 \"0:/\"");
         Assert.That(result?.Type, Is.EqualTo(MessageType.Error));
         Assert.That(System.IO.File.Exists(config), Is.True);

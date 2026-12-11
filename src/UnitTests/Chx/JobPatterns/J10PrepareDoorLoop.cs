@@ -442,7 +442,7 @@ public class J10PrepareDoorLoop : ChxJobScenario
 
     /// <summary>
     /// prepare.g stopped the print with its M0: M0 ran once on File, stop.g ran once as its macro (GCodes2.cpp:818-833, GCodes.cpp:5106-5121 at RRF
-    /// 00da63feb), RRF and DSF finished the print normally (JobProcessor.cs:1033, :858), the job did not reach its end, and I3 to I5 hold up to the call
+    /// 00da63feb), RRF and DSF finished the print normally (JobProcessor.cs:1044, :858), the job did not reach its end, and I3 to I5 hold up to the call
     /// of prepare.g
     /// </summary>
     private async Task AssertStoppedByM0Async()

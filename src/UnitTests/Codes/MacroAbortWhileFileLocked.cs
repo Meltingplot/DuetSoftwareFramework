@@ -17,7 +17,7 @@ namespace UnitTests.Codes;
 /// Tests that a code of a macro that fails in DSF ends the macro when the lock of the macro file is busy at that moment (design/open-findings.md, UT1).
 /// The failing code ends all files of its channel (ProcessInternally.cs:42-52). If the reader of the macro holds the lock of the file (CodeFile.cs:397),
 /// the abort waits for it (Processor.cs:968) and then cancels the token of the macro under that lock (Processor.cs:991, MacroFile.cs:241). That token
-/// is the one the failing code passed to the abort (ProcessInternally.cs:46, LinkInterface.cs:568), so the rest of ProcessInternally runs on the
+/// is the one the failing code passed to the abort (ProcessInternally.cs:46, LinkInterface.cs:569), so the rest of ProcessInternally runs on the
 /// same thread while the lock is still held. Code.SetException of the fork then took the same lock synchronously and the thread waited for itself
 /// </summary>
 [TestFixture]

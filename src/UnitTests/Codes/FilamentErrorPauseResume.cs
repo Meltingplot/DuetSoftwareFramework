@@ -23,7 +23,7 @@ namespace UnitTests.Codes;
 /// with the print resumed (GCodes2.cpp:1258-1277, GCodes4.cpp:697-753), then the M99 makes RRF abort the macro file.
 /// </para>
 /// <para>
-/// DSF resumes the job only after a full object model update once an M24 has been executed (MCodeHandler.cs:1477-1500). The test holds an update cycle,
+/// DSF resumes the job only after a full object model update once an M24 has been executed (MCodeHandler.cs:1531-1554). The test holds an update cycle,
 /// so that the M24 still waits when DSF handles the abort of the macro, as on the printer. Without the reset of the code's cancellation token in that
 /// case, the abort cancels the wait and the job stays paused while RRF prints on.
 /// </para>

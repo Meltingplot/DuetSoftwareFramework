@@ -130,7 +130,7 @@ public class JobInvariantsTests
 
     /// <summary>
     /// I1: RRF prints and DSF does not pause the job, but DSF stops sending codes. The test takes the job lock, which the print task needs before it reads
-    /// the next code (JobProcessor.cs:491-499)
+    /// the next code (JobProcessor.cs:504-512)
     /// </summary>
     [Test]
     public async Task I1FailsWhenTheJobStopsSendingCodes()
@@ -159,7 +159,7 @@ public class JobInvariantsTests
 
     /// <summary>
     /// I1 and I2: DSF pauses the job while RRF prints on, the state that ST1 left behind. The test pauses the job in DSF as LinkService.HandlePrintPaused
-    /// does (LinkService.cs:1037-1044) without a pause in RRF
+    /// does (LinkService.cs:1038-1045) without a pause in RRF
     /// </summary>
     [Test]
     public async Task I1AndI2FailWhenDsfKeepsTheJobPausedWhileRrfPrints()
@@ -272,7 +272,7 @@ public class JobInvariantsTests
     }
 
     /// <summary>
-    /// I3 of a print that chained to another file with M32 counts the codes of the chained file from the hand-over on (JobProcessor.cs:1018), because
+    /// I3 of a print that chained to another file with M32 counts the codes of the chained file from the hand-over on (JobProcessor.cs:1035), because
     /// both files have codes at the same positions: here the job file's "G1 X2" was executed at byte 6, where the chained file has the code that DSF
     /// resolves itself
     /// </summary>
@@ -291,7 +291,7 @@ public class JobInvariantsTests
 
     /// <summary>
     /// The end check of a chained print checks the job file up to its M32 like a stop code and the chained file from the hand-over on. The test lets DSF
-    /// resolve a code of the job file before the M32 itself, and the code after the M32 must not reach RRF (JobProcessor.cs:331-341)
+    /// resolve a code of the job file before the M32 itself, and the code after the M32 must not reach RRF (JobProcessor.cs:344-354)
     /// </summary>
     [Test]
     public async Task EndCheckOfAChainedPrintChecksTheJobFileUpToTheM32()

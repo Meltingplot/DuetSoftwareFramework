@@ -261,7 +261,8 @@ public static class Reader
                 result = header.FloatValue;
                 break;
             case DataType.FloatWithDigits:
-                result = RoundFloat(header.FloatValue, numDigits);
+                // decimal cannot hold NaN, infinity or values beyond its range, and Math.Round takes at most 28 decimals while the header has a byte for them
+                result = (Math.Abs(header.FloatValue) < (float)decimal.MaxValue) ? Math.Round((decimal)header.FloatValue, Math.Min(numDigits, 28), MidpointRounding.AwayFromZero) : header.FloatValue;
                 break;
             case DataType.ULong:
             case DataType.Bitmap64:
@@ -441,9 +442,8 @@ public static class Reader
                 }
                 break;
             case DataType.DateTime:
-                // RRF can send dates that DateTime cannot hold, e.g. a year beyond 9999. Fail only the request that asked for it, like unreadable expression content
-                string dateTime = Encoding.UTF8.GetString(from.Slice(bytesRead, header.IntValue));
-                result = DateTime.TryParse(dateTime, out DateTime dateTimeValue) ? dateTimeValue : new CodeParserException($"date and time {dateTime} is out of range");
+                string dateTimeString = Encoding.UTF8.GetString(from.Slice(bytesRead, header.IntValue));
+                result = DateTime.TryParse(dateTimeString, out DateTime dateTime) ? dateTime : new CodeParserException($"Invalid date/time '{dateTimeString}'");
                 bytesRead += header.IntValue;
                 break;
             case DataType.Char:
@@ -609,25 +609,6 @@ public static class Reader
         FileHandleHeader header = MemoryMarshal.Read<FileHandleHeader>(from);
         handle = header.Handle;
         return Marshal.SizeOf<FileHandleHeader>();
-    }
-
-    /// <summary>
-    /// Round a float value to a given number of decimal digits
-    /// </summary>
-    /// <param name="value">Value to round</param>
-    /// <param name="numDigits">Number of decimal digits</param>
-    /// <returns>Rounded value as decimal, or the original value if it cannot be represented as a decimal</returns>
-    private static object RoundFloat(float value, int numDigits)
-    {
-        // decimal cannot hold NaN, +/-inf, or magnitudes beyond ~7.9228e28, and RepRapFirmware may report those
-        // (see its isnan expression function), so pass such values on like a plain float
-        if (!float.IsFinite(value) || MathF.Abs(value) > 7.9e28f)
-        {
-            return value;
-        }
-
-        // Math.Round supports at most 28 decimal digits
-        return Math.Round((decimal)value, Math.Min(numDigits, 28), MidpointRounding.AwayFromZero);
     }
 
     /// <summary>

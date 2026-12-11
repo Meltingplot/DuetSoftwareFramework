@@ -15,9 +15,9 @@ namespace UnitTests.Codes;
 /// <summary>
 /// TK4 of design/open-findings.md: M37 P in a job file. RRF refuses M37 P while a file is printed (RRF src/GCodes/GCodes3.cpp:288-292,
 /// "cannot simulate while a file is being printed", prefixed with the code by GCodes2.cpp:5206-5212), and the print goes on. Until the fix DSF
-/// selected the file for an M37 from File (MCodeHandler.cs:551-568 at aa8765f73), which cancelled the job and the token of the M37 with it
-/// (JobProcessor.cs:331-341), so RRF never got the code, and the print loop selected the file after the job had ended without starting it
-/// (JobProcessor.cs:938-943): a file stayed selected in DSF while RRF was idle. Now DSF passes M37 from the file channels to RRF, as it did for File2
+/// selected the file for an M37 from File (MCodeHandler.cs:558-575 at aa8765f73), which cancelled the job and the token of the M37 with it
+/// (JobProcessor.cs:344-354), so RRF never got the code, and the print loop selected the file after the job had ended without starting it
+/// (JobProcessor.cs:955-960): a file stayed selected in DSF while RRF was idle. Now DSF passes M37 from the file channels to RRF, as it did for File2
 /// </summary>
 /// <remarks>RRF references are to the RRF fork at 00da63feb, the pin of firmware/RepRapFirmware</remarks>
 [TestFixture]

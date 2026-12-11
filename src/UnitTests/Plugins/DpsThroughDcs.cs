@@ -25,8 +25,8 @@ using File = System.IO.File;
 
 /// <summary>
 /// Plugin commands of a client (like DWS) that go through DCS to DuetPluginService: the regular service is the real DPS, the root service is
-/// <see cref="FakePluginService"/>, which does what the root DPS does at installation and uninstallation (the AppArmor profile, InstallPlugin.cs:72-79 and
-/// UninstallPlugin.cs:172-176) with the real AppArmorPermissionManager and a fake apparmor_parser
+/// <see cref="FakePluginService"/>, which does what the root DPS does at installation and uninstallation (the AppArmor profile, InstallPlugin.cs:168-175 and
+/// UninstallPlugin.cs:220-224) with the real AppArmorPermissionManager and a fake apparmor_parser
 /// </summary>
 [TestFixture]
 public class DpsThroughDcs : DpsTestBase
@@ -84,7 +84,7 @@ public class DpsThroughDcs : DpsTestBase
         await using FakePluginService root = await StartRootServiceAsync();
 
         // InstallPlugin: DCS checks the package and forwards it to the regular service, which installs the files, then to the root service, which writes the
-        // profile; DCS loads the manifest that DPS wrote (DuetControlServer/Commands/Plugins/InstallPlugin.cs:148-168)
+        // profile; DCS loads the manifest that DPS wrote (DuetControlServer/Commands/Plugins/InstallPlugin.cs:193-213)
         string package = PluginPackage.Create(OutsidePath("Lifecycle.zip"), new JsonObject
         {
             ["id"] = "Lifecycle",
@@ -121,7 +121,7 @@ public class DpsThroughDcs : DpsTestBase
     [Test]
     public async Task UpgradeKeepsTheConfigFiles()
     {
-        // Installing a plugin again uninstalls it with ForUpgrade first (DuetControlServer/Commands/Plugins/InstallPlugin.cs:127-146), DPS keeps the config files
+        // Installing a plugin again uninstalls it with ForUpgrade first (DuetControlServer/Commands/Plugins/InstallPlugin.cs:158-165), DPS keeps the config files
         using CommandConnection client = await ConnectAsync();
         await StartDpsAsync();
         await using FakePluginService root = await StartRootServiceAsync();
@@ -139,7 +139,7 @@ public class DpsThroughDcs : DpsTestBase
     [Test]
     public async Task ErrorsOfDpsReachTheClient()
     {
-        // DCS knows the plugin, DPS does not: the error of DPS is passed on (DuetControlServer/IPC/Processors/PluginService.cs:255-266)
+        // DCS knows the plugin, DPS does not: the error of DPS is passed on (DuetControlServer/IPC/Processors/PluginService.cs:280-291)
         using CommandConnection client = await ConnectAsync();
         await StartDpsAsync();
         await AddToDcsAsync(new Plugin { Id = "OnlyInDcs", Name = "OnlyInDcs", SbcExecutable = "plugin.sh", Pid = -1 });

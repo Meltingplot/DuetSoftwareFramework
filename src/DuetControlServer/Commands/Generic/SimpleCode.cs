@@ -148,10 +148,10 @@ public sealed class SimpleCode(Codes.CodeFactory codeFactory, Model.ObjectModel 
                 }
             }
 
-            // No code reaches the Executed stage, which sends the result of a code from the firmware
+            // No code reaches the Executed stage, which replies to codes from the firmware
             if (IsFromFirmware)
             {
-                SendErrorToFirmware(result);
+                linkInterface.SendMessage((MessageTypeFlags)(1 << (int)Channel) | MessageTypeFlags.ErrorMessageFlag, result + "\n", FirmwareTag);
             }
             return result.ToString();
         }
@@ -217,17 +217,6 @@ public sealed class SimpleCode(Codes.CodeFactory codeFactory, Model.ObjectModel 
             }
         }
         return result.ToString();
-    }
-
-    /// <summary>
-    /// Send an error as the result of the DoCode request of a code from the firmware, as the Executed stage sends the result of a code that has one.
-    /// Else RRF's channel waits for it forever
-    /// </summary>
-    /// <param name="result">Error message</param>
-    private void SendErrorToFirmware(Message result)
-    {
-        result.AppendLine(string.Empty);
-        linkInterface.SendMessage((MessageTypeFlags)(1 << (int)Channel) | MessageTypeFlags.ErrorMessageFlag, result.ToString(), FirmwareTag);
     }
 
     /// <summary>

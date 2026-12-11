@@ -32,7 +32,7 @@ namespace UnitTests.Startup;
 /// offline only, the third also on the lab printer:
 /// <list type="number">
 /// <item>A code of a client that is still pending was never completed: the stages of the code pipeline stopped reading their queues on ApplicationStopping,
-/// and LinkService.StopAsync cancels the codes of the link into the Executed queue afterwards (LinkService.cs:249, LinkInterface.cs:699-705,
+/// and LinkService.StopAsync cancels the codes of the link into the Executed queue afterwards (LinkService.cs:249, LinkInterface.cs:701-707,
 /// Channel/Processor.cs:1444-1484, CodeProcessor.cs:277-285). The IPC connection waits for the code (SimpleCode.ExecuteAsync awaits it without a token),
 /// and the IPC server waits for its connections until ApplicationStopped (IPC/Server.cs:123), which the host signals only after all services have stopped
 /// (Host.cs:272 of Microsoft.Extensions.Hosting).
@@ -40,7 +40,7 @@ namespace UnitTests.Startup;
 /// the IPC server and the JobProcessor, so the codes they cancel are completed. In v3.6 the link was shut down before the token of the pipelines was cancelled
 /// as well (Program.ShutdownAsync there)</item>
 /// <item>After M999 the transfer thread has ended (LinkService.cs:351), so a code that a client sends in the second before DCS stops
-/// (MCodeHandler.cs:1365-1370) waits in the Firmware stage until LinkService.StopAsync cancels it (Channel/Processor.cs:1459-1463), and hung the same way.
+/// (MCodeHandler.cs:1419-1424) waits in the Firmware stage until LinkService.StopAsync cancels it (Channel/Processor.cs:1459-1463), and hung the same way.
 /// This fits "after the boot-time M999", when clients are busy. Fixed with case 1</item>
 /// <item>A transfer that does not complete keeps the transfer thread inside PerformFullTransfer until its token is cancelled (SPI.cs:324). It got
 /// ApplicationStopped, which the host signals only after all services have stopped, so LinkService.StopAsync waited for the stop token (BackgroundService.cs:73
@@ -157,7 +157,7 @@ public class ShutdownHang
 
     /// <summary>
     /// Case 3 with the fake firmware: its transfer is held, and like PerformFullTransfer of the SPI adapter it ends the wait only for the cancellation
-    /// token, which LinkService passes as its stop token (FakeFirmware.cs:566-577, LinkService.cs:596)
+    /// token, which LinkService passes as its stop token (FakeFirmware.cs:566-577, LinkService.cs:597)
     /// </summary>
     [Test]
     public async Task StopsWhileTheLinkIsStuck()
@@ -179,7 +179,7 @@ public class ShutdownHang
     /// <summary>
     /// Case 3 on the SPI adapter of DCS: RRF stops answering after the connection is up, e.g. because it hangs, and DCS has reported the lost connection
     /// before it is stopped. TfrRdy keeps its level, so every wait for the pin ends with its timeout (IInputGpioPin.cs:23-29) and PerformFullTransfer starts
-    /// over until SbcRestartTimeout (60 s, SPI.cs:324-331) or until its token is cancelled. That is the stop token of the LinkService (LinkService.cs:596),
+    /// over until SbcRestartTimeout (60 s, SPI.cs:324-331) or until its token is cancelled. That is the stop token of the LinkService (LinkService.cs:597),
     /// so the thread ends after the wait that is running when the service stops, at most SbcConnectionTimeout + SbcTransferTimeout (4.5 s, SPI.cs:1741)
     /// </summary>
     [Test]
@@ -288,7 +288,7 @@ public class ShutdownHang
 
     /// <summary>
     /// The host gave its services 30 s to stop by default (HostOptions.cs:24), but systemd kills DCS after TimeoutStopSec. With the shorter shutdown timeout
-    /// of Program.cs:177 a service that does not stop still makes the stop slow, but DCS exits on its own before SIGKILL
+    /// of Program.cs:184 a service that does not stop still makes the stop slow, but DCS exits on its own before SIGKILL
     /// </summary>
     [Test]
     public async Task ShutdownTimeoutIsShorterThanTheStopTimeoutOfSystemd()

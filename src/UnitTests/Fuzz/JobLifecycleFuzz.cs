@@ -38,7 +38,7 @@ namespace UnitTests.Fuzz;
 /// is deferred while the job file runs a macro, or is refused with "Printing is already paused!" or "Cannot pause print, because no file is being
 /// printed!" (GCodes2.cpp:1363-1405). M226 comes only from the job file (GCodes2.cpp:1331-1338). M0 from another channel cancels a paused print or is
 /// refused with "Pause the print before attempting to cancel it" (GCodes2.cpp:835-869, DSF refuses with the same text before it sends the code,
-/// MCodeHandler.cs:111-121). M24 is valid only while the print is paused or pausing: RRF ignores it while pausing or resuming
+/// MCodeHandler.cs:128-138). M24 is valid only while the print is paused or pausing: RRF ignores it while pausing or resuming
 /// (GCodes2.cpp:1243-1246) and resumes a paused print (:1258-1277), but with a print that is neither paused nor held it starts the print again in
 /// SBC mode (:1280-1319), which is no refusal. Hence the runner sends M24 only while RRF is paused or pausing, M25 then M24 in one macro only while
 /// the print cannot end before the M24 (a gate before the end is held), and never two steps with M24 or M0 at the same time: an M0 that cancels
@@ -264,9 +264,9 @@ internal sealed class JobLifecycleRun(JobLifecycleSequence input) : IAsyncDispos
     {
         // GCodes2.cpp:1363-1405 and GCodes4.cpp:584-600 ("Printing paused at" with the axes), GCodes4.cpp:551-556 (deferred, empty)
         [LifecycleCommand.Pause] = new(@"^(Printing paused at( [A-Z]-?\d+\.\d)*|Pausing is already pending|Error: M25: Printing is already paused!|Error: M25: Cannot pause print, because no file is being printed!)?\n$"),
-        // GCodes2.cpp:1243-1246 (ignored while pausing), GCodes4.cpp:697-753 ("Printing resumed"), MCodeHandler.cs:304-314 (DSF without a file)
+        // GCodes2.cpp:1243-1246 (ignored while pausing), GCodes4.cpp:697-753 ("Printing resumed"), MCodeHandler.cs:306-316 (DSF without a file)
         [LifecycleCommand.Resume] = new(@"^(Printing resumed|Error: Cannot print, because no file is selected!)?\n$"),
-        // GCodes2.cpp:835-869 and MCodeHandler.cs:111-121 (same text from DSF)
+        // GCodes2.cpp:835-869 and MCodeHandler.cs:128-138 (same text from DSF)
         [LifecycleCommand.Cancel] = new(@"^(Error: M0: Pause the print before attempting to cancel it)?\n$")
     };
     #endregion
@@ -612,7 +612,7 @@ internal sealed class JobLifecycleRun(JobLifecycleSequence input) : IAsyncDispos
         if (step.Command is LifecycleCommand.Pause or LifecycleCommand.PauseResume &&
             !await WaitForAnyAsync(() => !Jobs.IsPaused || Firmware.PauseState != FakePauseState.NotPaused, StepTimeout))
         {
-            // FZ1 (b) (design/open-findings.md): DSF resumes the job only in the Executed handler of M24, after an update (MCodeHandler.cs:1480-1506),
+            // FZ1 (b) (design/open-findings.md): DSF resumes the job only in the Executed handler of M24, after an update (MCodeHandler.cs:1534-1560),
             // and a pause that RRF reports before that handler's resume can be undone by it
             Trace($"step {index} {step}: skipped, DSF has the job paused but RRF is {Firmware.PauseState} (FZ1)");
             return null;
@@ -1182,7 +1182,7 @@ internal sealed class JobLifecycleRun(JobLifecycleSequence input) : IAsyncDispos
         public static bool IsOrphanedMacroCode(string line) => line.Contains(": Failed to find corresponding state for code ", StringComparison.Ordinal);
 
         /// <summary>
-        /// Message template of the last end of a job that JobProcessor logged (JobProcessor.cs:846-858)
+        /// Message template of the last end of a job that JobProcessor logged (JobProcessor.cs:859-875)
         /// </summary>
         public string? LastJobEnd
         {

@@ -168,11 +168,10 @@ public sealed class Executed : PipelineBase
             // Send it to the Executed processor
             await IPC.Processors.CodeInterception.InterceptAsync(code, InterceptionMode.Executed);
 
-            // RRF keeps the channel of a code it passed on busy until it gets the result, so answer it when the code failed or was cancelled,
-            // with the error that SimpleCode gives the other callers. A reply after RRF has dropped the code carries an old channel epoch
-            if (code.Result is null && code.Flags.HasFlag(CodeFlags.IsFromFirmware))
+            // RRF keeps the channel of a code it passed on busy until it gets a reply, so a failed code must report its error
+            if (code.Result is null && code.Flags.HasFlag(CodeFlags.IsFromFirmware) && code.Task.Exception?.InnerException is Exception failure)
             {
-                code.Result = (code.Task.Exception?.InnerException is Exception failure) ? new Message(MessageType.Error, failure.Message) : new Message();
+                code.Result = new Message(MessageType.Error, failure.Message + "\n");
             }
 
             // Deal with its result if applicable

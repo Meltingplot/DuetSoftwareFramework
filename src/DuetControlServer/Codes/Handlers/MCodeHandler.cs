@@ -112,16 +112,18 @@ public class MCodeHandler(
                     // and the job follows then (see CodeExecutedAsync), because a pause before that drops the code, which the job file sends again after the resume
                     if (code.Channel != CodeChannel.File2 && !IsFromJobFile(code))
                     {
-                        bool fileSelected, jobPaused;
+                        bool fileSelected, jobPaused, jobRunning;
                         using (await jobProcessor.LockAsync(cancellationToken))
                         {
                             fileSelected = jobProcessor.IsFileSelected;
                             jobPaused = jobProcessor.IsPaused;
+                            jobRunning = jobProcessor.IsJobRunning;
                         }
 
                         if (fileSelected)
                         {
-                            // M0/M1/M2 is permitted from inside a job file, but only permitted from elsewhere if the job is already paused or a feed hold has stopped it.
+                            // M0/M1/M2 is permitted from inside a job file, but only permitted from elsewhere if the job is already paused or a feed hold
+                            // has stopped it. Like RRF, a feed hold only counts while the job is running, not when the file is merely selected.
                             // A paused job must still be paused in RRF, which resumes the print before DSF resumes the job after M24
                             bool cancelledWhileHeld = false;
                             if (!code.IsFromFileChannel)
@@ -129,7 +131,7 @@ public class MCodeHandler(
                                 await model.WaitForFullUpdateAsync(cancellationToken);
                                 using (await model.AccessReadOnlyAsync(cancellationToken))
                                 {
-                                    if (model.State.Status != MachineStatus.Held && !(jobPaused && model.State.Status == MachineStatus.Paused))
+                                    if ((model.State.Status != MachineStatus.Held || !jobRunning) && !(jobPaused && model.State.Status == MachineStatus.Paused))
                                     {
                                         return new Message(MessageType.Error, "Pause the print before attempting to cancel it");
                                     }
@@ -335,21 +337,26 @@ public class MCodeHandler(
                 {
                     if (code.Channel != CodeChannel.File2)
                     {
-                        bool fileSelected;
+                        bool fileSelected, jobRunning, jobPaused;
                         using (await jobProcessor.LockAsync(cancellationToken))
                         {
                             fileSelected = jobProcessor.IsFileSelected;
+                            jobRunning = jobProcessor.IsJobRunning;
+                            jobPaused = jobProcessor.IsPaused;
                         }
 
-                        if (!fileSelected)
+                        // M24 also releases a feed hold, which needs no file and may stop a running job. Otherwise RRF would start the file again
+                        // in SBC mode if a job is already running. Wait for the object model so a hold requested a moment ago is visible
+                        bool printing = jobRunning && !jobPaused && !code.IsFromFileChannel;
+                        if (!fileSelected || printing)
                         {
-                            // M24 also releases a feed hold, which needs no file. Wait for the object model so a hold requested a moment ago is visible
                             await model.WaitForFullUpdateAsync(cancellationToken);
                             using (await model.AccessReadOnlyAsync(cancellationToken))
                             {
-                                if (model.State.Status != MachineStatus.Held)
+                                // RRF handles a resume request itself while a pause is still being processed
+                                if (model.State.Status != MachineStatus.Held && !(printing && model.State.Status is MachineStatus.Pausing or MachineStatus.Paused or MachineStatus.Resuming))
                                 {
-                                    return new Message(MessageType.Error, "Cannot print, because no file is selected!");
+                                    return new Message(MessageType.Error, printing ? "Cannot print, because a file is already being printed!" : "Cannot print, because no file is selected!");
                                 }
                             }
                         }
@@ -1143,14 +1150,42 @@ public class MCodeHandler(
                 }
                 throw new OperationCanceledException();
 
-            // Configure external trigger (DSF evaluates expressions with SBC fields, RRF everything else)
+            // Configure external trigger
             case 581:
+                if ((code.MinorNumber != 1 || !code.HasParameter('P')) && !sbcTriggerService.HasTriggers)
+                {
+                    // Without SBC triggers only M581.1 with an expression concerns DSF, so don't flush
+                    break;
+                }
+
                 if (await codeProcessor.FlushAsync(code, cancellationToken: cancellationToken))
                 {
-                    Message? result = await sbcTriggerService.ConfigureAsync(code, cancellationToken);
-                    if (result != null)
+                    if (code.MinorNumber == 1 && code.HasParameter('P'))
                     {
-                        return result;
+                        Message? result = await sbcTriggerService.ConfigureAsync(code, cancellationToken);
+                        if (result != null)
+                        {
+                            // Expression was handled by SbcTriggerService (contains SBC fields)
+                            return result;
+                        }
+                        // Deleted trigger or no SBC fields in the expression - let RRF handle M581.1 natively
+                    }
+                    else if (code.TryGetInt('T', out int m581TriggerNumber))
+                    {
+                        if (code.MinorNumber != 1 && code.Parameters.Any(parameter => parameter.Letter is not 'T' and not 'R' and not 'K' and not 'S'))
+                        {
+                            // M581 with inputs hands ownership back to RRF - clear any DSF-managed trigger for this slot
+                            await sbcTriggerService.RemoveAsync(m581TriggerNumber, cancellationToken);
+                        }
+                        else
+                        {
+                            // Enable condition and action apply to the trigger whichever code created it
+                            Message? result = await sbcTriggerService.UpdateAsync(m581TriggerNumber, code, cancellationToken);
+                            if (result is not null)
+                            {
+                                return result;
+                            }
+                        }
                     }
                     break;
                 }
@@ -1303,16 +1338,35 @@ public class MCodeHandler(
 
             // Update the firmware
             case 997:
-                if (code.GetIntArray('S', [0]).Contains(0) && code.GetInt('B', 0) == 0)
+                int[] modules = code.GetIntArray('S', [0]);
+                if (modules.Contains(0) && code.GetInt('B', 0) == 0)
                 {
                     if (await codeProcessor.FlushAsync(code, cancellationToken: cancellationToken))
                     {
-                        // DCS updates the main firmware itself and the update restarts RRF and DCS, so other modules given with it would
-                        // be dropped. Refuse them before anything is updated, as RRF does for a module it cannot update (GCodes3.cpp:816-836)
-                        int[] otherModules = [.. code.GetIntArray('S', [0]).Where(module => module != 0).Distinct()];
+                        // RRF updates the other modules, which it does before the main firmware like a combined M997 in standalone mode.
+                        // RRF completes the code only when they are done, so the main firmware update cannot interrupt them
+                        int[] otherModules = modules.Where(module => module != 0).ToArray();
                         if (otherModules.Length > 0)
                         {
-                            return new Message(MessageType.Error, $"Module 0 cannot be updated together with other modules in SBC mode, update module {string.Join(':', otherModules)} separately");
+                            if (code.HasParameter('P'))
+                            {
+                                return new Message(MessageType.Error, "Filename can only be provided when updating exactly one module");
+                            }
+
+                            Commands.Code moduleCode = codeFactory.Create();
+                            moduleCode.Channel = CodeChannel.Trigger;
+                            moduleCode.Flags = CodeFlags.IsInternal;
+                            moduleCode.Type = CodeType.MCode;
+                            moduleCode.MajorNumber = 997;
+                            moduleCode.Parameters = [new('S', otherModules)];
+
+                            Message moduleResult = await moduleCode.ExecuteAsync(cancellationToken) ?? new Message();
+                            if (moduleResult.Type == MessageType.Error)
+                            {
+                                // The error of the module code starts with M997 already (Executed stage, or RRF for its own codes), and the Executed stage adds it again for this code
+                                string prefix = moduleCode.ToShortString() + ": ";
+                                return moduleResult.Content.StartsWith(prefix, StringComparison.Ordinal) ? new Message(MessageType.Error, moduleResult.Content[prefix.Length..]) : moduleResult;
+                            }
                         }
 
                         // Get the IAP and Firmware files
@@ -1562,20 +1616,22 @@ public class MCodeHandler(
                 code.ResetCancellationToken();
                 cancellationToken = code.CancellationToken;
 
-                bool jobPaused;
+                bool jobPaused, jobRunning;
                 using (await jobProcessor.LockAsync(cancellationToken))
                 {
                     jobPaused = jobProcessor.IsPaused;
+                    jobRunning = jobProcessor.IsJobRunning;
                 }
 
-                if (jobPaused)
+                // M32 and M37 P start the file whenever they succeed (GCodes2.cpp:1216, GCodes3.cpp:330), so job.duration tells nothing new for them. M37 S does not (GCodes2.cpp:1551-1574)
+                if (jobPaused || (!jobRunning && !(code.MajorNumber == 32 || (code.MajorNumber == 37 && code.HasParameter('P')))))
                 {
-                    // M24 only releases a feed hold while one is active, and RRF may have paused the print that M32 or M37 started,
-                    // so RRF decides if the paused job has been resumed as well
+                    // M24 only releases a feed hold while one is active, so RRF decides if the paused job has been resumed or the selected file
+                    // started as well. Starting a file makes RRF report job.duration straight away
                     await model.WaitForFullUpdateAsync(cancellationToken);
                     using (await model.AccessReadOnlyAsync(cancellationToken))
                     {
-                        if (model.State.Status is MachineStatus.Held or MachineStatus.Resuming or MachineStatus.Pausing or MachineStatus.Paused)
+                        if (jobPaused ? model.State.Status is MachineStatus.Held or MachineStatus.Resuming or MachineStatus.Pausing or MachineStatus.Paused : model.Job.Duration is null)
                         {
                             break;
                         }

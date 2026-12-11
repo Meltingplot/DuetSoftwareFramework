@@ -144,7 +144,7 @@ public class SbcFloatLiterals
     [Test]
     public async Task OtherFloatingPointTypes()
     {
-        // DSF has float, double (e.g. sbc.uptime, JSON numbers) and decimal (floats from RRF, Reader.cs:620-631) values. RRF knows only float
+        // DSF has float, double (e.g. sbc.uptime, JSON numbers) and decimal (floats from RRF, Reader.cs:263-266) values. RRF knows only float
         // (ExpressionValue), so each of them is written as a float. A custom function result goes through the same conversion as an SBC field
         object? result = null;
         Expressions.CustomFunctions["testvalue"] = (_, _, _) => Task.FromResult(result);
@@ -163,7 +163,7 @@ public class SbcFloatLiterals
     public async Task ValueOfM98Point1Parameter()
     {
         // M98.1 evaluates the expressions of its parameters on the calling channel and passes the values on as expressions, so that the macro
-        // gets them with the same types as from M98 (MCodeHandler.cs:657-669)
+        // gets them with the same types as from M98 (MCodeHandler.cs:664-676)
         Assert.That(await Expressions.EvaluateExpressionToStringAsync(CreateCode(), "{2.0}", false, true), Is.EqualTo("2.0"));
         Assert.That(await Expressions.EvaluateExpressionToStringAsync(CreateCode(), "{{4 / 2, 1.5}}", false, true), Is.EqualTo("{2.0,1.5}"));
     }

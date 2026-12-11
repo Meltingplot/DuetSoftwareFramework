@@ -20,12 +20,12 @@ namespace UnitTests.Codes;
 /// <remarks>
 /// <para>
 /// DSF resumes a paused job only when an M24 has been executed: MCodeHandler.CodeExecutedAsync calls JobProcessor.Resume
-/// (MCodeHandler.cs:1467-1500, JobProcessor.cs:975-997).
+/// (MCodeHandler.cs:1521-1554, JobProcessor.cs:992-1014).
 /// </para>
 /// <para>
 /// Since RRF 2092f4148, an M24 during a feed hold only releases the hold, and a paused print stays paused until an M24 of its own.
 /// So when the job is paused, DSF first waits for a full object model update. It leaves the job paused while RRF reports
-/// held, resuming, pausing or paused (MCodeHandler.cs:1474-1485). Before ae85dd5b5, every successful M24 resumed the job.
+/// held, resuming, pausing or paused (MCodeHandler.cs:1528-1539). Before ae85dd5b5, every successful M24 resumed the job.
 /// </para>
 /// <para>
 /// The fake firmware does not pause prints itself, so the test pauses the job as LinkService.HandlePrintPaused does. It then holds
@@ -71,7 +71,7 @@ public class FeedHoldResume
     }
 
     /// <summary>
-    /// Start a job and pause it after its dwell as RRF would report it (LinkService.cs:886-904, as JobFiles.PauseAndResume does)
+    /// Start a job and pause it after its dwell as RRF would report it (LinkService.cs:887-905, as JobFiles.PauseAndResume does)
     /// </summary>
     private async Task StartPausedJobAsync()
     {

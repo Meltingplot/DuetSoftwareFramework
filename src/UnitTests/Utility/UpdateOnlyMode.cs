@@ -19,7 +19,7 @@ namespace UnitTests.Utility;
 
 /// <summary>
 /// DCS -u (Settings.UpdateOnly), which the reprapfirmware package runs after it has installed new firmware files (pkg/deb/reprapfirmware/DEBIAN/postinst:20).
-/// DCS first asks a running DCS to update the boards over IPC (FirmwareUpdater.TryRemoteFirmwareUpdateAsync, Program.cs:203-219), otherwise it
+/// DCS first asks a running DCS to update the boards over IPC (FirmwareUpdater.TryRemoteFirmwareUpdateAsync, Program.cs:216-233), otherwise it
 /// connects to RRF itself and updates them once it has the object model (FirmwareUpdater.UpdateFirmwareAsync, UpdateService.cs:339-357).
 /// Both compare boards[].firmwareVersion with the version in boards[].firmwareFileName, update the outdated expansion boards with M997 B, which RRF
 /// carries out, and then the main board with M997, which DCS carries out. When only expansion boards were updated, the main board is reset with M999.
@@ -439,7 +439,7 @@ public class UpdateOnlyMode
 
     #region Remote instance
     /// <summary>
-    /// Without a running DCS, DCS -u goes on with its own instance (Program.cs:210-214)
+    /// Without a running DCS, DCS -u goes on with its own instance (Program.cs:217-233, 253-256)
     /// </summary>
     [Test]
     public async Task NoRemoteInstance()

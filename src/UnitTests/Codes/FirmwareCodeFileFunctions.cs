@@ -46,7 +46,7 @@ public class FirmwareCodeFileFunctions
     public async Task TearDown() => await _host.DisposeAsync();
 
     /// <summary>
-    /// Message flags of a message to a single channel, as DSF sends the result of a code from the firmware (Executed.cs:179)
+    /// Message flags of a message to a single channel, as DSF sends the result of a code from the firmware (Executed.cs:178)
     /// </summary>
     private static MessageTypeFlags Destination(CodeChannel channel) => (MessageTypeFlags)(1 << (int)channel);
 
@@ -99,7 +99,7 @@ public class FirmwareCodeFileFunctions
     public void CodeCarriesFileExistsResult(CodeChannel channel, string file, string value)
     {
         // DSF replaces the call by its value and keeps the curly braces, so RRF still sees an expression (Expressions.cs:459-475, :906).
-        // M118 is not handled by DSF without P6 (MCodeHandler.cs:819-829), so it goes on to RRF
+        // M118 is not handled by DSF without P6 (MCodeHandler.cs:826-836), so it goes on to RRF
         int requestsBefore = PassCodeToSbc(channel, $"M118 S{{fileexists(\"0:/sys/{file}\")}}");
         Assert.That(_host.Firmware.WaitUntil(firmware => firmware.GetReceivedCodes(channel).Count == 1, Timeout), Is.True, "DSF did not send the code on to RRF");
 

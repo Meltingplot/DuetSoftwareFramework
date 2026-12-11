@@ -100,7 +100,7 @@ public class CancelledCodeFilePosition
 
     /// <summary>
     /// Log entries of a cancellation, which is what 4f333e8cc fixed, or of any failure of the Executed stage: the loop of the stage (PipelineStackItem.cs:87)
-    /// and the catch block of the stage (Executed.cs:242-248)
+    /// and the catch block of the stage (Executed.cs:241-247)
     /// </summary>
     private static List<IpcLog.Entry> CancellationsAndStageFailures(IpcLog log) => [.. log.Entries.Where(entry =>
         entry.Exception is OperationCanceledException ||

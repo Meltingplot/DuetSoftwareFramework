@@ -720,7 +720,7 @@ public partial class LinkServiceOverSpi
         host.WaitFor(SbcRequest.EvaluateExpression);
         rrf.SendPacket(FirmwareRequest.EvaluationResult, RrfPackets.DateTimeResult(CodeChannel.SBC, "global.date + 1", "10000-01-01T00:00:00"));
         CodeParserException? e = await Assert.ThrowsAsync<CodeParserException>(async () => await evaluation.WaitAsync(Timeout));
-        Assert.That(e!.Message, Is.EqualTo("date and time 10000-01-01T00:00:00 is out of range"));
+        Assert.That(e!.Message, Is.EqualTo("Invalid date/time '10000-01-01T00:00:00'"));
 
         Task<object?> assignment = link.SetVariableAsync(CodeChannel.SBC, true, "global.date", "global.date + 1");
         host.WaitFor(SbcRequest.SetVariable);

@@ -21,7 +21,7 @@ public class PrintFileInfoOverSpi
     private static readonly TimeSpan Timeout = LinkServiceOverSpi.Timeout;
 
     /// <summary>
-    /// Select a job file as M32 does (MCodeHandler.cs:270-278) and wait until the link task has sent its information or stopped
+    /// Select a job file as M32 does (MCodeHandler.cs:272-280) and wait until the link task has sent its information or stopped
     /// </summary>
     private static async Task SelectAsync(Host host, string fileName, string content)
     {
