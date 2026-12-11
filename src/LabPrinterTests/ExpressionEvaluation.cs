@@ -103,7 +103,7 @@ public class ExpressionEvaluation : LabTest
     /// TryEvaluateBuiltinFunction then returns false (:981-986) and the expression goes to RRF (Expressions.cs:1033-1049). RRF reads it with
     /// strptime "%Y-%m-%dT%H:%M:%S" (RRF ExpressionParser.cpp:2436-2442), which takes fields without leading zeros and ignores the rest of the
     /// string, and refuses other strings with "string is not a valid date and time" (:2440). Month 99 is refused since RRF #104 (strptime.cpp:143).
-    /// RRF prints the result with gmtime_r as yyyy-mm-ddThh:mm:ss (ObjectModel.cpp:80-87), DSF reads it back (Link/Protocol/Reader.cs:443-445) and
+    /// RRF prints the result with gmtime_r as yyyy-mm-ddThh:mm:ss (ObjectModel.cpp:80-87), DSF reads it back (Link/Protocol/Reader.cs:444-446) and
     /// prints it with the format "s" (Expressions.cs:561-564). A date-only string is still converted by DSF, on purpose (PR #238, "Kept on purpose").
     /// Unfixed: the first two strings and month 99 get "can't convert value to DateTime" from DSF instead of RRF's date or error
     /// </remarks>
@@ -249,9 +249,12 @@ public class ExpressionEvaluation : LabTest
     /// (MetaExpressionParser.cs:28-29). RRF parses the string with SafeStrptime and mktime (ExpressionParser.cpp, ParseDateTime), adds an int to a
     /// DateTime without a range check (:508-522) and prints the year with %04u (ObjectModel.cpp:80-88), so 10000-01-01T00:00:00 reaches DSF as an
     /// evaluation result of type DateTime (DataTransfer.cpp:1820-1829). Since #250 Reader answers a date that DateTime cannot hold with a
-    /// CodeParserException (Link/Protocol/Reader.cs:443-447), and only this code fails. The control without + 1 checks that RRF handles the year 9999
-    /// at all. Unfixed: Reader threw, the exception left LinkService.ProcessPacket and ended the link (from reading, not run on the printer); the test
-    /// then restarts DCS and resets RRF before it fails (one E-stop). No restart with the fix
+    /// CodeParserException, and only this code fails. Upstream fixed the same bug in 9dd1556d7 with its own text "Invalid date/time '...'", which
+    /// sync #335 took (Link/Protocol/Reader.cs:444-447); #250 up to 3.7.1-rc.1+mp.5 said "date and time ... is out of range". The test checks
+    /// that the error names the date, which both texts do; the unit tests check upstream's text (UnitTests/SPI/ReaderRobustness.cs:85). The
+    /// control without + 1 checks that RRF handles the year 9999 at all. Unfixed: Reader threw, the exception left LinkService.ProcessPacket and
+    /// ended the link (from reading, not run on the printer); the test then restarts DCS and resets RRF before it fails (one E-stop). No restart with
+    /// the fix
     /// </remarks>
     [Test]
     public async Task DateBeyondYear9999IsAnError()
@@ -265,6 +268,6 @@ public class ExpressionEvaluation : LabTest
 
         string reply = (await G1Helpers.SendOrRecoverAsync(Session, $"echo {{{date} + 0 * state.upTime + 1}}", pid)).Trim();
         await G1Helpers.AssertControlServerGoesOnAsync(Session, pid, "a date beyond the year 9999");
-        Assert.That(reply, Does.StartWith("Error").And.Contain("date and time 10000-01-01T00:00:00 is out of range"));
+        Assert.That(reply, Does.StartWith("Error").And.Contain("10000-01-01T00:00:00"));
     }
 }

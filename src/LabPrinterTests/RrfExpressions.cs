@@ -84,8 +84,9 @@ public class RrfExpressions : LabTest
     /// time" (ExpressionParser.cpp:2440). Only the first years outside the range are used, 11901 and -8101, which loop about 10,000 times without the
     /// fix; year 2147483647 would loop for minutes (PR estimate) and is never used. Unfixed: the parse succeeds and mktime gives -1. RRF stores a
     /// date-time in 56 bits (ObjectModel.h:161, :167, :170), so -1 comes back as 2^56 - 1 seconds, which gmtime_r cannot turn into a date of four
-    /// digits; DSF parses the text with DateTime.TryParse and throws in its link thread when that fails (Link/Protocol/Reader.cs:443-445,
-    /// LinkService.cs:448-458). From reading, not run: the unfixed build may stop DCS, so the test restarts DCS and resets RRF before it fails
+    /// digits; DSF parses the text with DateTime.TryParse and, since DSF #250 and upstream 9dd1556d7, fails only this code when that does not work
+    /// (Link/Protocol/Reader.cs:444-447); before #250 the exception left the link thread (LinkService.cs:450-459). From reading, not run: the unfixed
+    /// build may stop a DCS before #250, so the test restarts DCS and resets RRF before it fails
     /// </remarks>
     [TestCase("11901-01-01T00:00:00")]
     [TestCase("-8101-01-01T00:00:00")]
