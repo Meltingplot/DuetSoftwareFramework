@@ -50,6 +50,25 @@ public sealed class CodeProcessor(Expressions expressions, Model.ObjectModel mod
     public readonly Lazy<ChannelProcessor[]> Processors = new(() => [.. Enum.GetValues<CodeChannel>().Select(channel => ActivatorUtilities.CreateInstance<ChannelProcessor>(serviceProvider, channel)) ]);
 
     /// <summary>
+    /// Cancellation source for the pipelines
+    /// </summary>
+    private readonly CancellationTokenSource _pipelineCts = new();
+
+    /// <summary>
+    /// Token that is triggered when the pipelines stop processing codes
+    /// </summary>
+    /// <remarks>
+    /// This comes after the application lifetime starts to stop. Services shutting down before the code processor
+    /// still wait for their codes, and a cancelled code only completes when it reaches the last stage
+    /// </remarks>
+    public CancellationToken PipelinesStopping => _pipelineCts.Token;
+
+    /// <summary>
+    /// Stop processing codes
+    /// </summary>
+    public void StopPipelines() => _pipelineCts.Cancel();
+
+    /// <summary>
     /// Get diagnostics from every channel processor
     /// </summary>
     /// <param name="builder">String builder to write to</param>
@@ -66,22 +85,6 @@ public sealed class CodeProcessor(Expressions expressions, Model.ObjectModel mod
     /// </summary>
     /// <param name="channel"></param>
     public Pipelines.PipelineStackItem GetFirmwareState(CodeChannel channel) => Processors.Value[(int)channel].FirmwareStackItem;
-
-    /// <summary>
-    /// Cancelled when the code processor service stops. The pipelines read their codes until then, so that the codes the services stopped before
-    /// cancel are completed, e.g. by the LinkService and the IPC server (the host stops its services in the reverse order of their registration in Program.cs)
-    /// </summary>
-    private readonly CancellationTokenSource _stopCts = new();
-
-    /// <summary>
-    /// Token that ends the pipelines
-    /// </summary>
-    public CancellationToken StoppingToken => _stopCts.Token;
-
-    /// <summary>
-    /// Let the pipelines stop once they have processed the codes they have
-    /// </summary>
-    public void Stop() => _stopCts.Cancel();
 
     /// <summary>
     /// Push a new state on the stack of a given channel procesor. Only to be used by the SPI channel processor!
@@ -109,7 +112,19 @@ public sealed class CodeProcessor(Expressions expressions, Model.ObjectModel mod
     /// </summary>
     /// <param name="code">Executed M596</param>
     /// <param name="queueNumber">New commanded motion system number</param>
-    public void SetCommandedQueue(Commands.Code code, int queueNumber) => Processors.Value[(int)code.Channel].SetCommandedQueue(code.File, queueNumber);
+    public void SetCommandedQueue(Commands.Code code, int queueNumber) => Processors.Value[(int)code.Channel].SetCommandedQueue(code.File, queueNumber, code.IsFromFileChannel ? code.FilePosition : null);
+
+    /// <summary>
+    /// Called when a new print starts on the file channel, which begins on motion system 0 whatever a cancelled job has left selected
+    /// </summary>
+    public void ResetCommandedQueue() => Processors.Value[(int)CodeChannel.File].ResetCommandedQueue();
+
+    /// <summary>
+    /// Called when a pause takes the job file of a file channel back to the given position
+    /// </summary>
+    /// <param name="channel">File channel</param>
+    /// <param name="jobFilePosition">Position in the job file to carry on from</param>
+    public void JobFileRewound(CodeChannel channel, long jobFilePosition) => Processors.Value[(int)channel].JobFileRewound(jobFilePosition);
 
     /// <summary>
     /// Update the executing states of the file channels when the file input reader is forked (M606 S1) or un-forked (end of job)

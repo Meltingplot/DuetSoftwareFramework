@@ -821,8 +821,7 @@ public class SPI : IDiagnostics, ILinkAdapter
     /// </summary>
     /// <param name="packet">Packet holding the resend request</param>
     /// <param name="sbcRequest">Content of the packet to resend</param>
-    /// <param name="invalidatedChannel">Channel of the resent request if it is an InvalidateChannel, else null</param>
-    public void ResendPacket(PacketHeader packet, out Protocol.SbcRequests.Request sbcRequest, out CodeChannel? invalidatedChannel)
+    public void ResendPacket(PacketHeader packet, out Protocol.SbcRequests.Request sbcRequest)
     {
         Span<byte> buffer = (_txBuffer.Next ?? _txBuffers.First!).Value.Span;
 
@@ -836,8 +835,6 @@ public class SPI : IDiagnostics, ILinkAdapter
             {
                 // Resend it but use a new identifier
                 sbcRequest = (Protocol.SbcRequests.Request)header.Request;
-                invalidatedChannel = (sbcRequest == Protocol.SbcRequests.Request.InvalidateChannel)
-                    ? MemoryMarshal.Read<CodeChannelHeader>(buffer.Slice(headerSize, header.Length)).Channel : null;
                 // The copy keeps the tag of the original, but not the first marker, which only the first packet of a connection carries (CE-4, CE-8)
                 WritePacket(sbcRequest, header.Length, (ushort)(header.ResendPacketId & ~ChannelEpoch.FirstMarker));
                 buffer.Slice(headerSize, header.Length).CopyTo(GetWriteBuffer(header.Length));
@@ -859,6 +856,13 @@ public class SPI : IDiagnostics, ILinkAdapter
 
         throw new ArgumentException($"Firmware requested resend for invalid packet #{packet.ResendPacketId}");
     }
+
+    /// <summary>
+    /// Check if a packet with the given request is resent in the next transfer
+    /// </summary>
+    /// <param name="sbcRequest">Request to check</param>
+    /// <returns>Whether the firmware asked for it again</returns>
+    public bool IsBeingResent(Protocol.SbcRequests.Request sbcRequest) => _packetsBeingResent.Contains(sbcRequest);
 
     /// <summary>
     /// Request an emergency stop

@@ -255,6 +255,9 @@ public sealed class LinkService(
             await base.StopAsync(stoppingToken);
         }
 
+        // Cancel codes that got here while the transfer thread was shutting down, nothing else would complete them
+        await linkInterface.InvalidateAsync(stoppingToken);
+
         // Close all the files
         foreach (var kv in _openFiles)
         {
@@ -477,6 +480,13 @@ public sealed class LinkService(
                     if (emergencyStopWritten)
                     {
                         _connection.Written(tag);
+                        foreach (Channel.Processor channel in channels)
+                        {
+                            using (channel.Lock())
+                            {
+                                channel.EmergencyStopWritten();
+                            }
+                        }
                     }
                     skipChannels = true;
                 }
@@ -719,18 +729,11 @@ public sealed class LinkService(
         switch ((Request)packet.Request)
         {
             case Request.ResendPacket:
-                linkAdapter.ResendPacket(packet, out Protocol.SbcRequests.Request sbcRequest, out CodeChannel? invalidatedChannel);
-                if (sbcRequest != Protocol.SbcRequests.Request.LockAllMovementSystemsAndWaitForStandstill)
+                linkAdapter.ResendPacket(packet, out Protocol.SbcRequests.Request sbcRequest);
+                if (sbcRequest is not Protocol.SbcRequests.Request.LockAllMovementSystemsAndWaitForStandstill and not Protocol.SbcRequests.Request.InvalidateChannel)
                 {
-                    // It's expected that RRF will need a moment to lock the movement but report other resend requests
+                    // It's expected that RRF will need a moment to lock the movement or to send its last replies but report other resend requests
                     logger.LogWarning("Resending packet #{Id} (request {Request})", packet.Id, sbcRequest);
-                }
-                if (invalidatedChannel is not null && invalidatedChannel.Value < CodeChannel.Unknown)
-                {
-                    using (channels[invalidatedChannel.Value].Lock())
-                    {
-                        channels[invalidatedChannel.Value].AllFilesAbortResent();
-                    }
                 }
                 break;
             case Request.ObjectModel:

@@ -165,22 +165,20 @@ public sealed class InstallPlugin(CommandFactory commandFactory, Model.ObjectMod
         }
 
         // Forward this command to the plugin services
-        // 1) Install regular files via dsf user
-        // 2) Perform policy generation using AppArmor profiles via root
-        bool rollBackAsRoot = false;
+        // 1) Install system packages and perform policy generation using AppArmor profiles via root, which also installs the files of a plugin with super-user permissions
+        // 2) Install regular files and Python packages via dsf user, pip may need the system packages to build its own
+        // The root service releases its packages and units itself if its part fails, but it keeps on record what it has installed for a super-user plugin
+        bool rollBackAsUser = false;
         try
         {
-            await PluginService.PerformCommandAsync(this, false, cancellationToken);
-
-            // The root service installs the plugin directory and the manifest of a plugin with super-user permissions and registers it before that
-            // (DuetPluginService/Commands/InstallPlugin.cs:178-186, :237-241). Any other plugin it registers only once its part has succeeded (:422-429)
-            rollBackAsRoot = plugin.SbcPermissions.HasFlag(SbcPermissions.SuperUser);
             await PluginService.PerformCommandAsync(this, true, cancellationToken);
+            rollBackAsUser = true;
+            await PluginService.PerformCommandAsync(this, false, cancellationToken);
         }
         catch
         {
             // Each service removes what it has on record for the failed installation, as for an uninstallation
-            foreach (bool asRoot in rollBackAsRoot ? new[] { false, true } : [false])
+            foreach (bool asRoot in rollBackAsUser ? new[] { false, true } : plugin.SbcPermissions.HasFlag(SbcPermissions.SuperUser) ? [true] : [])
             {
                 UninstallPlugin rollbackCommand = commandFactory.Create<UninstallPlugin>();
                 rollbackCommand.Plugin = plugin.Id;

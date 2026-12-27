@@ -118,26 +118,33 @@ public sealed class Processor
     private bool _allFilesAborted;
 
     /// <summary>
-    /// This is set to true if the notification about aborted files went out with the last transfer. RRF wrote the data of that transfer
-    /// before it read the notification, which ends a pending macro request with an error, so macro requests in that data are void.
-    /// So are closals of macro files, because the abort has removed all macro files from the stack
+    /// Last request that RRF must have accepted before anything else is sent on this channel
     /// </summary>
-    private bool _allFilesAbortedSent;
+    private Protocol.SbcRequests.Request _unconfirmedRequest;
 
     /// <summary>
-    /// This is set to true while RRF has not answered the notification about aborted files yet. It answers with the data of the transfer
-    /// after the one that brought the notification, by asking for it again if it could not process it (SbcInterface.cpp:1338-1341).
-    /// Nothing else goes out on this channel until then, because a copy that RRF processes later drops the codes it got before (InvalidateBufferedCodes)
+    /// Number of transfers to complete before the unconfirmed request is known to be accepted
     /// </summary>
-    private bool _allFilesAbortUnconfirmed;
+    /// <remarks>
+    /// Both sides send at the same time, so the transfer that delivers a request still brings data from before RRF knew about it
+    /// and only the one after that tells if RRF needs it again
+    /// </remarks>
+    private int _transfersUntilConfirmed;
 
     /// <summary>
-    /// This is set to true if RRF asked for the notification about aborted files again in the data being processed. The copy goes out with the next transfer
+    /// Whether RRF may still send requests from before it knew about the abort. An RRF that tags its packets tells by their epoch (<see cref="IsStale"/>)
     /// </summary>
-    private bool _allFilesAbortResent;
+    private bool IsAbortUnknownToFirmware => UseAbortWindows && (_allFilesAborted ||
+        (_transfersUntilConfirmed > 0 && _unconfirmedRequest == Protocol.SbcRequests.Request.InvalidateChannel &&
+            (_transfersUntilConfirmed > 1 || _linkAdapter.IsBeingResent(_unconfirmedRequest))));
 
     /// <summary>
-    /// Whether the positional windows above act on untagged packets of RRF (design/sbc-link-v8-requirements.md CE-13). They stay until milestone E3,
+    /// Whether RRF holds the movement lock for a request that has not been unlocked yet
+    /// </summary>
+    private bool _isMovementLocked;
+
+    /// <summary>
+    /// Whether the positional window <see cref="IsAbortUnknownToFirmware"/> acts on untagged packets of RRF (design/sbc-link-v8-requirements.md CE-13). It stays until milestone E3,
     /// a test switches them off to measure the link without them (AC-1, AC-2)
     /// </summary>
     internal bool UseAbortWindows { get; set; } = true;
@@ -244,14 +251,13 @@ public sealed class Processor
     }
 
     /// <summary>
-    /// Start a new epoch of this channel where InvalidateChannel(e+1) has been written: the partial reply of the old epoch must not be prepended to
-    /// the next reply, and the requests of the old epoch are failed, because RRF drops them (CE-13, CE-25)
+    /// Start a new epoch of this channel where InvalidateChannel(e+1) has been written: the requests of the old epoch are failed, because RRF
+    /// drops them (CE-13, CE-25). The partial reply of the old epoch goes with the codes it belongs to (<see cref="CancelBufferedCodes"/>)
     /// </summary>
     /// <param name="epoch">New epoch</param>
     private void ChangeEpoch(byte epoch)
     {
         Epoch = epoch;
-        DiscardPartialReply();
         _linkInterface.FailChannelRequests(Channel);
     }
 
@@ -693,6 +699,11 @@ public sealed class Processor
     private volatile bool _isWaitingForAcknowledgment;
 
     /// <summary>
+    /// Whether the current job is forked, so that both job channels are executing it
+    /// </summary>
+    public bool IsJobForked => _jobProcessor.NumJobStreams > 1;
+
+    /// <summary>
     /// Get a flush task
     /// </summary>
     /// <param name="state">Stack item</param>
@@ -908,6 +919,10 @@ public sealed class Processor
             }
 
             // Cancel pending codes and requests
+            if (tagged)
+            {
+                MovePartialReplyToStale();
+            }
             InvalidateRegular();
 
             // RRF's own abort of all files of the current epoch is answered with InvalidateChannel(e+1), which also opens RRF's gate (CE-15, CE-24).
@@ -915,7 +930,6 @@ public sealed class Processor
             if (tagged)
             {
                 _allFilesAborted = true;
-                MovePartialReplyToStale();
             }
         }
         else
@@ -1017,27 +1031,25 @@ public sealed class Processor
             }
         }
 
-        // Cancel pending codes and requests
+        // Cancel pending codes and requests. RRF may have executed some of the buffered codes already,
+        // so those are only cancelled when no more replies to them can arrive
         _allFilesAborted = _linkAdapter.ProtocolVersion >= 3;
         MovePartialReplyToStale();
+        if (!_allFilesAborted)
+        {
+            CancelBufferedCodes();
+        }
         if (!filesOnly || Channel is CodeChannel.File or CodeChannel.File2)
         {
             // The base level of a job channel runs the job file, which is aborted as well
-            InvalidateRegular();
+            InvalidatePending();
         }
         else
         {
             // The abort ends the files of the channel and nothing else: RRF pops them and runs the next code of the channel (GCodes.cpp:3736-3753,
             // GCodeBuffer.cpp:1227-1257). RRF drops what DSF has sent on the channel when it gets InvalidateChannel, and runs what comes after it
-            // (SbcInterface.cpp:1014-1015, :1954-1957). So cancel the codes DSF has sent and fail the lock request it has written, and keep what other
-            // requests queued at the base level, which goes out in the new epoch
-            foreach (Code bufferedCode in BufferedCodes)
-            {
-                _codeProcessor.CancelCode(bufferedCode);
-            }
-            BufferedCodes.Clear();
-            BytesBuffered = 0;
-
+            // (SbcInterface.cpp:1014-1015, :1954-1957). So fail the lock request DSF has written, and keep what other requests
+            // queued at the base level, which goes out in the new epoch
             if (CurrentState.LockRequests.TryPeek(out LockMovementRequest? lockRequest) && lockRequest.IsLockRequested)
             {
                 CurrentState.LockRequests.Dequeue();
@@ -1053,13 +1065,24 @@ public sealed class Processor
     {
         foreach (StackState state in Stack)
         {
-            if (state.LockRequests.TryDequeue(out LockMovementRequest? item))
+            if (state.LockRequests.TryPeek(out LockMovementRequest? item))
             {
-                item.Resolve(true);
+                if (item.IsLockRequest)
+                {
+                    state.LockRequests.Dequeue();
+                    item.Resolve(true);
+                    _isMovementLocked = true;
+                }
                 return;
             }
         }
-        _logger.LogError("Received a lock confirmation for a non-existent request!");
+
+        if (!_isMovementLocked)
+        {
+            // The request was cancelled while RRF was still waiting for the movement to stop. Nobody else would release this lock
+            _logger.LogDebug("Releasing lock of a cancelled request");
+            CurrentState.LockRequests.Enqueue(new LockMovementRequest(false));
+        }
     }
 
     /// <summary>
@@ -1090,34 +1113,29 @@ public sealed class Processor
     }
 
     /// <summary>
+    /// Hold back everything else on this channel until RRF has accepted the given request
+    /// </summary>
+    /// <param name="request">Request that has just been written</param>
+    private void WaitForConfirmation(Protocol.SbcRequests.Request request)
+    {
+        _unconfirmedRequest = request;
+        _transfersUntilConfirmed = 2;
+    }
+
+    /// <summary>
+    /// Called when the emergency stop has been written
+    /// </summary>
+    public void EmergencyStopWritten() => WaitForConfirmation(Protocol.SbcRequests.Request.EmergencyStop);
+
+    /// <summary>
     /// Process pending requests on this channel
     /// </summary>
     /// <param name="connection">State of the channel epoch for the current connection</param>
     internal void Spin(EpochConnection connection)
     {
-        if (_allFilesAbortResent)
-        {
-            // The copy of the notification about aborted files goes out with the next transfer, whose data RRF writes before it reads the copy
-            _allFilesAbortResent = false;
-        }
-        else if (_allFilesAbortedSent)
-        {
-            // The data RRF sent with the notification about aborted files has been processed, its answer comes with the next transfer
-            _allFilesAbortedSent = false;
-        }
-        else
-        {
-            // RRF has processed the notification about aborted files
-            _allFilesAbortUnconfirmed = false;
-        }
-
-        // 1. Whole line comments and pending replies. An RRF that tags never refuses InvalidateChannel (CE-7), so nothing waits for its confirmation
+        // 1. Whole line comments and pending replies
         ResolveCommentCodes();
         ResolvePendingReplies();
-        if (_allFilesAbortUnconfirmed && !connection.PeerTags && UseAbortWindows)
-        {
-            return;
-        }
 
         // 2. Abort requests. InvalidateChannel carries the new epoch, which is the current one once it is written (CE-13). Nothing of the channel goes
         // out before it: the abort has failed the lock request written in the old epoch, so one that is queued here has not been written. Written first, RRF
@@ -1130,10 +1148,40 @@ public sealed class Processor
             {
                 connection.Written(tag);
                 ChangeEpoch(epoch);
-                _allFilesAbortedSent = _allFilesAbortUnconfirmed = true;
                 _allFilesAborted = false;
+                if (connection.PeerTags || !UseAbortWindows)
+                {
+                    // An RRF that tags never refuses this request (CE-7), and its replies to the codes that are left are stale from here on
+                    CancelBufferedCodes();
+                }
+                else
+                {
+                    WaitForConfirmation(Protocol.SbcRequests.Request.InvalidateChannel);
+                }
             }
             return;
+        }
+
+        if (_transfersUntilConfirmed > 0)
+        {
+            if (_linkAdapter.IsBeingResent(_unconfirmedRequest))
+            {
+                _transfersUntilConfirmed = 2;
+                return;
+            }
+
+            _transfersUntilConfirmed--;
+            if (_transfersUntilConfirmed > 0)
+            {
+                return;
+            }
+
+            if (_unconfirmedRequest == Protocol.SbcRequests.Request.InvalidateChannel)
+            {
+                // The codes that are left have not been executed
+                CancelBufferedCodes();
+                PendingReplies.Clear();
+            }
         }
 
         // 3. Lock/Unlock requests
@@ -1155,12 +1203,12 @@ public sealed class Processor
                 connection.Written(tag);
                 lockRequest.Resolve(true);
                 CurrentState.LockRequests.Dequeue();
-                // Resources unlocked; carry on
+                _isMovementLocked = false;
+
+                // A late unlock would release the locks of the following codes
+                WaitForConfirmation(Protocol.SbcRequests.Request.Unlock);
             }
-            else
-            {
-                return;
-            }
+            return;
         }
 
         // 4. Macro files (must come before any other code unless the stack state is being cloned)
@@ -1206,6 +1254,10 @@ public sealed class Processor
                             {
                                 _logger.LogDebug("==> Unfinished starting code: {Code}", startCode);
                             }
+
+                            // RRF must close the macro before it gets codes from the file that called it
+                            WaitForConfirmation(Protocol.SbcRequests.Request.MacroCompleted);
+                            return;
                         }
                     }
                     else
@@ -1408,6 +1460,14 @@ public sealed class Processor
             return true;
         }
 
+        // Codes are dropped before RRF knows about an emergency stop, and it is never told when this application shuts down
+        if (_lifetime.ApplicationStopping.IsCancellationRequested ||
+            (_transfersUntilConfirmed > 0 && _unconfirmedRequest == Protocol.SbcRequests.Request.EmergencyStop))
+        {
+            _logger.LogDebug("Discarding late reply (flags {Flags}): '{Reply}'", flags, reply);
+            return true;
+        }
+
         // Unless this message comes from the file or code queue it is out-of-order...
         if (Channel != CodeChannel.Queue)
         {
@@ -1581,6 +1641,12 @@ public sealed class Processor
     /// </summary>
     public void WaitForAcknowledgement()
     {
+        // RRF drops this message box when it receives the abort
+        if (IsAbortUnknownToFirmware)
+        {
+            return;
+        }
+
         // Message box requests are not meant for comment codes, resolve them separately
         ResolveCommentCodes();
 
@@ -1611,8 +1677,8 @@ public sealed class Processor
     /// <param name="tagged">Whether RRF tagged the closal. A tagged one is decided by its tag (<see cref="IsStale"/>), the windows are for untagged ones (CE-13)</param>
     public void MacroFileClosed(bool tagged = false)
     {
-        // The abort of all files has removed the macro from the stack already, and RRF does not report the files it closes for the abort
-        if (!tagged && UseAbortWindows && (_allFilesAborted || _allFilesAbortedSent))
+        // The abort has already removed this macro, and RRF does not report the files it closes for the abort
+        if (!tagged && IsAbortUnknownToFirmware)
         {
             _logger.LogDebug("Macro file was closed before RRF got the abort of all files. Discarding closal.");
             return;
@@ -1634,20 +1700,16 @@ public sealed class Processor
     }
 
     /// <summary>
-    /// Called when RRF could not process the notification about aborted files and the link adapter sends it again. RRF wrote the rest of
-    /// this data after it had given up the pending macro request (SbcInterface.cpp:880-886), and it writes the data of the next transfer before
-    /// it reads the copy, so macro requests and closals in both are void as well
-    /// </summary>
-    public void AllFilesAbortResent()
-    {
-        _allFilesAbortedSent = _allFilesAbortUnconfirmed = _allFilesAbortResent = true;
-    }
-
-    /// <summary>
     /// Called when a message has been acknowledged
     /// </summary>
     public void MessageAcknowledged()
     {
+        // The abort has already removed this message box
+        if (IsAbortUnknownToFirmware)
+        {
+            return;
+        }
+
         if (CurrentState.WaitingForAcknowledgement)
         {
             _logger.LogDebug("Message acknowledged");
@@ -1686,7 +1748,7 @@ public sealed class Processor
         ResolveCommentCodes();
 
         // RRF ends a pending macro request with an error when it is notified about aborted files, so a request it sent before is void
-        if (!tagged && UseAbortWindows && (_allFilesAborted || _allFilesAbortedSent))
+        if (!tagged && IsAbortUnknownToFirmware)
         {
             _logger.LogDebug("Macro file {File} was requested before RRF got the abort of all files. Discarding request.", virtualFile);
             return;
@@ -1792,6 +1854,15 @@ public sealed class Processor
     /// </summary>
     public void InvalidateRegular()
     {
+        CancelBufferedCodes();
+        InvalidatePending();
+    }
+
+    /// <summary>
+    /// Cancel the codes that have been sent to RRF
+    /// </summary>
+    private void CancelBufferedCodes()
+    {
         foreach (Code bufferedCode in BufferedCodes)
         {
             _codeProcessor.CancelCode(bufferedCode);
@@ -1799,6 +1870,15 @@ public sealed class Processor
         BufferedCodes.Clear();
         BytesBuffered = 0;
 
+        // The next code must not get an incomplete reply to one of these
+        DiscardPartialReply();
+    }
+
+    /// <summary>
+    /// Invalidate codes and requests that have not been sent to RRF yet
+    /// </summary>
+    private void InvalidatePending()
+    {
         foreach (StackState state in Stack)
         {
             if (!state.WaitingForAcknowledgement && (state.File is not MacroFile macro || macro.IsPausable))
@@ -1878,15 +1958,26 @@ public sealed class Processor
         }
         BufferedCodes.Clear();
         BytesBuffered = 0;
-        _waitingForPrintCompletion = false;
-
-        // Clear codes that are still pending but have not been fed into the SPI interface yet
-        _codeProcessor.CancelPending(Channel);
-        _allFilesAbortedSent = _allFilesAbortUnconfirmed = _allFilesAbortResent = false;
-        _allFilesAborted = emergencyStop;
         if (emergencyStop)
         {
             MovePartialReplyToStale();
+        }
+        DiscardPartialReply();
+        _waitingForPrintCompletion = false;
+        _isMovementLocked = false;
+
+        // Clear codes that are still pending but have not been fed into the SPI interface yet
+        _codeProcessor.CancelPending(Channel);
+        _allFilesAborted = emergencyStop;
+        _transfersUntilConfirmed = 0;
+
+        // Replies that wait here belong to work that has ended. Those with a tag are shown after an emergency stop (HandleStaleReply)
+        while (PendingReplies.TryDequeue(out (MessageTypeFlags Flags, string Reply, ushort Tag) reply))
+        {
+            if (emergencyStop)
+            {
+                HandleStaleReply(reply.Flags, reply.Reply, reply.Tag);
+            }
         }
     }
 }

@@ -66,7 +66,7 @@ public class FakeFirmwareRecordApply
             PacketHeader header = _firmware.ReadNextPacket()!.Value;
             if ((Request)header.Request == Request.ResendPacket)
             {
-                _firmware.ResendPacket(header, out _, out _);
+                _firmware.ResendPacket(header, out _);
             }
         }
         _delivered.AddRange(packets);
