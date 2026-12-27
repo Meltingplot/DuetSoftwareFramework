@@ -1600,12 +1600,10 @@ public sealed partial class FakeFirmware : ILinkAdapter
             if (!gb.IsWaitingForMacro && TryLockBuffer(gb))
             {
                 // Handle file abort requests. All queued replies must go out first because DSF attributes a single file abort to the first code it has buffered
+                // and cancels all of them when all files are aborted (SbcInterface.cpp:1708-1712 at RRF 3bda0cb5c)
                 if (gb.IsAbortRequested)
                 {
-                    if (!gb.IsAbortAllRequested)
-                    {
-                        WriteQueuedCodeReplies();
-                    }
+                    WriteQueuedCodeReplies();
 
                     bool abortAll = gb.IsAbortAllRequested;
                     ushort abortTag = ChannelTag(gb);
