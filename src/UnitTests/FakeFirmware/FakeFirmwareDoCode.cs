@@ -64,13 +64,14 @@ public class FakeFirmwareDoCode
 
     [TestCase("M32 \"job.g", "Unterminated string")]
     [TestCase("M30 \"a.g\" {1", "Unterminated curly brace")]
-    [TestCase("M30 (abc", "Unterminated encapsulated comment")]
+    [TestCase("M30 (abc", "Comments in round brackets are only supported in CNC mode")]
     public async Task CodeThatDsfCannotParseGetsTheErrorAsResult(string code, string error)
     {
         // RRF passes M30 and M32 from a text channel on to DSF before it reads their parameters (GCodes2.cpp:737-761 at RRF 6c45e07a7). StringParser ends
         // the line at the newline whatever its quote or brace state, and keeps '(' as text outside CNC mode (StringParser.cpp:113-116, :227-237, :311),
         // so the DoCode carries the line as typed (FindParameters, DataStart and DataLength, :1129-1276; SbcInterface.cpp:1797-1803). DSF's parser refuses
-        // it, so no code reaches the Executed stage that sends the result of a DoCode (Executed.cs:175-216). SimpleCode sends the error as the result
+        // the unterminated ones, so no code reaches the Executed stage that sends the result of a DoCode (Executed.cs:175-216). A comment in round brackets
+        // ends with the line, and DSF refuses that code outside CNC mode (Code.cs:248). SimpleCode sends the error of the parser as the result
         // instead, with the flags and the tag that stage uses (SimpleCode.cs:151-155). Without it RRF's channel stays "executing on SBC"
         // and takes no further code (SbcInterface.cpp:884-903)
         await using FakeFirmwareHost host = await FakeFirmwareHost.StartAsync();
@@ -113,7 +114,7 @@ public class FakeFirmwareDoCode
     {
         // M32 needs the file information, and FileInfoParser passes on the CodeParserException of a header line that the code parser rejects
         // (InfoParserErrors). The code from the firmware is asynchronous, so the exception ends it without a result (ProcessInternally.cs:32-39,
-        // CodeProcessor.cs:298-306). The Executed stage makes the error its result and sends it like any other result of a DoCode (Executed.cs:169-216),
+        // CodeProcessor.cs:313-321). The Executed stage makes the error its result and sends it like any other result of a DoCode (Executed.cs:169-216),
         // and only that stage sends it. Without it RRF's channel stays "executing on SBC" (SbcInterface.cpp:884-903)
         await using FakeFirmwareHost host = await FakeFirmwareHost.StartAsync();
         System.IO.File.WriteAllText(Path.Combine(host.BaseDirectory, "gcodes", "job.gcode"), "G1 X1\nM117 \"unterminated\n");

@@ -45,7 +45,7 @@ public class PluginEndpointStallTests : WebServerFixture
     }
 
     /// <summary>
-    /// Register an endpoint whose plugin listens on the socket but never accepts, and wait until DWS has it (ModelObserver.cs:169-182)
+    /// Register an endpoint whose plugin listens on the socket but never accepts, and wait until DWS has it (ModelObserver.cs:85-106)
     /// </summary>
     /// <param name="path">Path of the endpoint in the namespace "stall"</param>
     /// <param name="backlog">Backlog of the listening socket</param>
@@ -62,7 +62,7 @@ public class PluginEndpointStallTests : WebServerFixture
         Socket listener = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
         listener.Bind(new UnixDomainSocketEndPoint(socketPath));
         listener.Listen(backlog);
-        await WaitUntilAsync(() => Dws.Log.Since(logStart).Any(e => e.Message == $"Registered HTTP GET endpoint via /machine/stall/{path}"), "DWS did not register the endpoint");
+        await WaitUntilAsync(() => Dws.Log.Since(logStart).Any(e => e.Message == $"Registered HTTP endpoint GET/machine/stall/{path}"), "DWS did not register the endpoint");
         return listener;
     }
 
@@ -84,7 +84,7 @@ public class PluginEndpointStallTests : WebServerFixture
                 // The request has been aborted
             }
         };
-        await WaitUntilAsync(() => Dws.Log.Since(logStart).Any(e => e.Message == $"Registered HTTP GET endpoint via /machine/stall/{path}"), "DWS did not register the endpoint");
+        await WaitUntilAsync(() => Dws.Log.Since(logStart).Any(e => e.Message == $"Registered HTTP endpoint GET/machine/stall/{path}"), "DWS did not register the endpoint");
         return endpoint;
     }
 
@@ -92,7 +92,7 @@ public class PluginEndpointStallTests : WebServerFixture
     {
         int logStart = Dws.Log.Count;
         await _connection.RemoveHttpEndpointAsync(HttpEndpointType.GET, "stall", path);
-        await WaitUntilAsync(() => Dws.Log.Since(logStart).Any(e => e.Message.StartsWith("New number of custom HTTP endpoints")), "DWS did not remove the endpoint");
+        await WaitUntilAsync(() => Dws.Log.Since(logStart).Any(e => e.Message == $"Unregistered HTTP endpoint GET/machine/stall/{path}"), "DWS did not remove the endpoint");
     }
 
     /// <summary>
