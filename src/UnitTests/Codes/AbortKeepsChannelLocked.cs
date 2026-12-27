@@ -70,7 +70,7 @@ public class AbortKeepsChannelLocked
             using (await http.LockAsync())
             {
                 StackState[] levels = [.. http.Stack];
-                if (levels.Length == 3 && levels[0].File is MacroFile inner && levels[1].File is MacroFile outer &&
+                if (levels.Length == 3 && levels[0].File is MacroFile { JustStarted: false } inner && levels[1].File is MacroFile outer &&
                     (levels[1].SuspendedCodes.Any(code => code.ToString() == CodeAfterCall) ||
                      (levels[1].PendingCodes.Reader.TryPeek(out Code? pending) && pending.ToString() == CodeAfterCall)))
                 {
@@ -170,7 +170,7 @@ public class AbortKeepsChannelLocked
                 SynchronizationContext.SetSynchronizationContext(context);
             }
             Assert.That(nesting.OuterLevel.StartCode, Is.Null,
-                $"The abort did not run on the test thread up to the wait for the outer macro (returned {returned}, stack depth {http.Stack.Count}, inner aborted {nesting.Inner.IsAborted})");
+                $"The abort did not run on the test thread up to the wait for the outer macro (returned {returned}, stack depth {http.Stack.Count}, inner aborted {nesting.Inner.IsAborted}, inner just started {nesting.Inner.JustStarted})");
             return (LetTheLinkTaskRun(host, returned, sentBefore, releaseG4), sentBefore);
         }
         finally
