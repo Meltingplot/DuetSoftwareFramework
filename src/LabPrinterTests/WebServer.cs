@@ -110,7 +110,7 @@ public class WebServer : LabTest
     /// does, so that it can see when DWS closes its end: it registers the endpoint with the IPC command AddHttpEndpoint, which returns the socket path
     /// /run/dsf/namespace/path-GET.sock (DuetControlServer/Commands/HttpEndpoints/AddHttpEndpoint.cs:50), listens there with the backlog 4 of
     /// DuetAPIClient and the group access DWS (user dsf) needs (DuetAPIClient/HttpEndpoints/HttpEndpointUnixSocket.cs:18, :72-76). DWS learns of the
-    /// endpoint from the object model (Services/ModelObserver.cs:180) and answers 404 until then, so the client tries again until the request arrives.
+    /// endpoint from the object model (Services/ModelObserver.cs:97) and answers 404 until then, so the client tries again until the request arrives.
     /// The client talks to 127.0.0.1 so that its close does not depend on the tunnel of the tests
     /// </summary>
     private const string StallScript = """

@@ -25,11 +25,11 @@ public class CodeReplies : LabTest
     /// The file info of a file whose footer has a line with two codes, such as "M104 S0 M140 S0" at the end of many slicer files, failed as a whole.
     /// FileInfoParser reads the footer line by line with the synchronous parser (FileInfoParser.cs:209-249), and since upstream 721e5df0 that parser
     /// dropped the first character of the next code on the same line, so the second call threw "Illegal parameter letter '1'" (PR #84). Fixed in
-    /// DSF #84: Code.Parse peeks at the next character and leaves it in the reader when it starts the next code (DuetAPI Parser.cs:875-882). Unfixed,
+    /// DSF #84: Code.Parse peeks at the next character and leaves it in the reader when it starts the next code (DuetAPI Parser.cs:877-884). Unfixed,
     /// the exception escapes FileInfoParser.ParseAsync and M36 replies {"err":1,...} (MCodeHandler.cs:515-519), which the unit test
     /// SyncParserFollowingCodes showed for FileInfoParser on such a file before the fix. With the fix the scan goes on to the line before and takes
     /// the height from its G1 (FileInfoParser.cs:227-233). Deterministic, one M36 of a file in 0:/gcodes/lab-tests, which is never printed.
-    /// Upstream v3.7-dev (dbf9b0447) still puts the character back into a local of Parse (Parser.cs:873-880 there)
+    /// Upstream v3.7-dev (dbf9b0447) still puts the character back into a local of Parse (Parser.cs:875-882 there)
     /// </summary>
     [Test]
     public async Task M36ReadsFooterWithTwoCodesOnOneLine()

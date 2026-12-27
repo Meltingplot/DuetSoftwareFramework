@@ -9,6 +9,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Runtime.Versioning;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -96,6 +97,14 @@ public sealed class UninstallPlugin(IPermissionManager permissionManager, Plugin
             // Remove the plugin manifest
             if (removesPluginDirectory && File.Exists(manifestFile))
             {
+                if (Environment.IsPrivilegedProcess)
+                {
+                    // The root service registers a plugin before the regular one installs its files, so the file lists are only in the manifest
+                    await using FileStream manifestStream = new(manifestFile, FileMode.Open, FileAccess.Read, FileShare.Read);
+                    using JsonDocument manifestJson = await JsonDocument.ParseAsync(manifestStream, cancellationToken: cancellationToken);
+                    plugin.UpdateFromJson(manifestJson.RootElement, false);
+                }
+
                 logger.LogDebug("Removing plugin manifest");
                 File.Delete(manifestFile);
             }
@@ -192,6 +201,17 @@ public sealed class UninstallPlugin(IPermissionManager permissionManager, Plugin
                 logger.LogDebug("Removing plugin directory {Directory}", pluginBase);
                 Directory.Delete(pluginBase, true);
             }
+        }
+
+        // Packages brought along by this plugin go with it unless another plugin needs them. They have to go before
+        // their units are unmasked, else a later installation finds the units and does not mask them
+        string packageRecord = Path.Combine(_settings.MaskedUnitsDirectory, $"{Plugin}.packages");
+        if (privileges.IsPrivileged && (!ForUpgrade || ForRollback) && File.Exists(packageRecord))
+        {
+            // The package command runs as root, so it must come from settings that nobody else may change
+            privileges.CheckSettings();
+            await InstallPlugin.UninstallPackagesAsync(_settings, [.. (await File.ReadAllLinesAsync(packageRecord, cancellationToken)).Where(package => !pluginStore.Plugins.Any(item => item.Id != Plugin && item.SbcPackageDependencies.Contains(package)))], logger);
+            File.Delete(packageRecord);
         }
 
         // Upgrades keep the masked units, the following installation releases those no longer listed

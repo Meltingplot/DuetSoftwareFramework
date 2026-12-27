@@ -43,7 +43,7 @@ namespace UnitTests.Fuzz;
 /// SBC mode (:1280-1319), which is no refusal. Hence the runner sends M24 only while RRF is paused or pausing, M25 then M24 in one macro only while
 /// the print cannot end before the M24 (a gate before the end is held), and never two steps with M24 or M0 at the same time: an M0 that cancels
 /// before an M24 that is in flight would make that M24 start the print again. M24 and M0 also wait for the other steps on their channel, which could
-/// otherwise hold them back until the state has changed. An abort in pause.g on File ends the print like an M0 (Processor.cs:1008-1014), so with such a
+/// otherwise hold them back until the state has changed. An abort in pause.g on File ends the print like an M0 (Processor.cs:1022-1028), so with such a
 /// pause.g M24 runs only while RRF is paused, and M25 then M24 in one macro only while the job file stands still outside a macro. A step that fails these
 /// checks when it is due is skipped and named in the trace. Events run
 /// one at a time, because filament-error.g is written for each event.
@@ -627,7 +627,7 @@ internal sealed class JobLifecycleRun(JobLifecycleSequence input) : IAsyncDispos
                 Trace($"step {index} {step}: skipped, the print could end before the M24 (RRF {pauseState}, printing {Firmware.IsPrinting})");
                 return null;
 
-            // An abort in pause.g on File ends the print (Processor.cs:1008-1014), like an M0, and RRF starts the print again for an M24 that it gets
+            // An abort in pause.g on File ends the print (Processor.cs:1022-1028), like an M0, and RRF starts the print again for an M24 that it gets
             // after that (GCodes2.cpp:1305-1319). pause.g runs on File for an M226 of the job file and for a deferred pause, so with such a pause.g
             // M24 runs only while RRF is paused (it ignores M24 while pausing anyway, GCodes2.cpp:1243-1246), and M25 then M24 in one macro only while
             // the job file stands still outside a macro
@@ -863,7 +863,7 @@ internal sealed class JobLifecycleRun(JobLifecycleSequence input) : IAsyncDispos
             throw Fail("hang", $"The job did not end after the link reset: DSF selected {Jobs.IsFileSelected}, paused {Jobs.IsPaused}, RRF printing {Firmware.IsPrinting}, {Firmware.PauseState}");
         }
 
-        // FZ3 (design/open-findings.md): the link reset cancels the codes of every channel (Processor.cs:1814-1859), and a code that is in a handler
+        // FZ3 (design/open-findings.md): the link reset cancels the codes of every channel (Processor.cs:1894-1939), and a code that is in a handler
         // then ends with "Failed to process code in stage" at level Error (PipelineStackItem.cs:85-87)
         if (_log.Errors.Any(RunLog.IsStageCancellation))
         {
@@ -924,7 +924,7 @@ internal sealed class JobLifecycleRun(JobLifecycleSequence input) : IAsyncDispos
         }
         await WaitForAllStepsAsync(checkReplies: true);
 
-        // DSF ends the job the way RRF ended the print. An abort in pause.g on File aborts the job with the files of File (Processor.cs:1008-1014),
+        // DSF ends the job the way RRF ended the print. An abort in pause.g on File aborts the job with the files of File (Processor.cs:1022-1028),
         // and RRF then stops the print with "Cancelled printing file" as well (FakeGCodesPrinting.StopPrint, GCodes.cpp:5149-5151). RRF only queues
         // that message (SbcInterface.cpp:2752-2790) and sends it with a later transfer (:310-323, :1526), but it stops printing at once (GCodes.cpp:5165),
         // so the job can count as ended before the message has been sent. The fake firmware does the same (FakeFirmware.cs:2236-2260, :2151-2157)
@@ -1041,7 +1041,7 @@ internal sealed class JobLifecycleRun(JobLifecycleSequence input) : IAsyncDispos
                 throw Fail("exception", $"Step {running.Index} {running.Step} threw {e.GetType().Name}: {e.Message}\n{e}");
             }
             Trace($"step {running.Index}: reply \"{reply.ReplaceLineEndings(" ").TrimEnd()}\"");
-            // FZ8 (design/open-findings.md): when an abort ends pause.g, DSF completes the M25 that started it with an empty reply (Processor.cs:958-990),
+            // FZ8 (design/open-findings.md): when an abort ends pause.g, DSF completes the M25 that started it with an empty reply (Processor.cs:972-1004),
             // although RRF goes on with its pause and replies "Printing paused at" later, which DSF then logs as a message
             bool emptyAfterPauseAbort = reply.Length == 0 && running.Step.Command == LifecycleCommand.Pause && input.PauseMacro && input.PauseSuffix == LifecycleSuffix.Abort;
             if (checkReplies && running.Step.Origin is LifecycleOrigin.Http or LifecycleOrigin.Telnet && !emptyAfterPauseAbort && !DirectReplies[running.Step.Command].IsMatch(reply))
@@ -1184,7 +1184,7 @@ internal sealed class JobLifecycleRun(JobLifecycleSequence input) : IAsyncDispos
         public static bool IsOrphanedMacroCode(string line) => line.Contains(": Failed to find corresponding state for code ", StringComparison.Ordinal);
 
         /// <summary>
-        /// Message template of the last end of a job that JobProcessor logged (JobProcessor.cs:859-875)
+        /// Message template of the last end of a job that JobProcessor logged (JobProcessor.cs:896-912)
         /// </summary>
         public string? LastJobEnd
         {

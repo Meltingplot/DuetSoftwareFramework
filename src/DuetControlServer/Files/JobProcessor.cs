@@ -758,9 +758,10 @@ public class JobProcessor : BackgroundService, IAsyncDiagnostics
                         // independently between sync points, so rewind to the firmware-reported pause offset
                         // for this channel (falling back to the last code we executed if RRF didn't supply one)
                         long? msPausePosition = (file.Channel == CodeChannel.File) ? _pausePosition : _pausePosition2;
-                        long newFilePosition = msPausePosition ?? currentFilePosition;
-                        variablesRewound = await SetFilePositionAsync(file.Channel == CodeChannel.File ? 0 : 1, newFilePosition, pauseGCommandNumber);
-                        _logger.LogInformation("Job on {Channel} has been paused at byte {Offset}, reason {PauseReason}", file.Channel, (msPausePosition == null) ? $"{newFilePosition} (no fpos from firmware)" : newFilePosition.ToString(), _pauseReason);
+                        currentFilePosition = msPausePosition ?? currentFilePosition;
+                        variablesRewound = await SetFilePositionAsync(file.Channel == CodeChannel.File ? 0 : 1, currentFilePosition, pauseGCommandNumber);
+                        _codeProcessor.JobFileRewound(file.Channel, currentFilePosition);
+                        _logger.LogInformation("Job on {Channel} has been paused at byte {Offset}, reason {PauseReason}", file.Channel, (msPausePosition is null) ? $"{currentFilePosition} (no fpos from firmware)" : currentFilePosition.ToString(), _pauseReason);
 
                         // Wait for the print to be resumed unless that already happened while we were still draining
                         IsProcessing = false;
@@ -773,7 +774,7 @@ public class JobProcessor : BackgroundService, IAsyncDiagnostics
                             // While the job is paused its position is where this file carries on, which the firmware cannot tell
                             if (file.Channel == CodeChannel.File)
                             {
-                                _model.PausedJobFilePosition = newFilePosition;
+                                _model.PausedJobFilePosition = currentFilePosition;
                             }
                             try
                             {
@@ -845,6 +846,42 @@ public class JobProcessor : BackgroundService, IAsyncDiagnostics
     }
 
     /// <summary>
+    /// Wait for the firmware to stop the print after it has been told that the job file is complete.
+    /// The firmware has the last word on that: a pause that starts before it gets there leaves the job paused at the end of the file,
+    /// from where it can still be resumed or cancelled, so the job file must remain selected until the firmware reports that it is no longer printing
+    /// </summary>
+    /// <param name="cancellationToken">Cancellation token</param>
+    /// <returns>Asynchronous task</returns>
+    private async Task WaitForFirmwareToStopPrintAsync(CancellationToken cancellationToken)
+    {
+        do
+        {
+            await _model.WaitForFullUpdateAsync(cancellationToken);
+            using (await LockAsync(cancellationToken))
+            {
+                if (IsAborted)
+                {
+                    break;
+                }
+
+                // No file task is left that could process a resume request
+                if (IsPaused)
+                {
+                    IsProcessing = false;
+                }
+            }
+
+            using (await _model.AccessReadOnlyAsync(cancellationToken))
+            {
+                if (_model.Job.Duration is null)
+                {
+                    break;
+                }
+            }
+        } while (true);
+    }
+
+    /// <summary>
     /// Perform actual print jobs
     /// </summary>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -879,8 +916,10 @@ public class JobProcessor : BackgroundService, IAsyncDiagnostics
                     // A print runs its file and the files that it chains to with M32 (see GoOnWithChainedFileAsync)
                     do
                     {
-                        // The file input reader always starts un-forked, mirroring RRF's ExecuteAll at the start of a print
+                        // The file input reader always starts un-forked and on motion system 0, mirroring RRF at the start of a print.
+                        // A job that was cancelled may have left another motion system selected
                         _codeProcessor.SetFileStreamsForked(false);
+                        _codeProcessor.ResetCommandedQueue();
 
                         // Start the main job
                         Task fileTask = DoFilePrint(_file);
@@ -912,13 +951,13 @@ public class JobProcessor : BackgroundService, IAsyncDiagnostics
                     }
                     while (await GoOnWithChainedFileAsync(stoppingToken));
 
-                    // Get the last print result
+                    // Get the last print result. The files stop early if the application shuts down, so the job must not be reported as finished then
                     bool isCancelled, isAborted, isSimulating, updateSimulatedTime;
                     string physicalFileName;
                     using (await LockAsync(stoppingToken))
                     {
                         isCancelled = IsCancelled;
-                        isAborted = IsAborted;
+                        isAborted = IsAborted || _lifetime.ApplicationStopping.IsCancellationRequested;
                         isSimulating = IsSimulating;
                         updateSimulatedTime = UpdateSimulatedTime;
                         physicalFileName = _file.FilePath.Physical;
@@ -927,6 +966,17 @@ public class JobProcessor : BackgroundService, IAsyncDiagnostics
                     // Notify RRF
                     try
                     {
+                        if (!isCancelled && !isAborted)
+                        {
+                            await _linkInterface.StopPrintAsync(PrintStoppedReason.NormalCompletion, stoppingToken);
+                            await WaitForFirmwareToStopPrintAsync(stoppingToken);
+                            using (await LockAsync(stoppingToken))
+                            {
+                                isCancelled = IsCancelled;
+                                isAborted = IsAborted;
+                            }
+                        }
+
                         if (isCancelled)
                         {
                             // Prints are cancelled by M0/M1/M2 which is processed by RRF
@@ -939,7 +989,6 @@ public class JobProcessor : BackgroundService, IAsyncDiagnostics
                         }
                         else
                         {
-                            await _linkInterface.StopPrintAsync(PrintStoppedReason.NormalCompletion, stoppingToken);
                             _logger.LogInformation("Finished job file");
                         }
                     }

@@ -286,7 +286,7 @@ public class GCodeExecutionFuzz
         OperationCanceledException => true,
         // M21 P1, M22, M36.3 and M998 are not supported in SBC mode (MCodeHandler.cs:220, 224, 473, 1341)
         NotSupportedException => true,
-        // Conditional keywords outside a file (Code.cs:188-198)
+        // Conditional keywords outside a file (Code.cs:192-202)
         InvalidOperationException when e.Message == "Conditional codes must not be executed" => true,
         // A file that fileread or echo cannot open or write (Functions.cs:111, KeywordHandler.cs:149). The wiki: "If the file cannot be opened
         // and read ... the command containing the fileread call will be aborted"
@@ -303,7 +303,7 @@ public class GCodeExecutionFuzz
         _host = await FakeFirmwareHost.StartAsync();
 
         // RRF reports job.lastDuration while it is not printing (PrintMonitor.cpp:75, set by StopPrint in GCodes.cpp:4953-5002).
-        // The fake firmware does not, and JobProcessor waits for it after a simulation with M37 (JobProcessor.cs:842-860)
+        // The fake firmware does not, and JobProcessor waits for it after a simulation with M37 (JobProcessor.cs:843-897)
         _host.Firmware.ObjectModel.Set("job.lastDuration", 1);
     }
 
@@ -590,7 +590,7 @@ public class GCodeExecutionFuzz
 
     /// <summary>
     /// Codes that take file paths, with {0} and {1} for the paths. All of them resolve their paths with FilePathResolver
-    /// (MCodeHandler.cs, KeywordHandler.cs:137-138, Functions.cs:69 and 110, Logger.cs:99, Processor.cs:1337)
+    /// (MCodeHandler.cs, KeywordHandler.cs:137-138, Functions.cs:69 and 110, Logger.cs:99, Processor.cs:1389)
     /// </summary>
     private static readonly string[] PathCodes =
     [

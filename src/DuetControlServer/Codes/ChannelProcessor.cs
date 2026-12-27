@@ -75,7 +75,20 @@ public sealed class ChannelProcessor
     /// </summary>
     /// <param name="file">File of the M596 or null if it was not read from a file</param>
     /// <param name="queueNumber">New commanded motion system number</param>
-    public void SetCommandedQueue(CodeFile? file, int queueNumber) => FirmwareStage.SetCommandedQueue(file, queueNumber);
+    /// <param name="jobFilePosition">Position of the M596 in the job file or null if it did not come from there</param>
+    public void SetCommandedQueue(CodeFile? file, int queueNumber, long? jobFilePosition) => FirmwareStage.SetCommandedQueue(file, queueNumber, jobFilePosition);
+
+    /// <summary>
+    /// Make the base level command the own motion system of this channel again when a new print starts
+    /// </summary>
+    public void ResetCommandedQueue() => FirmwareStage.ResetCommandedQueue(_ownQueueNumber);
+
+    /// <summary>
+    /// Called when a pause takes the job file back to the given position. A forked input stream that is taken back
+    /// before its last M596 goes back to moves it queued for its own motion system, so that is the one it commands again
+    /// </summary>
+    /// <param name="jobFilePosition">Position in the job file to carry on from</param>
+    public void JobFileRewound(long jobFilePosition) => FirmwareStage.JobFileRewound(jobFilePosition, ExecuteAllCommands ? null : _ownQueueNumber);
 
     /// <summary>
     /// Copy the commanded motion systems from another channel when the file input reader is forked

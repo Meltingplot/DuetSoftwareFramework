@@ -20,7 +20,7 @@ namespace UnitTests.Chx.JobPatterns;
 /// <remarks>
 /// <para>
 /// The job has the shell of M-5 (src/LabPrinterTests/mfm-recovery-job.py: its guards, T0 on 220/160 °C, all moves G53 at Z 150 in X 800-840, Y 20-60,
-/// 1.2 mm of filament per 40 mm side) with ";LAYER:n" comments, which DSF forwards (Settings.cs:273, Commands/Generic/Code.cs:205-206) and from which RRF sets job.layer
+/// 1.2 mm of filament per 40 mm side) with ";LAYER:n" comments, which DSF forwards (Settings.cs:273, Commands/Generic/Code.cs:209-210) and from which RRF sets job.layer
 /// (GCodes3.cpp:1320-1328 at RRF 00da63feb). The lever is M92 E with a factor on the e-steps after T0, kept in global.m6_esteps, because no local
 /// variable of the job may be read behind a pause point (mfm-recovery-job.py:12):
 /// A normal, 14.4 mm; B global.mfm_feed_min_ratio 0.7 and M92 E with 0.65; C ratio 0.4 again, 62.4 mm in 35 s; D M92 E with 0.30; E normal and the
@@ -80,7 +80,7 @@ public class M6FilamentFeedScenario : ChxJobScenario
     /// <summary>
     /// Known warning H2 of DSF (design/sbc-link-v8-catalogue.md, Q12 of design/sbc-link-v8-requirements.md: watched, not fixed), as in J9: a code that
     /// DSF read ahead in a macro asks for a flush after M99 has ended the macro, finds no stack level of its file and falls back to the caller's
-    /// (Link/Channel/Processor.cs:724-763). Here it comes on Autopause after the M99 of filament-error.g:158 in part D, in some runs only
+    /// (Link/Channel/Processor.cs:735-774). Here it comes on Autopause after the M99 of filament-error.g:158 in part D, in some runs only
     /// </summary>
     private const string FlushFallbackWarning = "Failed to find suitable stack level for flush request, falling back to current one";
 

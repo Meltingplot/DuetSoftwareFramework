@@ -102,14 +102,14 @@ public class RrEndpointTests : WebServerFixture
         Assert.That((await GetJsonAsync("rr_gcode?gcode=")).GetProperty("err").GetInt32(), Is.Zero);
 
         // rr_gcode runs the code asynchronously, so its reply arrives as generic message that DWS caches per IP session for rr_reply
-        // (ModelObserver.cs:134-138, RepRapFirmwareEndpoints.cs:180)
+        // (ModelObserver.cs:153-157, RepRapFirmwareEndpoints.cs:180)
         int replySeq = (await GetJsonAsync("rr_model?flags=d99fn")).GetProperty("result").GetProperty("seqs").GetProperty("reply").GetInt32();
         Assert.That((await GetJsonAsync("rr_gcode?gcode=" + Uri.EscapeDataString("echo \"hello from rr_gcode\""))).GetProperty("err").GetInt32(), Is.Zero);
 
         string replies = string.Empty;
         await WaitUntilAsync(async () => (replies += await _client.GetStringAsync("rr_reply")).Contains("hello from rr_gcode"), "rr_reply did not return the reply");
 
-        // seqs.reply counts the messages DWS has seen (ModelObserver.cs:145-151, patched into rr_model at RepRapFirmwareEndpoints.cs:491-503)
+        // seqs.reply counts the messages DWS has seen (ModelObserver.cs:164-170, patched into rr_model at RepRapFirmwareEndpoints.cs:491-503)
         Assert.That((await GetJsonAsync("rr_model?flags=d99fn")).GetProperty("result").GetProperty("seqs").GetProperty("reply").GetInt32(), Is.GreaterThan(replySeq));
     }
 

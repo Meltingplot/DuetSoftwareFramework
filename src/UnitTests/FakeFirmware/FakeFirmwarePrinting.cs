@@ -391,14 +391,15 @@ public sealed partial class FakeFirmware
     }
 
     /// <summary>
-    /// Write PrintPaused at the end of the exchange, but not while the abort of a print file channel is recorded, see SbcInterface.cpp:1813-1819 at RRF
-    /// 00da63feb. It carries the epoch of the File channel
+    /// Write PrintPaused at the end of the exchange, but not while the abort of a print file channel is recorded, see SbcInterface.cpp:1815-1824 at RRF
+    /// 3bda0cb5c. Every queued reply goes out before it, because DSF cancels the codes of the job when it receives it. It carries the epoch of the File channel
     /// </summary>
     /// <param name="fileAbortRecorded">Whether the abort of a print file channel is recorded</param>
     private void WritePrintPaused(bool fileAbortRecorded)
     {
         if (_reportPause && !fileAbortRecorded)
         {
+            WriteQueuedCodeReplies();
             WritePacket(new FakePacket
             {
                 Request = FirmwareRequest.PrintPaused,

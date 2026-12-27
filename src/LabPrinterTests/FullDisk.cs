@@ -41,9 +41,9 @@ public class FullDisk : LabTest
     /// RRF writes config-override.g on the SBC with OpenFile, WriteFile and CloseFile requests. DSF opened it with a FileStream buffer, so every WriteFile was
     /// answered as written although nothing reached the disk; the error came at the close, which has no answer in the protocol. So M500 reported success on a
     /// full disk and left an empty file (FileMode.Create had truncated it). Fixed in DSF #226: a file RRF writes is opened without a buffer
-    /// (LinkService.cs:1490-1494), so the failed write is answered as failed, and RRF replies "Failed to write file config-override.g" and deletes the file
+    /// (LinkService.cs:1493-1497), so the failed write is answered as failed, and RRF replies "Failed to write file config-override.g" and deletes the file
     /// (GCodes.cpp:5418-5428 of RRF), which removes the symlink here. Without the fix M500 replies without an error. A refused open gives
-    /// "Failed to create file config-override.g" (GCodes.cpp:5336-5340, LinkService.cs:1513-1517), which is inconclusive. Deterministic
+    /// "Failed to create file config-override.g" (GCodes.cpp:5336-5340, LinkService.cs:1516-1520), which is inconclusive. Deterministic
     /// </summary>
     [Test]
     public async Task M500ReportsAFullDisk()

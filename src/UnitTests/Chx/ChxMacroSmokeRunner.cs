@@ -471,7 +471,7 @@ public static class ChxMacroSmokeRunner
     /// <summary>
     /// Finding MS2 (design/open-findings.md): when a macro ends early (AbortFile, e.g. M99) after DSF has read it to its end, DSF deletes the
     /// macro's file-level variables only after RRF has popped the macro's frame (CodeFile.cs:421-431, :482, :821-824 against
-    /// GCodeBuffer.cpp:1207-1236; the flush of the closed file is resolved by the pop or falls back to the caller's level, Processor.cs:429-432,
+    /// GCodeBuffer.cpp:1207-1236; the flush of the closed file is resolved by the pop or falls back to the caller's level, Processor.cs:435-438,
     /// :750-762), and RRF deletes them in the frame that is current then, normally the caller's (SbcInterface.cpp:1263-1265,
     /// GCodeBuffer::GetVariables at GCodeBuffer.cpp:1614-1622). Depending on when the flush resolves, they come before the caller's next codes or
     /// together with the caller's own deletions at its end, and some may come after the caller's frame is gone.

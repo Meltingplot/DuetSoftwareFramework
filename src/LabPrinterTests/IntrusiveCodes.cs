@@ -201,7 +201,7 @@ public class IntrusiveCodes : LabTest
     /// found" (#75). Fixed in DSF #75 (3.7.0+mp.14): M505 and M505.1 resolve a relative folder against directories.system or directories.web
     /// (MCodeHandler.cs:1004, FileDirectory.Web), as the wiki says: "default path is the existing HTTP root folder if a relative path is given"
     /// (Gcodes.md:5450). DSF handles the code itself (MCodeHandler.cs:997-1023). Without the fix the second M505.1 replies "Directory not found".
-    /// Only M505.1 is tested: M505 moves the sys folder, which every macro request of RRF uses (Processor.cs:1707), the door and emergency stop triggers
+    /// Only M505.1 is tested: M505 moves the sys folder, which every macro request of RRF uses (Processor.cs:1769), the door and emergency stop triggers
     /// included. DWS serves the folder of the test for a few seconds, so a reload of the panel or DWC fails meanwhile. Deterministic
     /// </summary>
     [Test]

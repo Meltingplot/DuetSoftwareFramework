@@ -92,7 +92,7 @@ public class MiddlewareTests : WebServerFixture
     [Test]
     public async Task WebDirectoryCanChange()
     {
-        // directories.web is resolved again when it changes (ModelObserver.cs:206-222) and the file provider follows (DuetFileProvider.cs:105-111)
+        // directories.web is resolved again when it changes (ModelObserver.cs:214-230) and the file provider follows (DuetFileProvider.cs:105-111)
         Directory.CreateDirectory(Path.Combine(Dcs.BaseDirectory, "www2"));
         File.WriteAllText(Path.Combine(Dcs.BaseDirectory, "www2", "index.html"), "<html>second</html>");
         int logStart = Dws.Log.Count;
@@ -120,7 +120,7 @@ public class MiddlewareTests : WebServerFixture
     }
 
     /// <summary>
-    /// Register an endpoint and wait until DWS has it (ModelObserver.cs:169-182)
+    /// Register an endpoint and wait until DWS has it (ModelObserver.cs:85-106)
     /// </summary>
     private async Task<HttpEndpointUnixSocket> AddEndpointAsync(HttpEndpointType type, string ns, string path, bool isUploadRequest, Func<HttpEndpointConnection, Task> handler)
     {
@@ -137,7 +137,7 @@ public class MiddlewareTests : WebServerFixture
                 // The request has been aborted
             }
         };
-        await WaitUntilAsync(() => Dws.Log.Since(logStart).Any(e => e.Message == $"Registered HTTP {type} endpoint via /machine/{ns}/{path}"), "DWS did not register the endpoint");
+        await WaitUntilAsync(() => Dws.Log.Since(logStart).Any(e => e.Message == $"Registered HTTP endpoint {type}/machine/{ns}/{path}"), "DWS did not register the endpoint");
         return endpoint;
     }
 
@@ -146,7 +146,7 @@ public class MiddlewareTests : WebServerFixture
         int logStart = Dws.Log.Count;
         await _connection.RemoveHttpEndpointAsync(endpoint.EndpointType, endpoint.Namespace, endpoint.EndpointPath);
         endpoint.Dispose();
-        await WaitUntilAsync(() => Dws.Log.Since(logStart).Any(e => e.Message.StartsWith("New number of custom HTTP endpoints")), "DWS did not remove the endpoint");
+        await WaitUntilAsync(() => Dws.Log.Since(logStart).Any(e => e.Message.StartsWith("Unregistered HTTP endpoint")), "DWS did not remove the endpoint");
     }
 
     [Test]

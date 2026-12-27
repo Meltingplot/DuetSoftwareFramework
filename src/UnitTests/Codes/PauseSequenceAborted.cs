@@ -23,12 +23,12 @@ namespace UnitTests.Codes;
 /// latest frame of the M25's channel to pausing1 (GCodes.cpp:1243-1410). The state machine advances that frame to pausing2 and runs pause.g in a new
 /// frame on top of it (GCodes4.cpp:558-567). When pause.g has ended, pausing2 sets paused and reportPause (GCodes4.cpp:584-600, eventPausing2 at
 /// :602-611), and only then does the SBC task send PrintPaused (GCodes4.cpp:2032-2043, SbcInterface.cpp:1813-1819), which makes DSF pause the job and
-/// rewind it to the reported position (LinkService.cs:1018-1057, JobProcessor.cs:991-1005).
+/// rewind it to the reported position (LinkService.cs:1021-1060, JobProcessor.cs:1040-1054).
 /// </para>
 /// <para>
 /// DSF aborts all files of the channel when pause.g, or a macro it calls, runs <c>abort</c> (KeywordHandler.cs:168-171) or fails in a meta command or a
-/// move on DSF's internal processing stage (ProcessInternally.cs:38-53), and tells RRF with InvalidateChannel (LinkInterface.cs:565-571,
-/// Link/Channel/Processor.cs:954-1020, :1097-1110). RRF then runs PauseSequenceAborted, AbortStateMachine and AbortFile(true) on the channel
+/// move on DSF's internal processing stage (ProcessInternally.cs:38-53), and tells RRF with InvalidateChannel (LinkInterface.cs:565-574,
+/// Link/Channel/Processor.cs:970-1036, :1144-1160). RRF then runs PauseSequenceAborted, AbortStateMachine and AbortFile(true) on the channel
 /// (SbcInterface.cpp:1984-1998). AbortFile pops every file frame but the base one (GCodeBuffer.cpp:1207-1225). So:
 /// </para>
 /// <list type="bullet">
@@ -40,12 +40,12 @@ namespace UnitTests.Codes;
 /// than File and File2 (GCodes.cpp:3741-3770 there), and the fake firmware does the same. A pausing2 frame at the base level is not reported there,
 /// because it reports the pause itself, so every test checks that RRF asks for one report only.</item>
 /// <item>A failure that ends only pause.g leaves the pausing2 frame as well: an error in a condition (DSF aborts that macro alone and tells RRF with
-/// MacroCompleted, MacroFile.cs:415-431, :460-474, Processor.cs:1155-1160), M99 and a cancelled message box (RRF aborts the last file,
-/// GCodes.cpp:627-648, :3894-3918), or an error that RRF reports for a code parameter (DSF evaluates only expressions with SBC fields itself, Code.cs:245-249,
+/// MacroCompleted, MacroFile.cs:415-431, :460-474, Processor.cs:1230-1236), M99 and a cancelled message box (RRF aborts the last file,
+/// GCodes.cpp:627-648, :3894-3918), or an error that RRF reports for a code parameter (DSF evaluates only expressions with SBC fields itself, Code.cs:266-270,
 /// Expressions.cs:189-230, and RRF does not abort a file for an error reply to a code from the SBC, GCodes.cpp:4531-4579).</item>
 /// </list>
 /// <para>
-/// A pause on the File channel is not covered: there DSF aborts the job when it aborts the files of File (Processor.cs:1008-1014).
+/// A pause on the File channel is not covered: there DSF aborts the job when it aborts the files of File (Processor.cs:1022-1028).
 /// </para>
 /// </remarks>
 [TestFixture]

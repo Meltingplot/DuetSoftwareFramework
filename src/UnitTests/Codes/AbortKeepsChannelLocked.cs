@@ -19,9 +19,9 @@ namespace UnitTests.Codes;
 /// <summary>
 /// Tests that the abort of all files keeps the lock of its channel until every file is aborted, also when the abort passes the token of the macro
 /// that it aborts itself (design/open-findings.md, UT4). <c>abort</c> (KeywordHandler.cs:170) and a failed meta command or G0-G3 of a file
-/// (ProcessInternally.cs:46) pass the token of their code, which is the token of their macro (MacroFile.cs:346, Code.cs:266). AbortAllFilesAsync cancels it when it
-/// aborts that macro (Processor.cs:991, MacroFile.cs:241). If it then waits for anything, here the lock of the calling macro (Processor.cs:968),
-/// AbortAllAsync stopped waiting for it through that token and released the lock of the channel (LinkInterface.cs:567-570). The link task then ran the
+/// (ProcessInternally.cs:46) pass the token of their code, which is the token of their macro (MacroFile.cs:346, Code.cs:287). AbortAllFilesAsync cancels it when it
+/// aborts that macro (Processor.cs:1005, MacroFile.cs:241). If it then waits for anything, here the lock of the calling macro (Processor.cs:982),
+/// AbortAllAsync stopped waiting for it through that token and released the lock of the channel (LinkInterface.cs:567-573). The link task then ran the
 /// channel with the calling macro still on the stack and not aborted, and sent the code after its M98 to RRF, which ran it.
 /// The tests hold the lock of the calling macro, as its reader does while it parses a line (CodeFile.cs:397), and hold the transfers, so that the
 /// abort runs on the test thread up to that wait and the window does not depend on timing
@@ -60,7 +60,7 @@ public class AbortKeepsChannelLocked
 
     /// <summary>
     /// Wait until the inner macro runs on top of the outer one and the code after the call waits on the level of the outer macro, at the firmware stage
-    /// (Processor.Push suspends it there when RRF asks for the inner macro, Processor.cs:321-349)
+    /// (Processor.Push suspends it there when RRF asks for the inner macro, Processor.cs:327-355)
     /// </summary>
     private static async Task<Nesting> WaitForNestingAsync(Processor http)
     {
@@ -70,7 +70,7 @@ public class AbortKeepsChannelLocked
             using (await http.LockAsync())
             {
                 StackState[] levels = [.. http.Stack];
-                if (levels.Length == 3 && levels[0].File is MacroFile inner && levels[1].File is MacroFile outer &&
+                if (levels.Length == 3 && levels[0].File is MacroFile { JustStarted: false } inner && levels[1].File is MacroFile outer &&
                     (levels[1].SuspendedCodes.Any(code => code.ToString() == CodeAfterCall) ||
                      (levels[1].PendingCodes.Reader.TryPeek(out Code? pending) && pending.ToString() == CodeAfterCall)))
                 {
@@ -170,7 +170,7 @@ public class AbortKeepsChannelLocked
                 SynchronizationContext.SetSynchronizationContext(context);
             }
             Assert.That(nesting.OuterLevel.StartCode, Is.Null,
-                $"The abort did not run on the test thread up to the wait for the outer macro (returned {returned}, stack depth {http.Stack.Count}, inner aborted {nesting.Inner.IsAborted})");
+                $"The abort did not run on the test thread up to the wait for the outer macro (returned {returned}, stack depth {http.Stack.Count}, inner aborted {nesting.Inner.IsAborted}, inner just started {nesting.Inner.JustStarted})");
             return (LetTheLinkTaskRun(host, returned, sentBefore, releaseG4), sentBefore);
         }
         finally
@@ -268,7 +268,7 @@ public class AbortKeepsChannelLocked
     public async Task AbortInANestedMacroEndsTheCallingMacroBeforeTheChannelGoesOn()
     {
         // abort without a message evaluates nothing (Expressions.cs:425), so it runs to AbortAllAsync without waiting while its flush finds the
-        // channel idle (Processor.cs:704-710)
+        // channel idle (Processor.cs:715-721)
         await using FakeFirmwareHost host = await FakeFirmwareHost.StartAsync(configureServices: services =>
             services.AddKeyedSingleton<ICodeHandler>(Keys.Keywords, (provider, _) => new GatedKeywordHandler(ActivatorUtilities.CreateInstance<KeywordHandler>(provider))));
         JobInvariants invariants = JobInvariants.Attach(host);

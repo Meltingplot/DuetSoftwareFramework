@@ -29,7 +29,7 @@ namespace LabPrinterTests;
 /// not found", fixed in RRF fork PR #12 and #13, upstream as Duet3D 6c53cc748, GCodeBuffer.cpp:1333). That happened about once per 1100 trigger runs;
 /// 60 minutes are 7,200 runs at the lowest rate the test accepts (10 closes a second) and 18,000 at five runs a second, so a regression would show
 /// 6 to 16 times. "Failed to start macro file" is the error
-/// of DCS for a macro request it cannot serve (Processor.cs:1712), "Out-of-order reply" a reply that reached a channel without a code for it (Processor.cs:1390)
+/// of DCS for a macro request it cannot serve (Processor.cs:1774), "Out-of-order reply" a reply that reached a channel without a code for it (Processor.cs:1442)
 /// </remarks>
 [TestFixture, Category("Trigger"), Explicit("Runs for 60 minutes")]
 public class MacroCloseStress : LabTest

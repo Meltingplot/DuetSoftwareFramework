@@ -39,7 +39,7 @@ public class MacroPaths
     [Test]
     public async Task MissingMacro()
     {
-        // A missing file is reported back to RRF, which replies "Macro file ... not found" (GCodes2.cpp:1718-1721, Processor.cs:1357-1361)
+        // A missing file is reported back to RRF, which replies "Macro file ... not found" (GCodes2.cpp:1718-1721, Processor.cs:1409-1413)
         Assert.That(await TryExecuteAsync("M98 P\"missing.g\""), Is.EqualTo("Error: M98: Macro file missing.g not found\n"));
         Assert.That(await TryExecuteAsync("M117 \"alive\""), Is.EqualTo("\n"));
     }
@@ -91,7 +91,7 @@ public class MacroPaths
     [TestCase("9:/macros/escape.g")]
     public async Task RefusedPathInMacroEndsLikeMissingFile(string fileName)
     {
-        // DSF answers both with MacroCompleted and the error flag (Processor.cs:1357-1361, 910-935), so RRF, its replies and the calling macro go on the same way
+        // DSF answers both with MacroCompleted and the error flag (Processor.cs:1409-1413, 921-949), so RRF, its replies and the calling macro go on the same way
         string[] missing = await RunCallingMacroAsync("missing.g");
         string[] refused = await RunCallingMacroAsync(fileName);
         Assert.That(refused, Is.EqualTo(missing.Select(text => text.Replace("missing.g", fileName))));

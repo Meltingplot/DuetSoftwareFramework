@@ -12,7 +12,7 @@ namespace UnitTests.Codes;
 /// MS1 of design/open-findings.md: M98 of a macro in a directory that does not exist. Opening it throws a <see cref="System.IO.DirectoryNotFoundException"/>
 /// (the FileStream of CodeFile.cs:69), which FileFactory.CreateMacro logged as "Failed to start macro file" at level Error with the exception until the
 /// fix, while a missing file in an existing directory (<see cref="System.IO.FileNotFoundException"/>) is "not found" at level Debug (FileFactory.cs:67-81
-/// at 9b0bd8e55). Both end the same for RRF: CreateMacro returns null and the channel reports the macro as failed (Link/Channel/Processor.cs:1714-1730)
+/// at 9b0bd8e55). Both end the same for RRF: CreateMacro returns null and the channel reports the macro as failed (Link/Channel/Processor.cs:1776-1792)
 /// </summary>
 [TestFixture]
 public class MacroInMissingDirectory

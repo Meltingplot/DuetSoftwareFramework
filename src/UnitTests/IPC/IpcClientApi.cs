@@ -260,7 +260,7 @@ public class IpcClientApi
         _connection.InvalidateChannel(CodeChannel.Telnet);
         await _connection.InvalidateChannelAsync(CodeChannel.Telnet);
 
-        // AbortAllFilesAsync only marks the channel, the request goes out with a later transfer (Processor.cs:809, :902)
+        // AbortAllFilesAsync only marks the channel, the request goes out with a later transfer (Processor.cs:820, :913)
         Assert.That(_host.Firmware.WaitUntil(firmware => Invalidations() > before, FakeFirmwareHost.DefaultTimeout), Is.True, "RRF did not get an InvalidateChannel request for Telnet");
         Assert.That(await _connection.PerformSimpleCodeAsync("echo 7", CodeChannel.Telnet), Is.EqualTo("7\n"));
     }

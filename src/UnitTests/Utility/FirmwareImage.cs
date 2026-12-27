@@ -122,7 +122,7 @@ internal static class FirmwareImage
     }
 
     /// <summary>
-    /// Pad an image with 0xFF to a multiple of the given block size, as DSF sends the last firmware segment (SPI.cs:1201-1205)
+    /// Pad an image with 0xFF to a multiple of the given block size, as DSF sends the last firmware segment (SPI.cs:1205-1209)
     /// </summary>
     /// <param name="image">Image</param>
     /// <param name="blockSize">Block size</param>

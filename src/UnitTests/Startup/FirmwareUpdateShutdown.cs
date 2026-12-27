@@ -18,7 +18,7 @@ namespace UnitTests.Startup;
 /// took 11 s on the lab printer (journal 2026-11-02), longer than the shutdown timeout of 10 s, and systemd kills DCS after TimeoutStopSec=15.
 /// LinkService.StopAsync now waits for the update first, ignores the shutdown timeout for it, and asks systemd for more time meanwhile
 /// (EXTEND_TIMEOUT_USEC, sd_notify(3)).
-/// The transfer thread holds the firmware update lock of LinkInterface while it updates the firmware (LinkService.cs:358-384), so the tests hold that
+/// The transfer thread holds the firmware update lock of LinkInterface while it updates the firmware (LinkService.cs:361-387), so the tests hold that
 /// lock to stand for an update in progress: the transfer thread then waits at the lock as it would sit in the update, and no transfer takes place
 /// </summary>
 [TestFixture]
@@ -136,7 +136,7 @@ public class FirmwareUpdateShutdown
 
     /// <summary>
     /// An update that does not finish within LinkService.FirmwareUpdateStopTimeout (2 minutes) does not hold the stop for good: DCS logs it and stops
-    /// anyway. The IAP program does not cause this, one that stops answering ends the update after Consts.IapTimeout (SPI.cs:1741, 1746)
+    /// anyway. The IAP program does not cause this, one that stops answering ends the update after Consts.IapTimeout (SPI.cs:1745, 1750)
     /// </summary>
     [Test]
     public async Task StopGivesUpOnAnUpdateThatDoesNotFinish()

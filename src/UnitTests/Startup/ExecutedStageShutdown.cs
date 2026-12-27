@@ -20,7 +20,7 @@ namespace UnitTests.Startup;
 /// <summary>
 /// Codes that are in the Executed stage when DCS starts to stop, see the open finding "DCS logs 'Failed to process code in stage Executed' while it shuts down".
 /// <list type="bullet">
-/// <item>Once ApplicationStopping is cancelled, the tokens of the codes are cancelled as well, because their sources are linked to it (CodeProcessor.cs:310)</item>
+/// <item>Once ApplicationStopping is cancelled, the tokens of the codes are cancelled as well, because their sources are linked to it (CodeProcessor.cs:325)</item>
 /// <item>The DSF AsyncLock waited on a SemaphoreSlim, which gives up at once on a cancelled token even when the lock is free (SemaphoreSlim.cs:687-689 of
 /// System.Private.CoreLib). Nito.AsyncEx.AsyncLock, which it replaced in bb5edd5e, takes a free lock in that case, see <see cref="Utility.AsyncLockCancelledToken"/></item>
 /// <item>The Executed stage writes the reply to the event log with that token (Executed.cs:110-121 and 126-129, Logger.cs:289) and updated the file
@@ -219,7 +219,7 @@ public class ExecutedStageShutdown
     }
 
     /// <summary>
-    /// Wait until RRF has answered the G4 and DSF has taken it off the codes it waits for (Channel/Processor.cs:426), which puts it into the Executed queue
+    /// Wait until RRF has answered the G4 and DSF has taken it off the codes it waits for (Channel/Processor.cs:432), which puts it into the Executed queue
     /// </summary>
     private static async Task WaitForAnsweredG4Async(FakeFirmwareHost host)
     {

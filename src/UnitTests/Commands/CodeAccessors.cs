@@ -80,7 +80,7 @@ public class CodeAccessors
         Assert.That(code.GetDriverIdArray('V'), Is.EqualTo(new[] { new DriverId(0, 1), new DriverId(0, 2) }));
         Assert.That(code.GetDriverIdArray('V', []), Is.EqualTo(new[] { new DriverId(0, 1), new DriverId(0, 2) }));
 
-        // The default parameter of GetParameter is not an expression (Code.cs:196)
+        // The default parameter of GetParameter is not an expression (Code.cs:200)
         Assert.That(code.GetParameter('Q', 5), Is.EqualTo(new CodeParameter('Q', 5)));
         Assert.That(code.GetParameter('I', 5), Is.SameAs(code.Parameters[2]));
     }
@@ -157,7 +157,7 @@ public class CodeAccessors
     [TestCase('E')]
     public void TryGetWithoutValue(char letter)
     {
-        // Missing and expression parameters are not found (Code.cs:204-216 and the other TryGet* accessors)
+        // Missing and expression parameters are not found (Code.cs:208-220 and the other TryGet* accessors)
         GCode code = CreateCode();
         Assert.That(code.HasParameter(letter), Is.EqualTo(letter == 'E'));
         Assert.That(code.TryGetParameter(letter, out CodeParameter? parameter), Is.False);
@@ -205,7 +205,7 @@ public class CodeAccessors
         Assert.That(copy.Comment, Is.EqualTo(" move"));
         Assert.That(copy.FilePosition, Is.EqualTo(10));
         Assert.That(copy.Length, Is.EqualTo(20));
-        Assert.That(copy.Parameters, Is.SameAs(source.Parameters), "the parameter list is shared, see Code.cs:152");
+        Assert.That(copy.Parameters, Is.SameAs(source.Parameters), "the parameter list is shared, see Code.cs:156");
         Assert.That(copy.ToString(), Is.EqualTo("G53 G1.2 X5 ; move"));
 
         GCode keyword = new("  echo \"x\"");

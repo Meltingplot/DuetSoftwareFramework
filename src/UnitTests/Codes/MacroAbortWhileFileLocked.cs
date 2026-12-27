@@ -16,7 +16,7 @@ namespace UnitTests.Codes;
 /// <summary>
 /// Tests that a code of a macro that fails in DSF ends the macro when the lock of the macro file is busy at that moment (design/open-findings.md, UT1).
 /// The failing code ends all files of its channel (ProcessInternally.cs:42-52). If the reader of the macro holds the lock of the file (CodeFile.cs:397),
-/// the abort waits for it (Processor.cs:968) and then cancels the token of the macro under that lock (Processor.cs:991, MacroFile.cs:241). That token
+/// the abort waits for it (Processor.cs:982) and then cancels the token of the macro under that lock (Processor.cs:1005, MacroFile.cs:241). That token
 /// is the one the failing code passed to the abort (ProcessInternally.cs:46, LinkInterface.cs:569), so the rest of ProcessInternally runs on the
 /// same thread while the lock is still held. Code.SetException of the fork then took the same lock synchronously and the thread waited for itself
 /// </summary>
@@ -67,7 +67,7 @@ public class MacroAbortWhileFileLocked
             }
             Assert.That(macro!.IsAborted, Is.False, "The failing code ended the macro before the test held its lock");
 
-            // Let the code fail. The abort of all files clears the start code of the macro level right before it waits for the lock (Processor.cs:963-968),
+            // Let the code fail. The abort of all files clears the start code of the macro level right before it waits for the lock (Processor.cs:977-982),
             // the rest up to that wait runs on the same thread without a further wait
             releaseG4.Set();
             while (http.CurrentState.StartCode is not null)

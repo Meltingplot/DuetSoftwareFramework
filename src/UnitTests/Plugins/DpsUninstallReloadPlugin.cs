@@ -15,7 +15,7 @@ using File = System.IO.File;
 /// UninstallPlugin (DuetPluginService/Commands/UninstallPlugin.cs) and ReloadPlugin (Commands/ReloadPlugin.cs) of the DuetPluginService instance that runs as
 /// dsf user, and the manifests that PluginService.StartAsync loads (PluginService.cs:36-84). The plugins are installed with the InstallPlugin command of DPS
 /// first, so the file lists in their manifests are the ones DPS wrote. The part of the root service, the removal of the AppArmor profile
-/// (UninstallPlugin.cs:220-224) and the regeneration of missing profiles at start (PluginService.cs:86-136), is covered by <see cref="DpsRootService"/>
+/// (UninstallPlugin.cs:240-244) and the regeneration of missing profiles at start (PluginService.cs:86-136), is covered by <see cref="DpsRootService"/>
 /// </summary>
 [TestFixture]
 public class DpsUninstallReloadPlugin : DpsTestBase
@@ -54,7 +54,7 @@ public class DpsUninstallReloadPlugin : DpsTestBase
         await InstallAsync("Gone", null, ("dsf/gone", "x"), ("dwc/Gone.js", "js"), ("dwc/gone/style.css", "css"), ("sd/macros/gone.g", "M117"), ("sd/sys/daemon.g", "M400"));
         await UninstallAsync("Gone");
 
-        // Manifest, web files and their directory if empty, SD files and the plugin directory are removed (UninstallPlugin.cs:76-194)
+        // Manifest, web files and their directory if empty, SD files and the plugin directory are removed (UninstallPlugin.cs:77-203)
         Assert.That(File.Exists(Path.Combine(PluginDirectory, "Gone.json")), Is.False);
         Assert.That(Directory.Exists(Path.Combine(PluginDirectory, "Gone")), Is.False);
         Assert.That(Path.Exists(Sd("www/Gone.js")), Is.False);
@@ -62,7 +62,7 @@ public class DpsUninstallReloadPlugin : DpsTestBase
         Assert.That(Directory.Exists(Sd("www")), Is.True, "0:/www is not empty");
         Assert.That(File.Exists(Sd("macros/gone.g")), Is.False);
 
-        // daemon.g may still be open, so it is renamed (UninstallPlugin.cs:144-149)
+        // daemon.g may still be open, so it is renamed (UninstallPlugin.cs:153-158)
         Assert.That(File.Exists(Sd("sys/daemon.g")), Is.False);
         Assert.That(File.ReadAllText(Sd("sys/daemon.g.bak")), Is.EqualTo("M400"));
 
@@ -80,7 +80,7 @@ public class DpsUninstallReloadPlugin : DpsTestBase
         File.WriteAllText(custom, "written by the plugin");
         await UninstallAsync("Kept", forUpgrade: true);
 
-        // Only the installed files go, config files and files the plugin made itself stay (UninstallPlugin.cs:138-187)
+        // Only the installed files go, config files and files the plugin made itself stay (UninstallPlugin.cs:147-196)
         Assert.That(File.Exists(Path.Combine(PluginDirectory, "Kept.json")), Is.False);
         Assert.That(File.Exists(Path.Combine(PluginDirectory, "Kept/dsf/kept")), Is.False);
         Assert.That(File.Exists(Path.Combine(PluginDirectory, "Kept/dwc/Kept.js")), Is.False);
@@ -112,7 +112,7 @@ public class DpsUninstallReloadPlugin : DpsTestBase
     [Test]
     public async Task PluginWithReadOnlyManifestIsNotUninstalled()
     {
-        // A manifest without write permission marks a plugin that came with a system package (UninstallPlugin.cs:68-74)
+        // A manifest without write permission marks a plugin that came with a system package (UninstallPlugin.cs:69-75)
         await StartDpsAsync(register: false);
         await InstallAsync("System", null, ("dsf/system", "x"));
         string manifest = Path.Combine(PluginDirectory, "System.json");

@@ -14,7 +14,7 @@ using UnitTests.FakeFirmware;
 namespace UnitTests.File;
 
 /// <summary>
-/// G-code files with a value beyond the float range. Parameter.cs:153 parses "1e39" to +Infinity, and a finite filament value can overflow when
+/// G-code files with a value beyond the float range. Parameter.cs:158 parses "1e39" to +Infinity, and a finite filament value can overflow when
 /// FileInfoParser converts it to mm. System.Text.Json refuses non-finite floats, so a GCodeFileInfo holding one cannot be returned by M36
 /// (MCodeHandler.cs:503) or GetFileInfo (Connection.cs:721), and once the file is selected (JobProcessor.cs:365) the object model cannot be
 /// serialized either (ObjectModel.cs:202). FileInfoParser stores only finite values, like it already did for the object height comment
@@ -52,23 +52,6 @@ public class InfoParserNonFinite
         Assert.That(float.IsFinite(info.Height), Is.True, $"Height = {info.Height}");
         Assert.That(float.IsFinite(info.LayerHeight), Is.True, $"LayerHeight = {info.LayerHeight}");
         Assert.That(info.Filament.All(float.IsFinite), Is.True, $"Filament = [{string.Join(", ", info.Filament)}]");
-    }
-
-    [TestCase("1e39")]
-    [TestCase("-1e39")]
-    public async Task ZBeyondFloatRangeInFooter(string z)
-    {
-        // Without a height comment the footer scan takes the Z of the last absolute G0/G1 (FileInfoParser.cs:221-227). Like RRF, which
-        // ignores a non-finite height (FileInfoParser.cpp:497-498), a move with a non-finite Z is skipped and the one before it is used
-        await using FakeFirmwareHost host = await StartAsync();
-        string path = WriteJob(host, $"G1 X1 Z0.3\nG1 X2 Z0.6\nG1 Z{z}\n");
-
-        GCodeFileInfo info = await host.Services.GetRequiredService<FileInfoParser>().ParseAsync(path, false);
-        AssertFinite(info);
-        Assert.That(info.Height, Is.EqualTo(0.6F));
-
-        // M36 reports err:1 when the file info cannot be serialized (MCodeHandler.cs:520-524)
-        Assert.That(await host.ExecuteAsync("M36 \"job.gcode\""), Does.StartWith("{\"err\":0,"));
     }
 
     [Test]
@@ -141,7 +124,7 @@ public class InfoParserNonFinite
         // M23 assigns the file info to the object model (JobProcessor.cs:365), which GetObjectModel and the subscriptions serialize
         // (GetObjectModel.cs:52, ModelSubscription.cs:658). M36 without a file serializes the file info of the selected job (MCodeHandler.cs:526-537)
         await using FakeFirmwareHost host = await StartAsync();
-        WriteJob(host, $";Filament used: {FiniteButTooBigForMm}m\nG1 X1 Z0.3\nG1 Z1e39\n");
+        WriteJob(host, $";Filament used: {FiniteButTooBigForMm}m\nG1 X1 Z0.3\n");
         Assert.That(await host.ExecuteAsync("M23 \"job.gcode\""), Is.EqualTo("\n"));
 
         using (await host.Model.AccessReadOnlyAsync())

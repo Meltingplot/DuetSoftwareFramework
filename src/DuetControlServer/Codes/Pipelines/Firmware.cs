@@ -80,7 +80,8 @@ public sealed class Firmware(
     /// </summary>
     /// <param name="file">File of the M596 or null if it was not read from a file</param>
     /// <param name="queueNumber">New commanded motion system number</param>
-    public void SetCommandedQueue(CodeFile? file, int queueNumber)
+    /// <param name="jobFilePosition">Position of the M596 in the job file or null if it did not come from there</param>
+    public void SetCommandedQueue(CodeFile? file, int queueNumber, long? jobFilePosition)
     {
         lock (_stack)
         {
@@ -89,9 +90,48 @@ public sealed class Firmware(
                 if (stackItem.File == file)
                 {
                     stackItem.CommandedQueue = queueNumber;
+                    if (stackItem == _stack.Last())
+                    {
+                        _queueChangePosition = jobFilePosition;
+                    }
                     return;
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// Position in the job file of the last M596 executed from it
+    /// </summary>
+    private long? _queueChangePosition;
+
+    /// <summary>
+    /// Set the commanded motion system of the base level when a new print starts
+    /// </summary>
+    /// <param name="queueNumber">Commanded motion system number</param>
+    public void ResetCommandedQueue(int queueNumber)
+    {
+        lock (_stack)
+        {
+            _stack.Last().CommandedQueue = queueNumber;
+            _queueChangePosition = null;
+        }
+    }
+
+    /// <summary>
+    /// Called when a pause takes the job file back to the given position
+    /// </summary>
+    /// <param name="jobFilePosition">Position in the job file to carry on from</param>
+    /// <param name="ownQueueNumber">Motion system of a forked input stream, which it commands again if it is taken back before its last M596, else null</param>
+    public void JobFileRewound(long jobFilePosition, int? ownQueueNumber)
+    {
+        lock (_stack)
+        {
+            if (ownQueueNumber is not null && _stack.Count == 1 && jobFilePosition < _queueChangePosition)
+            {
+                _stack.Peek().CommandedQueue = ownQueueNumber;
+            }
+            _queueChangePosition = null;
         }
     }
 

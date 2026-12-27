@@ -89,7 +89,7 @@ public class SpiAdapterEpochTags
         {
             if ((FirmwareRequest)packet.Request == FirmwareRequest.ResendPacket)
             {
-                dsf.ResendPacket(packet, out _, out _);
+                dsf.ResendPacket(packet, out _);
             }
         }
         dsf.PerformFullTransfer();
@@ -119,7 +119,7 @@ public class SpiAdapterEpochTags
         {
             if ((FirmwareRequest)packet.Request == FirmwareRequest.ResendPacket)
             {
-                dsf.ResendPacket(packet, out _, out _);
+                dsf.ResendPacket(packet, out _);
             }
         }
         dsf.PerformFullTransfer();

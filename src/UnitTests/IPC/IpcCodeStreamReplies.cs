@@ -123,7 +123,7 @@ public class IpcCodeStreamReplies
     /// <summary>
     /// CodeStream.ProcessAsync puts a code instance back into its buffer as soon as the task of the code has completed (CodeStream.cs:212-219) and
     /// reuses it for the next line (Reset, CodeStream.cs:169). A code that fails in the pipeline is completed by CodeProcessor.CancelCode, which sets
-    /// the exception first and only then hands the same instance to the Executed stage (CodeProcessor.cs:277-285, CodeCompleted). If the stream has
+    /// the exception first and only then hands the same instance to the Executed stage (CodeProcessor.cs:292-300, CodeCompleted). If the stream has
     /// already reused the instance by then, the Executed stage cancels the next code ("Cancelled code" with an empty code in the DCS log, then the next
     /// code is started and finished empty) and the reply of the next code is lost. It depends on timing; in the unit test suite it showed after
     /// other IPC fixtures had run

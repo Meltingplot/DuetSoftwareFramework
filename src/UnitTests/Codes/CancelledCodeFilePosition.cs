@@ -24,16 +24,16 @@ namespace UnitTests.Codes;
 /// <list type="bullet">
 /// <item>RRF closes the active macro file on M99 and goes up one stack level (wiki Gcodes.md "M99: Return from Macro/Subprogram"), in SBC mode by
 /// AbortFile(false) (GCodes.cpp:3864-3869 of the fork's RRF 3.7-dev 323b5b185, emulated by FakeGCodes.cs:1339-1348)</item>
-/// <item>DSF completes the M99 with an empty result (Processor.cs:827-834, CodeProcessor.cs:339) and then aborts the macro under its lock
-/// (Processor.cs:850-873), which cancels the token that all codes of the macro carry (MacroFile.cs:234-241, 346). The Executed stage runs on its own task
+/// <item>DSF completes the M99 with an empty result (Processor.cs:838-845, CodeProcessor.cs:354) and then aborts the macro under its lock
+/// (Processor.cs:861-884), which cancels the token that all codes of the macro carry (MacroFile.cs:234-241, 346). The Executed stage runs on its own task
 /// (PipelineStackItem.cs:58-97), so the M99 gets there with that token cancelled</item>
 /// <item>Before 4f333e8cc the stage updated the file position of every code with a result under the file lock with the token of the code
-/// (Executed.cs:81 and Code.cs:208-221 of 4f333e8cc~1). The AsyncLock takes a free lock even with a cancelled token, but gives up on a held one
+/// (Executed.cs:81 and Code.cs:212-225 of 4f333e8cc~1). The AsyncLock takes a free lock even with a cancelled token, but gives up on a held one
 /// (DuetSharedLibrary/AsyncLock.cs:63-70, <see cref="Utility.AsyncLockCancelledToken"/>), so the M99 failed with a TaskCanceledException whenever the file lock
-/// was held at that moment, e.g. by the link task while it aborts the macro (Processor.cs:850-873), by the reader while it reads a code (CodeFile.cs:397-418)
+/// was held at that moment, e.g. by the link task while it aborts the macro (Processor.cs:861-884), by the reader while it reads a code (CodeFile.cs:397-418)
 /// or by the reader while it aborts the macro after a cancelled code (MacroFile.cs:462-465). The update was outside the try block of the stage, so the loop of
 /// the stage logged "Failed to process code in stage Executed" and completed the M99 with the exception (PipelineStackItem.cs:85-89)</item>
-/// <item>The fork had replaced that update with one that takes neither the file lock nor a token (Code.cs:191-197, CodeFile.cs:159-168, TP3 of #228), which
+/// <item>The fork had replaced that update with one that takes neither the file lock nor a token (Code.cs:195-201, CodeFile.cs:159-168, TP3 of #228), which
 /// could not throw. The merge of 4f333e8cc kept it behind upstream's guard, so a code whose token was cancelled did not advance the next file position</item>
 /// <item>Upstream 425ef509d ("Executed codes were dropped when their macro was aborted during the file position update") removed that guard and updates the
 /// position of every code with a result with a token that only application shutdown cancels. The merge of 425ef509d keeps the fork's update without lock and
@@ -121,7 +121,7 @@ public class CancelledCodeFilePosition
     }
 
     /// <summary>
-    /// Make the M99 of the macro as FilesAborted completes it (Processor.cs:827-834): with the flags of a macro code that has been post-processed
+    /// Make the M99 of the macro as FilesAborted completes it (Processor.cs:838-845): with the flags of a macro code that has been post-processed
     /// (MacroFile.cs:347-350, Post.cs:29) and an empty result
     /// </summary>
     private Code MakeM99(CodeFile file, CancellationToken cancellationToken)
@@ -140,7 +140,7 @@ public class CancelledCodeFilePosition
     }
 
     /// <summary>
-    /// Pass a code with a result to the Executed stage the way FilesAborted does (Processor.cs:834, CodeProcessor.cs:339), so that the loop of the stage
+    /// Pass a code with a result to the Executed stage the way FilesAborted does (Processor.cs:845, CodeProcessor.cs:354), so that the loop of the stage
     /// handles what the stage throws (PipelineStackItem.cs:85-89), and wait for it
     /// </summary>
     /// <returns>How the code failed, or null if it was finished</returns>
@@ -173,7 +173,7 @@ public class CancelledCodeFilePosition
 
     /// <summary>
     /// The case of 4f333e8cc: the file lock is held while the M99 with its cancelled token is in the Executed stage, as the link task holds it while it aborts
-    /// the macro (Processor.cs:850-873). Before 4f333e8cc the update gave up on the held lock with a TaskCanceledException (AsyncLock.cs:65-67), which the loop
+    /// the macro (Processor.cs:861-884). Before 4f333e8cc the update gave up on the held lock with a TaskCanceledException (AsyncLock.cs:65-67), which the loop
     /// of the stage logged and set on the M99 (PipelineStackItem.cs:85-89)
     /// </summary>
     [Test]
@@ -198,7 +198,7 @@ public class CancelledCodeFilePosition
     }
 
     /// <summary>
-    /// A code whose token is not cancelled advances the next file position to its end (Code.cs:191-197), which a fork of the file starts from (CodeFile.cs:321)
+    /// A code whose token is not cancelled advances the next file position to its end (Code.cs:195-201), which a fork of the file starts from (CodeFile.cs:321)
     /// </summary>
     [Test]
     public async Task CodeAdvancesTheNextFilePosition()
@@ -222,7 +222,7 @@ public class CancelledCodeFilePosition
     #region Nested macro on the fake firmware
 
     /// <summary>
-    /// Task of the M99, taken when it is processed internally (Code.cs:256-258), so a test can tell how the Executed stage completed it
+    /// Task of the M99, taken when it is processed internally (Code.cs:277-279), so a test can tell how the Executed stage completed it
     /// </summary>
     private TaskCompletionSource<Task<Message?>> _m99 = null!;
 
@@ -309,7 +309,7 @@ public class CancelledCodeFilePosition
 
     /// <summary>
     /// M99 in a nested macro with the file lock held when the M99 gets to the Executed stage. The M42 before it is held in the Executed stage until DSF has
-    /// aborted the macro, so the M99 queues behind it with its token cancelled (Processor.cs:827-873), and the test takes the lock of the macro like its holders
+    /// aborted the macro, so the M99 queues behind it with its token cancelled (Processor.cs:838-884), and the test takes the lock of the macro like its holders
     /// do (see the class summary) before the M42 goes on. Before 4f333e8cc the M99 failed with the TaskCanceledException and the loop of the stage logged it
     /// (PipelineStackItem.cs:85-89)
     /// </summary>

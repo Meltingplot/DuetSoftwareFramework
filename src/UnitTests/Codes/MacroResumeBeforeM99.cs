@@ -22,7 +22,7 @@ namespace UnitTests.Codes;
 /// DSF resumes a paused job when an M24 has been executed (MCodeHandler.CodeExecutedAsync, JobProcessor.Resume). Since upstream ae85dd5b5 it first
 /// waits for a full object model update, to tell an M24 that resumed the print from one that only released a feed hold (MCodeHandler.cs:1533-1544).
 /// That wait used the token of the code, and a code from a macro carries the token of its macro file (MacroFile.cs:346). RRF executes the M99 after
-/// the M24 and asks DSF to abort the macro (Link/Channel/Processor.cs:816, :873), which cancels that token (MacroFile.cs:241) while the
+/// the M24 and asks DSF to abort the macro (Link/Channel/Processor.cs:827, :884), which cancels that token (MacroFile.cs:241) while the
 /// M24 still waits. Resume was skipped: RRF printed on with nothing to print, and DSF kept the job paused.
 /// </para>
 /// <para>
@@ -78,7 +78,7 @@ public class MacroResumeBeforeM99
     }
 
     /// <summary>
-    /// Start a job and pause it after its dwell as RRF would report it (LinkService.cs:1038-1045), as FeedHoldResume does
+    /// Start a job and pause it after its dwell as RRF would report it (LinkService.cs:1041-1048), as FeedHoldResume does
     /// </summary>
     private async Task StartPausedJobAsync()
     {

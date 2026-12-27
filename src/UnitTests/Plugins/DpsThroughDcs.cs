@@ -25,8 +25,8 @@ using File = System.IO.File;
 
 /// <summary>
 /// Plugin commands of a client (like DWS) that go through DCS to DuetPluginService: the regular service is the real DPS, the root service is
-/// <see cref="FakePluginService"/>, which does what the root DPS does at installation and uninstallation (the AppArmor profile, InstallPlugin.cs:168-175 and
-/// UninstallPlugin.cs:220-224) with the real AppArmorPermissionManager and a fake apparmor_parser
+/// <see cref="FakePluginService"/>, which does what the root DPS does at installation and uninstallation (the AppArmor profile, InstallPlugin.cs:190-197 and
+/// UninstallPlugin.cs:240-244) with the real AppArmorPermissionManager and a fake apparmor_parser
 /// </summary>
 [TestFixture]
 public class DpsThroughDcs : DpsTestBase
@@ -84,7 +84,7 @@ public class DpsThroughDcs : DpsTestBase
         await using FakePluginService root = await StartRootServiceAsync();
 
         // InstallPlugin: DCS checks the package and forwards it to the regular service, which installs the files, then to the root service, which writes the
-        // profile; DCS loads the manifest that DPS wrote (DuetControlServer/Commands/Plugins/InstallPlugin.cs:193-213)
+        // profile; DCS loads the manifest that DPS wrote (DuetControlServer/Commands/Plugins/InstallPlugin.cs:191-211)
         string package = PluginPackage.Create(OutsidePath("Lifecycle.zip"), new JsonObject
         {
             ["id"] = "Lifecycle",
@@ -149,22 +149,23 @@ public class DpsThroughDcs : DpsTestBase
 
     /// <summary>
     /// SU6 (design/open-findings.md): DCS rolled a failed installation back through the regular service only. For a plugin with SuperUser the root service
-    /// installs the plugin directory and the manifest and registers the plugin before that (DuetPluginService/Commands/InstallPlugin.cs:178-186, :237-241),
+    /// installs the plugin directory and the manifest and registers the plugin before that (DuetPluginService/Commands/InstallPlugin.cs:200-208, :259-263),
     /// so it kept all of it, and DCS and the root service would load the manifest again at the next start (Model/PeriodicUpdateService.cs:97-125,
     /// DuetPluginService/PluginService.cs:43-77). Now each service that has the plugin on record gets the rollback
-    /// (DuetControlServer/Commands/Plugins/InstallPlugin.cs:170-199). Any other plugin the root service registers only once its part has succeeded
-    /// (DuetPluginService/Commands/InstallPlugin.cs:422-429), and it has nothing at all when the regular service failed before it
+    /// (DuetControlServer/Commands/Plugins/InstallPlugin.cs:171-197). Since upstream 03d935af7 the root service comes first. Any other plugin it registers
+    /// only once its part has succeeded, so it gets the rollback when the regular service fails after it, whatever the permissions of the plugin
     /// </summary>
     [TestCase(true, false)]
     [TestCase(false, false)]
     [TestCase(true, true)]
+    [TestCase(false, true)]
     public async Task FailedInstallationIsRolledBackByTheServicesThatHaveItOnRecord(bool superUser, bool regularServiceFails)
     {
         using CommandConnection client = await ConnectAsync();
         await StartDpsAsync();
         await using FakePluginService root = await StartRootServiceAsync();
         await EnableRootPluginSupportAsync();
-        root.Responder = command => Task.FromResult((command.GetProperty("command").GetString() == "InstallPlugin")
+        root.Responder = command => Task.FromResult((!regularServiceFails && command.GetProperty("command").GetString() == "InstallPlugin")
             ? "{\"success\":false,\"errorType\":\"ArgumentException\",\"errorMessage\":\"Failed to install packages for plugin Failing, package manager exited with code 1\"}"
             : FakePluginService.DefaultResponse(command));
 
@@ -192,8 +193,8 @@ public class DpsThroughDcs : DpsTestBase
 
         // The root service gets the rollback only if it has the plugin on record
         JsonElement[] rollbacks = [.. root.ReceivedCommands.Where(command => command.GetProperty("command").GetString() == "UninstallPlugin")];
-        Assert.That(root.ReceivedCommands.Any(command => command.GetProperty("command").GetString() == "InstallPlugin"), Is.EqualTo(!regularServiceFails));
-        if (superUser && !regularServiceFails)
+        Assert.That(root.ReceivedCommands.Any(command => command.GetProperty("command").GetString() == "InstallPlugin"), Is.True);
+        if (superUser || regularServiceFails)
         {
             Assert.That(rollbacks, Has.Length.EqualTo(1));
             Assert.That(rollbacks[0].GetProperty("plugin").GetString(), Is.EqualTo("Failing"));

@@ -81,7 +81,7 @@ public class RefusedMacroPaths : LabTest
     /// "No transfer with RepRapFirmware completed", because DSF wrote every line with priority 6 and journald limits the rate per priority. With
     /// JOURNAL_STREAM set by systemd, DSF now puts the priority in front of each line and leaves out the colors (CommonLogFormatter.cs:23, :51-52, :92-100,
     /// LogError gives 3 at :117). The test reads the journal with -p err, which shows priorities 0 to 3. Unfixed: the line has priority 6 and -p err does
-    /// not show it. Deterministic, the line comes from Processor.cs:1712
+    /// not show it. Deterministic, the line comes from Processor.cs:1774
     /// </summary>
     [TestCase("99:/macros/lab-tests/refused/unknown-drive.g", TestName = "M98WithUnknownDriveIsNotFound")]
     [TestCase("0:/../lab-tests-refused-escape.g", TestName = "M98LeavingTheVolumeIsNotFound")]

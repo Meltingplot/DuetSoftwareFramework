@@ -17,7 +17,7 @@ namespace LabPrinterTests;
 public class SpiFaultRetries : SpiFaultTest
 {
     /// <summary>
-    /// Warning of DSF for each data exchange whose data from RRF has a bad checksum (SPI.ExchangeData, SPI.cs:2161)
+    /// Warning of DSF for each data exchange whose data from RRF has a bad checksum (SPI.ExchangeData, SPI.cs:2165)
     /// </summary>
     private const string BadDataLine = "Bad data CRC32";
 
@@ -41,8 +41,8 @@ public class SpiFaultRetries : SpiFaultTest
     /// <summary>
     /// One bit error in the data of RRF that only DSF got wrong: RRF got the (empty) data of DSF and answers Success. RRF sends its data again when
     /// either side reports a bad data checksum (RRF DataTransfer.cpp:1252-1257 at 0d4295065), so since DSF #105 DSF exchanges the data again on that
-    /// Success as well (SPI.cs:2162-2182), which costs one data retry. Before #105 DSF answered the Success with BadResponse and restarted the full
-    /// transfer, "Restarting full transfer because an unexpected response code has been received (code 0x00000001)" (SPI.cs:2177), on the extended link
+    /// Success as well (SPI.cs:2166-2186), which costs one data retry. Before #105 DSF answered the Success with BadResponse and restarted the full
+    /// transfer, "Restarting full transfer because an unexpected response code has been received (code 0x00000001)" (SPI.cs:2181), on the extended link
     /// even twice: 4 of 5 SPI events of the ESD test on 2026-11-03 cost that (PR #105). Unfixed the link still recovers, so the outcome stays Retry and only
     /// the restart line and counter show the regression. Offline: UnitTests LinkRecovery.BadDataOnlyDsfGotIsExchangedAgain (every bit, both links) and
     /// RecoveryCounter("RrfData / Data / ToDsf / Payload / flip bit 128", extended). The F-1 run with the ESD case file passes with and without #105,
@@ -72,11 +72,11 @@ public class SpiFaultRetries : SpiFaultTest
     }
 
     /// <summary>
-    /// Bit errors in nine data exchanges in a row of one transfer. SPI.ExchangeData makes MaxSbcRetries attempts (SPI.cs:2136) and, since #105, exchanges
+    /// Bit errors in nine data exchanges in a row of one transfer. SPI.ExchangeData makes MaxSbcRetries attempts (SPI.cs:2140) and, since #105, exchanges
     /// the data again after each of them, so with the limit of 10 the tenth exchange completes the transfer. Before DSF #98 the limit was 3
     /// (Settings.cs:193 and the packaged config.json:26 now say 10): the third bad exchange ended the attempts, "SPI connection reset because the number of
-    /// maximum retries has been exceeded" (SPI.cs:2211) made DSF lose the connection, "Lost connection to Duet" (SPI.cs:475), and RRF stopped on the lost link
-    /// (RRF SbcInterface.cpp:239, :294-299). Without #105 each bad exchange costs a full transfer restart (SPI.cs:2177) instead, which the restart line and
+    /// maximum retries has been exceeded" (SPI.cs:2215) made DSF lose the connection, "Lost connection to Duet" (SPI.cs:475), and RRF stopped on the lost link
+    /// (RRF SbcInterface.cpp:239, :294-299). Without #105 each bad exchange costs a full transfer restart (SPI.cs:2181) instead, which the restart line and
     /// counter show. Checked offline against the census port through the injector on v3.7-dev 520765373, with a probe that is not checked in: limit 10
     /// gives 9 data retries and no lost connection, limit 3 a lost connection after 3 exchanges.
     /// The limit comes from the image's /opt/dsf/conf/config.json, which the side-load does not replace (run-lab-tests.py:12), also under its old name
@@ -165,7 +165,7 @@ public class SpiFaultRetries : SpiFaultTest
     /// whole word gets there; a word that is no extended code passes as it is. Before DSF #91 the switch after DSF's Success threw "RepRapFirmware refused
     /// message format / protocol version / data length" for these codes, the exception ended the transfer thread (LinkService.cs:182-228), DCS stopped
     /// and systemd started it again (duetcontrolserver.service:9-10), and RRF stopped on the lost link (RRF SbcInterface.cpp:239, :294-299). Now they take the
-    /// default branch, "Restarting full transfer because a bad header response was received (0x0000000N)" (SPI.cs:2074), which goes on with the next transfer
+    /// default branch, "Restarting full transfer because a bad header response was received (0x0000000N)" (SPI.cs:2078), which goes on with the next transfer
     /// without data (:2075-2081) and else sends BadResponse and restarts the transfer (:2083-2085). Offline: UnitTests LinkRecovery.ExtendedLinkRecoversFromEverySingleFault
     /// has these words for the response of every kind of transfer (LinkRecovery.cs:1240-1244, :1290-1296); the line was checked through the injector.
     /// The plain-link half is SpiFaultInjection.PlainLinkHeaderResponseFaultsRecover. Deterministic: each fault hits the next transfer of its kind.

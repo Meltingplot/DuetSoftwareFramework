@@ -587,7 +587,7 @@ public sealed partial class FakeFirmware : ILinkAdapter
 
     /// <summary>
     /// Keep the replies to object model queries of the given key back until <see cref="ReleaseObjectModelReplies"/> is called, as if RRF took that
-    /// long to answer them. LinkService sends only the query at the head of its queue and dequeues it when the reply arrives (LinkService.cs:497-507,
+    /// long to answer them. LinkService sends only the query at the head of its queue and dequeues it when the reply arrives (LinkService.cs:507-517,
     /// :819-840), so this holds the update cycle of UpdateService that asked for the key, after it has read the live fields
     /// </summary>
     /// <param name="key">Key of the queries to hold, e.g. "global"</param>
@@ -1600,12 +1600,10 @@ public sealed partial class FakeFirmware : ILinkAdapter
             if (!gb.IsWaitingForMacro && TryLockBuffer(gb))
             {
                 // Handle file abort requests. All queued replies must go out first because DSF attributes a single file abort to the first code it has buffered
+                // and cancels all of them when all files are aborted (SbcInterface.cpp:1708-1712 at RRF 3bda0cb5c)
                 if (gb.IsAbortRequested)
                 {
-                    if (!gb.IsAbortAllRequested)
-                    {
-                        WriteQueuedCodeReplies();
-                    }
+                    WriteQueuedCodeReplies();
 
                     bool abortAll = gb.IsAbortAllRequested;
                     ushort abortTag = ChannelTag(gb);
@@ -2437,7 +2435,7 @@ public sealed partial class FakeFirmware : ILinkAdapter
     public void DumpMalformedPacket() { }
 
     /// <inheritdoc />
-    public void ResendPacket(PacketHeader packet, out DuetControlServer.Link.Protocol.SbcRequests.Request sbcRequest, out CodeChannel? invalidatedChannel)
+    public void ResendPacket(PacketHeader packet, out DuetControlServer.Link.Protocol.SbcRequests.Request sbcRequest)
     {
         lock (_lock)
         {
@@ -2448,7 +2446,15 @@ public sealed partial class FakeFirmware : ILinkAdapter
                 _requestsBeingResent.Add(original.Request);
             }
             sbcRequest = original.Request;
-            invalidatedChannel = (original.Request == SbcRequest.InvalidateChannel) ? original.Channel : null;
+        }
+    }
+
+    /// <inheritdoc />
+    public bool IsBeingResent(DuetControlServer.Link.Protocol.SbcRequests.Request sbcRequest)
+    {
+        lock (_lock)
+        {
+            return _requestsBeingResent.Contains(sbcRequest);
         }
     }
     #endregion

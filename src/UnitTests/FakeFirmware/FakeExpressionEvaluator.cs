@@ -112,7 +112,7 @@ internal readonly record struct RrfFloat(float Value, int Digits)
 /// for every evaluation of a trigger), as the expression of a SetVariable request (var, global and set only get the SBC substitution, KeywordHandler.cs:261 and
 /// :279, and set passes the indices of the variable name on, :265; DSF also sends exists(var.x) ? var.x : null when it hides block
 /// variables, CodeFile.cs:706), or as a {...} parameter of a G/M/T-code that RRF evaluates when it runs the code
-/// (Commands/Generic/Code.cs:246, Expressions.cs:470-480).</item>
+/// (Commands/Generic/Code.cs:267, Expressions.cs:470-480).</item>
 /// </list>
 /// So the fake firmware needs everything of RRF's ExpressionParser except iterations, line, fileexists() and fileread(). iterations
 /// raises the RRF error for use outside a loop (DSF runs the loops), and fileexists()/fileread() raise a gap error

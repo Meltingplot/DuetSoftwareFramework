@@ -19,19 +19,19 @@ public class CodeParameterConversions
 {
     #region Parsing of text values
     /// <summary>
-    /// Value types the string constructor derives from unquoted text, in the order of the checks in Parameter.cs:91-163
+    /// Value types the string constructor derives from unquoted text, in the order of the checks in Parameter.cs:91-172
     /// </summary>
     private static IEnumerable<TestCaseData> ParsedValues()
     {
         yield return new TestCaseData("12", typeof(int)).SetName("Integer");
         yield return new TestCaseData("-12", typeof(int)).SetName("NegativeInteger");
         yield return new TestCaseData("0x1F", typeof(int)).SetName("HexInteger");
-        // Above int.MaxValue the decimal check falls through to uint (Parameter.cs:148-152)
+        // Above int.MaxValue the decimal check falls through to uint (Parameter.cs:153-157)
         yield return new TestCaseData("3000000000", typeof(uint)).SetName("UnsignedInteger");
         yield return new TestCaseData("1.5", typeof(float)).SetName("Float");
         yield return new TestCaseData("99999999999", typeof(float)).SetName("IntegerTooBigForUInt");
         yield return new TestCaseData("abc", typeof(string)).SetName("UnquotedString");
-        // A colon makes it an array: floats if there is a dot anywhere, else ints, else uints, else a string (Parameter.cs:102-132)
+        // A colon makes it an array: floats if there is a dot anywhere, else ints, else uints, else a string (Parameter.cs:102-137)
         yield return new TestCaseData("1:2:3", typeof(int[])).SetName("IntArray");
         yield return new TestCaseData("1:4000000000", typeof(uint[])).SetName("UIntArray");
         yield return new TestCaseData("1.5:2", typeof(float[])).SetName("FloatArray");
@@ -80,14 +80,14 @@ public class CodeParameterConversions
         Assert.That(list.Type, Is.EqualTo(typeof(DriverId[])));
         Assert.That((DriverId[])list!, Is.EqualTo(new[] { new DriverId(0, 1), new DriverId(2, 3) }));
 
-        // The DriverId string constructor rejects more than one dot (DriverId.cs:84-87)
+        // The DriverId string constructor rejects more than one dot (DriverId.cs:70-73)
         Assert.That(() => new CodeParameter('P', "1.2.3", false, true), Throws.ArgumentException);
     }
     #endregion
 
     #region Object constructor
     /// <summary>
-    /// Values passed to the object constructor and the text it derives from them (Parameter.cs:171-225)
+    /// Values passed to the object constructor and the text it derives from them (Parameter.cs:180-234)
     /// </summary>
     private static IEnumerable<TestCaseData> ObjectValues()
     {
@@ -123,7 +123,7 @@ public class CodeParameterConversions
     /// </summary>
     private static IEnumerable<TestCaseData> Conversions()
     {
-        // float and float? accept float, int and uint (Parameter.cs:246-293)
+        // float and float? accept float, int and uint (Parameter.cs:255-302)
         yield return new TestCaseData(1.5f, "float", 1.5f).SetName("FloatFromFloat");
         yield return new TestCaseData(2, "float", 2f).SetName("FloatFromInt");
         yield return new TestCaseData(3u, "float", 3f).SetName("FloatFromUInt");
@@ -131,7 +131,7 @@ public class CodeParameterConversions
         yield return new TestCaseData(2, "float?", 2f).SetName("NullableFloatFromInt");
         yield return new TestCaseData(3u, "float?", 3f).SetName("NullableFloatFromUInt");
 
-        // int and int? accept int and float, which Convert.ToInt32 rounds to the nearest even number (Parameter.cs:301-340)
+        // int and int? accept int and float, which Convert.ToInt32 rounds to the nearest even number (Parameter.cs:310-349)
         yield return new TestCaseData(-4, "int", -4).SetName("IntFromInt");
         // The largest float below 2^31 and -2^31 still fit
         yield return new TestCaseData(2147483520f, "int", 2147483520).SetName("IntFromLargestFloat");
@@ -142,7 +142,7 @@ public class CodeParameterConversions
         yield return new TestCaseData(-4, "int?", -4).SetName("NullableIntFromInt");
         yield return new TestCaseData(3.5f, "int?", 4).SetName("NullableIntFromFloat");
 
-        // uint and uint? accept uint, DriverId, int and float (Parameter.cs:348-403)
+        // uint and uint? accept uint, DriverId, int and float (Parameter.cs:357-412)
         yield return new TestCaseData(7u, "uint", 7u).SetName("UIntFromUInt");
         yield return new TestCaseData(new DriverId(1, 2), "uint", 0x10002u).SetName("UIntFromDriverId");
         yield return new TestCaseData(7, "uint", 7u).SetName("UIntFromInt");
@@ -152,7 +152,7 @@ public class CodeParameterConversions
         yield return new TestCaseData(7, "uint?", 7u).SetName("NullableUIntFromInt");
         yield return new TestCaseData(7.4f, "uint?", 7u).SetName("NullableUIntFromFloat");
 
-        // long and long? accept long, int, uint and float (Parameter.cs:411-464)
+        // long and long? accept long, int, uint and float (Parameter.cs:420-473)
         yield return new TestCaseData(5000000000L, "long", 5000000000L).SetName("LongFromLong");
         yield return new TestCaseData(-2, "long", -2L).SetName("LongFromInt");
         yield return new TestCaseData(3000000000u, "long", 3000000000L).SetName("LongFromUInt");
@@ -162,7 +162,7 @@ public class CodeParameterConversions
         yield return new TestCaseData(3000000000u, "long?", 3000000000L).SetName("NullableLongFromUInt");
         yield return new TestCaseData(2.5f, "long?", 2L).SetName("NullableLongFromFloat");
 
-        // bool is int > 0 (Parameter.cs:472-480)
+        // bool is int > 0 (Parameter.cs:481-489)
         yield return new TestCaseData(1, "bool", true).SetName("BoolFromOne");
         yield return new TestCaseData(0, "bool", false).SetName("BoolFromZero");
         yield return new TestCaseData(-1, "bool", false).SetName("BoolFromNegative");
@@ -170,13 +170,13 @@ public class CodeParameterConversions
 
         yield return new TestCaseData("text", "string", "text").SetName("StringFromString");
 
-        // DriverId accepts DriverId and uint (Parameter.cs:509-524)
+        // DriverId accepts DriverId and uint (Parameter.cs:518-533)
         yield return new TestCaseData(new DriverId(1, 2), "DriverId", new DriverId(1, 2)).SetName("DriverIdFromDriverId");
         yield return new TestCaseData(0x30004u, "DriverId", new DriverId(3, 4)).SetName("DriverIdFromUInt");
 
         yield return new TestCaseData("192.168.1.2", "IPAddress", IPAddress.Parse("192.168.1.2")).SetName("IPAddressFromString");
 
-        // float[] accepts float[], float, int, uint, int[] and uint[] (Parameter.cs:553-585)
+        // float[] accepts float[], float, int, uint, int[] and uint[] (Parameter.cs:562-594)
         yield return new TestCaseData(new[] { 1.5f }, "float[]", new[] { 1.5f }).SetName("FloatArrayFromFloatArray");
         yield return new TestCaseData(1.5f, "float[]", new[] { 1.5f }).SetName("FloatArrayFromFloat");
         yield return new TestCaseData(2, "float[]", new[] { 2f }).SetName("FloatArrayFromInt");
@@ -184,13 +184,13 @@ public class CodeParameterConversions
         yield return new TestCaseData(new[] { 1, 2 }, "float[]", new[] { 1f, 2f }).SetName("FloatArrayFromIntArray");
         yield return new TestCaseData(new[] { 1u, 2u }, "float[]", new[] { 1f, 2f }).SetName("FloatArrayFromUIntArray");
 
-        // int[] accepts int[], int, float and float[] (Parameter.cs:594-618)
+        // int[] accepts int[], int, float and float[] (Parameter.cs:603-627)
         yield return new TestCaseData(new[] { 1, -2 }, "int[]", new[] { 1, -2 }).SetName("IntArrayFromIntArray");
         yield return new TestCaseData(-2, "int[]", new[] { -2 }).SetName("IntArrayFromInt");
         yield return new TestCaseData(1.5f, "int[]", new[] { 2 }).SetName("IntArrayFromFloat");
         yield return new TestCaseData(new[] { 1.5f, 2.5f }, "int[]", new[] { 2, 2 }).SetName("IntArrayFromFloatArray");
 
-        // uint[] accepts uint[], uint, DriverId[], DriverId and non-negative int, int[], float and float[] (Parameter.cs:627-667)
+        // uint[] accepts uint[], uint, DriverId[], DriverId and non-negative int, int[], float and float[] (Parameter.cs:636-676)
         yield return new TestCaseData(new[] { 1u, 2u }, "uint[]", new[] { 1u, 2u }).SetName("UIntArrayFromUIntArray");
         yield return new TestCaseData(3u, "uint[]", new[] { 3u }).SetName("UIntArrayFromUInt");
         yield return new TestCaseData(new[] { new DriverId(0, 1), new DriverId(1, 0) }, "uint[]", new[] { 1u, 0x10000u }).SetName("UIntArrayFromDriverIdArray");
@@ -200,7 +200,7 @@ public class CodeParameterConversions
         yield return new TestCaseData(4.2f, "uint[]", new[] { 4u }).SetName("UIntArrayFromFloat");
         yield return new TestCaseData(new[] { 4.2f, 5f }, "uint[]", new[] { 4u, 5u }).SetName("UIntArrayFromFloatArray");
 
-        // long[] accepts long[], long, int, uint, float, int[], uint[] and float[] (Parameter.cs:676-715)
+        // long[] accepts long[], long, int, uint, float, int[], uint[] and float[] (Parameter.cs:685-724)
         yield return new TestCaseData(new[] { 5000000000L }, "long[]", new[] { 5000000000L }).SetName("LongArrayFromLongArray");
         yield return new TestCaseData(5000000000L, "long[]", new[] { 5000000000L }).SetName("LongArrayFromLong");
         yield return new TestCaseData(-1, "long[]", new[] { -1L }).SetName("LongArrayFromInt");
@@ -210,7 +210,7 @@ public class CodeParameterConversions
         yield return new TestCaseData(new[] { 3000000000u }, "long[]", new[] { 3000000000L }).SetName("LongArrayFromUIntArray");
         yield return new TestCaseData(new[] { 0.5f, 1.5f }, "long[]", new[] { 0L, 2L }).SetName("LongArrayFromFloatArray");
 
-        // DriverId[] accepts DriverId[], DriverId, uint[] and uint (Parameter.cs:724-747)
+        // DriverId[] accepts DriverId[], DriverId, uint[] and uint (Parameter.cs:733-756)
         yield return new TestCaseData(new[] { new DriverId(0, 1) }, "DriverId[]", new[] { new DriverId(0, 1) }).SetName("DriverIdArrayFromDriverIdArray");
         yield return new TestCaseData(new DriverId(0, 1), "DriverId[]", new[] { new DriverId(0, 1) }).SetName("DriverIdArrayFromDriverId");
         yield return new TestCaseData(new[] { 0x10002u }, "DriverId[]", new[] { new DriverId(1, 2) }).SetName("DriverIdArrayFromUIntArray");
@@ -303,7 +303,7 @@ public class CodeParameterConversions
     [TestCase("bool")]
     public void NonNullableConversionOfMissingParameter(string conversion)
     {
-        // A missing parameter cannot be converted to a value type (Parameter.cs:264, 315, 370, 432); the message names no letter
+        // A missing parameter cannot be converted to a value type (Parameter.cs:273, 324, 379, 441); the message names no letter
         InvalidParameterTypeException e = Assert.Throws<InvalidParameterTypeException>(() => Convert(null, conversion))!;
         Assert.That(e.Letter, Is.Null);
         Assert.That(e.Message, Does.StartWith("Cannot convert n/a parameter"));
@@ -329,7 +329,7 @@ public class CodeParameterConversions
     [Test]
     public void Equality()
     {
-        // Parameters are equal if letter and value are equal, and a parameter equals a plain value of the same type (Parameter.cs:756-778)
+        // Parameters are equal if letter and value are equal, and a parameter equals a plain value of the same type (Parameter.cs:765-787)
         CodeParameter a = new('S', 1), b = new('S', 1), c = new('T', 1), d = new('S', 2);
         Assert.That(a == b, Is.True);
         Assert.That(a.Equals(b), Is.True);
@@ -343,7 +343,7 @@ public class CodeParameterConversions
         Assert.That(none == null, Is.True);
         Assert.That(none == (object)1, Is.False);
 
-        // A parameter without a value equals null (Parameter.cs:766, see also Parameter.EqualityOfNullParameters)
+        // A parameter without a value equals null (Parameter.cs:775, see also Parameter.EqualityOfNullParameters)
         CodeParameter empty = new('X', null);
         Assert.That(empty.Equals(null), Is.True);
         Assert.That(empty == (object)1, Is.False);
@@ -357,7 +357,7 @@ public class CodeParameterConversions
     [Test]
     public void ReadJson()
     {
-        // CodeParameterConverter.Read accepts the flags as numbers or booleans (Parameter.cs:824-845)
+        // CodeParameterConverter.Read accepts the flags as numbers or booleans (Parameter.cs:833-854)
         CodeParameter quoted = Deserialize("{\"letter\":\"P\",\"value\":\"12\",\"isString\":1}");
         Assert.That(quoted.Letter, Is.EqualTo('P'));
         Assert.That(quoted.Type, Is.EqualTo(typeof(string)));
@@ -385,7 +385,7 @@ public class CodeParameterConversions
     [Test]
     public void WriteJson()
     {
-        // CodeParameterConverter.Write flags driver IDs and strings that are not expressions (Parameter.cs:856-867)
+        // CodeParameterConverter.Write flags driver IDs and strings that are not expressions (Parameter.cs:865-876)
         Assert.That(JsonSerializer.Serialize(new CodeParameter('P', "x", true, false)), Is.EqualTo("{\"letter\":\"P\",\"value\":\"x\",\"isString\":true}"));
         Assert.That(JsonSerializer.Serialize(new CodeParameter('P', "{1}", false, false)), Is.EqualTo("{\"letter\":\"P\",\"value\":\"{1}\",\"isString\":false}"));
         Assert.That(JsonSerializer.Serialize(new CodeParameter('P', "1.2", false, true)), Is.EqualTo("{\"letter\":\"P\",\"value\":\"1.2\",\"isDriverId\":true,\"isString\":false}"));

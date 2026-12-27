@@ -750,7 +750,7 @@
             <param name="c">Character to process (a single UTF-8 byte for non-ASCII content)</param>
             <param name="peek">Next character that follows, or '\0' if none</param>
             <returns>Whether the <paramref name="peek"/> character was consumed as well</returns>
-            <exception cref="T:DuetAPI.CodeParserException">Thrown if the code contains errors like unterminated strings or comments</exception>
+            <exception cref="T:DuetAPI.CodeParserException">Thrown if the code contains errors like unterminated strings or out-of-range numbers</exception>
         </member>
         <member name="M:DuetAPI.Commands.Code.StartsNextCode(DuetAPI.Commands.Code.ParserState,DuetAPI.Commands.Code,System.Char)">
             <summary>
@@ -776,7 +776,7 @@
             <param name="reader">Input to read from</param>
             <param name="result">Code to fill</param>
             <returns>Whether anything could be read</returns>
-            <exception cref="T:DuetAPI.CodeParserException">Thrown if the code contains errors like unterminated strings or unterminated comments</exception>
+            <exception cref="T:DuetAPI.CodeParserException">Thrown if the code contains errors like unterminated strings or out-of-range numbers</exception>
             <remarks>
             In general it is better to use the asynchronous ParseAsync method because this implementation
             - does not update the line number unless it is specified using the 'N' character
@@ -818,7 +818,7 @@
             <param name="cancellationToken">Cancellation token instance</param>
             <returns>Whether anything could be read</returns>
             <exception cref="T:System.ArgumentException">BOM from start of file showed that this file is neither ASCII nor UTF-8</exception>
-            <exception cref="T:DuetAPI.CodeParserException">Thrown if the code contains errors like unterminated strings or unterminated comments</exception>
+            <exception cref="T:DuetAPI.CodeParserException">Thrown if the code contains errors like unterminated strings or out-of-range numbers</exception>
         </member>
         <member name="T:DuetAPI.Commands.Code.NumberedLine">
             <summary>
@@ -1078,6 +1078,14 @@
             <remarks>
             Without this a plugin may intercept a code that DSF generates while that same plugin is
             waiting for the operation which generated it, which deadlocks both sides
+            </remarks>
+        </member>
+        <member name="F:DuetAPI.Commands.CodeFlags.HasEncapsulatedComment">
+            <summary>
+            Indicates if this code contains a comment enclosed in round brackets (e.g. G1 X10 (comment))
+            </summary>
+            <remarks>
+            Such comments are only valid in CNC mode. A code with this flag is rejected when it is executed in another machine mode
             </remarks>
         </member>
         <member name="T:DuetAPI.Commands.KeywordType">
@@ -6364,6 +6372,11 @@
             Minimum value of this fan (0..1)
             </summary>
         </member>
+        <member name="P:DuetAPI.ObjectModel.Fan.Monitor">
+            <summary>
+            Tacho monitoring parameters or null if the tacho is not monitored
+            </summary>
+        </member>
         <member name="P:DuetAPI.ObjectModel.Fan.Name">
             <summary>
             Name of the fan
@@ -6435,6 +6448,80 @@
             <remarks>This property is auto-generated</remarks>
         </member>
         <member name="M:DuetAPI.ObjectModel.Fan.GetPropertyValue(System.Int32)">
+            <summary>
+            Read the value of the property with the given index
+            </summary>
+            <param name="index">Index of the property</param>
+            <returns>Property value</returns>
+            <exception cref="T:System.ArgumentOutOfRangeException">Property index is invalid</exception>
+            <remarks>This method is auto-generated</remarks>
+        </member>
+        <member name="T:DuetAPI.ObjectModel.FanMonitor">
+            <summary>
+            Tacho monitoring parameters of a fan
+            </summary>
+        </member>
+        <member name="P:DuetAPI.ObjectModel.FanMonitor.Max">
+            <summary>
+            Highest RPM allowed while the fan is running or 0 if there is no upper limit
+            </summary>
+        </member>
+        <member name="P:DuetAPI.ObjectModel.FanMonitor.Min">
+            <summary>
+            Lowest RPM allowed while the fan is running
+            </summary>
+        </member>
+        <member name="P:DuetAPI.ObjectModel.FanMonitor.SpinUpTime">
+            <summary>
+            Time the fan is given to get into the allowed RPM range after it is turned on (in s)
+            </summary>
+        </member>
+        <member name="M:DuetAPI.ObjectModel.FanMonitor.Assign(DuetAPI.ObjectModel.IStaticModelObject)">
+            <summary>
+            Assign the properties from another instance.
+            This is required to update model properties which do not have a setter
+            </summary>
+            <param name="from">Other instance</param>
+        </member>
+        <member name="M:DuetAPI.ObjectModel.FanMonitor.Clone">
+            <summary>
+            Clone this instance
+            </summary>
+            <remarks>This method is auto-generated</remarks>
+            <returns>Cloned instance</returns>
+        </member>
+        <member name="M:DuetAPI.ObjectModel.FanMonitor.UpdateFromJson(System.Text.Json.JsonElement,System.Boolean)">
+            <summary>
+            Update this instance from a given JSON element
+            </summary>
+            <remarks>This method is auto-generated</remarks>
+            <param name="jsonElement">Element to update this intance from</param>
+            <param name="ignoreSbcProperties">Whether SBC properties are ignored</param>
+            <exception cref="T:System.Text.Json.JsonException">Failed to deserialize data</exception>
+        </member>
+        <member name="M:DuetAPI.ObjectModel.FanMonitor.UpdateFromJsonReader(System.Text.Json.Utf8JsonReader@,System.Boolean,DuetAPI.ObjectModel.ModelUpdateScope)">
+            <summary>
+            Update this instance from a given JSON element
+            </summary>
+            <remarks>This method is auto-generated</remarks>
+            <param name="reader">Reader to update this intance from</param>
+            <param name="ignoreSbcProperties">Whether SBC properties are ignored</param>
+            <param name="scope">Extent of this update</param>
+            <exception cref="T:System.Text.Json.JsonException">Failed to deserialize data</exception>
+        </member>
+        <member name="P:DuetAPI.ObjectModel.FanMonitor.TypeDescriptor">
+            <summary>
+            Static description of this type
+            </summary>
+            <remarks>This property is auto-generated</remarks>
+        </member>
+        <member name="P:DuetAPI.ObjectModel.FanMonitor.Descriptor">
+            <summary>
+            Static description of this instance's type
+            </summary>
+            <remarks>This property is auto-generated</remarks>
+        </member>
+        <member name="M:DuetAPI.ObjectModel.FanMonitor.GetPropertyValue(System.Int32)">
             <summary>
             Read the value of the property with the given index
             </summary>
@@ -12459,6 +12546,11 @@
             Defines the source generated JSON serialization contract metadata for a given type.
             </summary>
         </member>
+        <member name="P:DuetAPI.ObjectModel.ObjectModelContext.FanMonitor">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
         <member name="P:DuetAPI.ObjectModel.ObjectModelContext.FanThermostaticControl">
             <summary>
             Defines the source generated JSON serialization contract metadata for a given type.
@@ -17967,6 +18059,24 @@
             </summary>
             <param name="value">String value</param>
             <exception cref="T:System.ArgumentException">Driver ID could not be parsed</exception>
+        </member>
+        <member name="F:DuetAPI.Utility.DriverId.MaxBoard">
+            <summary>
+            Highest board address RepRapFirmware accepts in a driver ID
+            </summary>
+        </member>
+        <member name="F:DuetAPI.Utility.DriverId.MaxPort">
+            <summary>
+            Highest driver number RepRapFirmware accepts in a driver ID
+            </summary>
+        </member>
+        <member name="M:DuetAPI.Utility.DriverId.ParsePort(System.String)">
+            <summary>
+            Parse the driver number of a driver ID
+            </summary>
+            <param name="value">String value</param>
+            <returns>Driver number</returns>
+            <exception cref="T:System.ArgumentException">Driver number could not be parsed or is out of range</exception>
         </member>
         <member name="P:DuetAPI.Utility.DriverId.Board">
             <summary>

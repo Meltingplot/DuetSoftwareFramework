@@ -13,7 +13,7 @@ namespace LabPrinterTests;
 /// <remarks>
 /// MacroFile.RunAsync starts up to BufferedMacroCodes (16, config.json) codes of a macro before it waits for the first one (MacroFile.cs:401-414), and
 /// each code carries the token of its macro (MacroFile.cs:346). DSF #204 (L7 of design/open-findings.md, seen on the printer on 2026-11-23) made a failed
-/// code abort its macro before it completes (Code.SetException, Commands/Generic/Code.cs:313-323), and made a line that cannot be read stop the reading
+/// code abort its macro before it completes (Code.SetException, Commands/Generic/Code.cs:334-344), and made a line that cannot be read stop the reading
 /// while the codes before it still finish (MacroFile.cs:415-433, 470-476). The token part of #204 was replaced by upstream d108e9767 (merged in #212,
 /// Code.ExecuteAsync keeps the token of the file), the two other parts are fork code. A code that RRF refuses is covered by
 /// VariableCopies.ObjectArrayIsRefused. RRF never sees the codes that fail here: DSF fails them before they are sent. The opposite case, a code that RRF
@@ -132,7 +132,7 @@ public class MacroErrors : LabTest
     /// <summary>
     /// After a code of a macro failed in DSF, DSF still ran codes of the macro that it had read ahead: they carried the token of the channel, and the
     /// macro was aborted only when RunAsync got to the failed code (two upstream defects, PR #204). Fixed in DSF #204: Code.SetException aborts the
-    /// macro of the failed code before it completes the code (Commands/Generic/Code.cs:313-323), and the codes read ahead carry the token of the macro
+    /// macro of the failed code before it completes the code (Commands/Generic/Code.cs:334-344), and the codes read ahead carry the token of the macro
     /// (since #212 through upstream d108e9767, Code.ExecuteAsync). Before #204 the codes read ahead kept running after the abort, because nothing
     /// cancelled them: the unit test MacroCodeAfterError.NoCodeRunsAfterFailingCodeInLongMacro ran 14 of the 40 lines after a line that RRF refused, and a
     /// line that fails in DSF ends in the same Code.SetException, so labTestAfterFailure would be well above 0 here. With the token but without the

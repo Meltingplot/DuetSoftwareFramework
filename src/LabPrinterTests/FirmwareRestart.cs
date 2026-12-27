@@ -36,8 +36,8 @@ public class FirmwareRestart : LabTest
     private const double MaxDetectionSeconds = 0.6;
 
     /// <summary>
-    /// Lines that no reset may cause: a lost connection (SPI.cs:475), a header that failed its checksum (SPI.cs:1956), a transfer sent again because RRF
-    /// repeated a number (SPI.cs:2026) and RRF answering a header with a header (SPI.cs:2070)
+    /// Lines that no reset may cause: a lost connection (SPI.cs:475), a header that failed its checksum (SPI.cs:1960), a transfer sent again because RRF
+    /// repeated a number (SPI.cs:2030) and RRF answering a header with a header (SPI.cs:2074)
     /// </summary>
     private static readonly string[] ForbiddenLines =
     [
@@ -53,11 +53,11 @@ public class FirmwareRestart : LabTest
     /// Each watchdog reset (M122 P1001, RRF Platform.cpp:1650-1657) must end with the printer idle again and the object model answering, and the journal of DCS
     /// must show one clean restart of RRF (design/lab-test-plan.md, section 14: 40 resets on 2026-11-07 all looked like this):
     /// <list type="bullet">
-    /// <item>exactly one "Connection to controller has been reset" (LinkService.cs:383) and, on the extended link, one "RepRapFirmware has left the extended
-    /// link" (SPI.cs:2014-2022), which is how DCS notices a restarted RRF there because it numbers its transfers anew (#93b)</item>
+    /// <item>exactly one "Connection to controller has been reset" (LinkService.cs:386) and, on the extended link, one "RepRapFirmware has left the extended
+    /// link" (SPI.cs:2018-2026), which is how DCS notices a restarted RRF there because it numbers its transfers anew (#93b)</item>
     /// <item>none of <see cref="ForbiddenLines"/></item>
     /// <item>on the extended link, the reset line at most <see cref="MaxDetectionSeconds"/> after the last "Restarting full transfer because" line, which
-    /// DCS logs when it reads the hung or booting RRF (SPI.cs:1910, :2074)</item>
+    /// DCS logs when it reads the hung or booting RRF (SPI.cs:1914, :2078)</item>
     /// <item>5 s after the printer is idle, the verbose file names of the main board are back in the object model of DCS, unchanged (#115)</item>
     /// </list>
     /// What the builds without the fixes show:
@@ -75,9 +75,9 @@ public class FirmwareRestart : LabTest
     /// about 1e-5. A session that subscribes with verbose=true (DuetWebServer WebSocketEndpoint.cs:47) makes DCS read them again and hides the bug; the
     /// sessions of these tests do not (DuetHttpClient RestConnector.cs:199)</item>
     /// <item>DSF #93b and #92b are only guarded here. #93b missed a restart right after RRF's 16-bit sequence number wrapped, once per 65,536 transfers;
-    /// #92b took a restarted RRF that numbers from 1 for a repeat (SPI.cs:2011-2012), which RRF did before RRF #36 when its connection timeout restarted
+    /// #92b took a restarted RRF that numbers from 1 for a repeat (SPI.cs:2015-2016), which RRF did before RRF #36 when its connection timeout restarted
     /// the link at 1 a second time. Neither can be aimed at, a regression shows only if a reset happens to hit the case</item>
-    /// <item>DSF #59: a regression shows only after a lost connection that followed a header with a bad protocol version (SPI.cs:1916-1921, :463-464),
+    /// <item>DSF #59: a regression shows only after a lost connection that followed a header with a bad protocol version (SPI.cs:1920-1925, :463-464),
     /// which today's reboots do not cause. The link then does not recover and the test fails after 90 s</item>
     /// </list>
     /// A run collects the findings of every reset and fails at its end

@@ -100,8 +100,8 @@ public class TokenLifetimeFindings
     /// TK2: M32 from a macro outside the job channels keeps the token of its macro (ProcessAsync switches to the channel token only for File/File2,
     /// MCodeHandler.cs:284-288), and the Executed stage took the job lock with it before it called Resume, until the fix at MCodeHandler.cs:1565-1566. If another
     /// holder has that lock when the M99 after the M32 aborts the macro, the lock wait throws and Resume is skipped. RRF has started the print by
-    /// then, DSF keeps the file selected and its print loop waits for a resume (JobProcessor.cs:800). Holders of the job lock are the pause
-    /// handling (LinkService.cs:1039), file aborts (Processor.cs:904, :943, :1012), job codes on other channels and M122 (JobProcessor.cs:1085).
+    /// then, DSF keeps the file selected and its print loop waits for a resume (JobProcessor.cs:801). Holders of the job lock are the pause
+    /// handling (LinkService.cs:1042), file aborts (Processor.cs:915, :957, :1026), job codes on other channels and M122 (JobProcessor.cs:1134).
     /// The test plays that holder and keeps the lock until DSF has handled the abort of the macro
     /// </summary>
     [Test]

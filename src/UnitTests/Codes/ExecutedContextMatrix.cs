@@ -344,7 +344,7 @@ public class ExecutedContextMatrix
     };
 
     /// <summary>
-    /// Whether DSF sends no further code of the channel until the code is done (CodeProcessor.cs:207-211)
+    /// Whether DSF sends no further code of the channel until the code is done (CodeProcessor.cs:222-226)
     /// </summary>
     private static bool IsUnbuffered(int major) => major is 122 or 409;
 
@@ -598,7 +598,7 @@ public class ExecutedContextMatrix
                 if (origin == Origin.MacroM99 && !IsUnbuffered(major))
                 {
                     // The M99 right after the code ends the only file of the channel, and RRF asks DSF to abort it (FileMacroCyclesReturn, GCodes.cpp:3894-3903).
-                    // An abort of all files would find none then. M122 and M409 are not followed by the M99 before they are done (CodeProcessor.cs:207-211)
+                    // An abort of all files would find none then. M122 and M409 are not followed by the M99 before they are done (CodeProcessor.cs:222-226)
                     Assert.That(WaitForExecuted(channel, "M99"), Is.True, "M99 did not reach the firmware");
                     Assert.That(WaitForFirmware(firmware => SentCount(Request.AbortFile, channel) > 0), Is.True, "RRF did not abort the macro after M99");
                     await Host.Model.WaitForFullUpdateAsync().WaitAsync(Timeout);

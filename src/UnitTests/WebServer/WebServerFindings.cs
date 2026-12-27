@@ -287,12 +287,10 @@ public class WebServerFindings : WebServerFixture
     }
 
     /// <summary>
-    /// A custom endpoint in the rr_ namespace is served as /rr_{path} (HttpEndpoint.cs:29, ModelObserver.cs:120) if it exists when DWS
-    /// connects to DCS, but when the endpoints change later, ModelObserver rebuilds all of them as /machine/{namespace}/{path}
-    /// (ModelObserver.cs:176-181), so an rr_ endpoint that a plugin registers while DWS runs is not reachable via /rr_{path}
+    /// A custom endpoint in the rr_ namespace is served as /rr_{path} (HttpEndpoint.cs:29, ModelObserver.cs:93) also if a plugin registers it while
+    /// DWS runs. Before upstream f6b24a7f2, ModelObserver rebuilt all endpoints as /machine/{namespace}/{path} when they changed
     /// </summary>
     [Test]
-    [Explicit("Bug: rr_ endpoints registered while DWS runs are mapped to /machine/rr_/{path}")]
     [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
     public async Task RrEndpointRegisteredAtRuntime()
     {
@@ -305,7 +303,7 @@ public class WebServerFindings : WebServerFixture
             await request.ReadRequestAsync();
             await request.SendResponseAsync(200, "custom reply", DuetAPI.Commands.HttpResponseType.PlainText);
         };
-        await WaitUntilAsync(() => Dws.Log.Since(logStart).Any(e => e.Message.StartsWith("Registered HTTP GET endpoint")), "DWS did not register the endpoint");
+        await WaitUntilAsync(() => Dws.Log.Since(logStart).Any(e => e.Message == "Registered HTTP endpoint GET/rr_custom"), "DWS did not register the endpoint");
 
         using HttpClient client = CreateClient(0);
         using HttpResponseMessage response = await client.GetAsync("rr_custom");

@@ -60,7 +60,7 @@ public sealed class PipelineStackItem
         {
             ProcessorTask = Task.Factory.StartNew(async delegate
             {
-                await foreach (Code code in PendingCodes.Reader.ReadAllAsync(codeProcessor.StoppingToken))
+                await foreach (Code code in PendingCodes.Reader.ReadAllAsync(codeProcessor.PipelinesStopping))
                 {
                     // Set it up
                     lock (this)

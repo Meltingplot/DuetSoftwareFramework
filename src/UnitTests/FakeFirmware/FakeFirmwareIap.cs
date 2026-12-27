@@ -25,7 +25,7 @@ namespace UnitTests.FakeFirmware;
 /// reboot into the new firmware (src/iap.cpp:612-627 and 751-759), a mismatch 0xFF (src/iap.cpp:628-645). After a mismatch it erases the flash and
 /// expects the firmware again, at most MaxCrcRetries = 3 times, then it resets (src/iap.cpp:690-748, src/iap.h:264). A reset after the flash was
 /// erased leaves the board in its bootloader (src/iap.cpp:772-789). When the IAP program does not answer, the SPI adapter runs into
-/// Consts.IapTimeout while it waits for TfrRdy and throws an OperationCanceledException (SPI.cs:1741-1780), which the fake throws at once
+/// Consts.IapTimeout while it waits for TfrRdy and throws an OperationCanceledException (SPI.cs:1745-1784), which the fake throws at once
 /// </para>
 /// </summary>
 public sealed partial class FakeFirmware
@@ -121,7 +121,7 @@ public sealed partial class FakeFirmware
     #endregion
 
     /// <summary>
-    /// Exception the SPI adapter throws when the IAP program does not raise TfrRdy within Consts.IapTimeout (SPI.cs:1779)
+    /// Exception the SPI adapter throws when the IAP program does not raise TfrRdy within Consts.IapTimeout (SPI.cs:1783)
     /// </summary>
     private static OperationCanceledException IapTimeout() => new("Transfer timeout while waiting for TfrRdy pin (fake IAP program does not answer)");
 
@@ -129,7 +129,7 @@ public sealed partial class FakeFirmware
     /// <inheritdoc />
     public bool WriteIapSegment(Stream stream, CancellationToken cancellationToken = default)
     {
-        // Same segments as SPI.WriteIapSegment (SPI.cs:1149-1162)
+        // Same segments as SPI.WriteIapSegment (SPI.cs:1153-1166)
         byte[] segment = new byte[Consts.IapSegmentSize];
         int bytesRead = stream.Read(segment);
         if (bytesRead <= 0)
@@ -164,7 +164,7 @@ public sealed partial class FakeFirmware
     /// <inheritdoc />
     public bool FlashFirmwareSegment(Stream stream)
     {
-        // Same segments as SPI.FlashFirmwareSegment: the last one is padded with 0xFF (SPI.cs:1190-1210)
+        // Same segments as SPI.FlashFirmwareSegment: the last one is padded with 0xFF (SPI.cs:1194-1214)
         byte[] block = new byte[Consts.FirmwareSegmentSize];
         int bytesRead = stream.Read(block);
         if (bytesRead <= 0)

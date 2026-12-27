@@ -19,7 +19,7 @@ namespace UnitTests.Codes;
 
 /// <summary>
 /// Tests for the next file position of a code file (TP3 of the DSF error class census). The link task updates it when RRF starts a macro or a
-/// message box for a buffered code (Processor.cs:1571, :1722). The reader of a job holds the lock of the file across the read from the file
+/// message box for a buffered code (Processor.cs:1631, :1784). The reader of a job holds the lock of the file across the read from the file
 /// (CodeFile.cs:397-418), so the update must not wait for that lock: a storage device that stalls for 4 s or more would stop all transfers,
 /// RRF would report the SBC link as lost and the fork's RRF would perform an emergency stop
 /// </summary>
@@ -122,7 +122,7 @@ public class NextFilePositionLock
     [Test]
     public async Task MessageBoxDoesNotWaitForAFileRead()
     {
-        // RRF asks DSF to wait for the acknowledgement of an M291 in the job (LinkService.cs:1199-1211), the link task handles it under the channel lock
+        // RRF asks DSF to wait for the acknowledgement of an M291 in the job (LinkService.cs:1202-1214), the link task handles it under the channel lock
         using CodeFile file = CreateJobFile();
         Processor processor = ActivatorUtilities.CreateInstance<Processor>(_provider!, CodeChannel.File);
         Code m291 = MakeCode(file, 6, 6);

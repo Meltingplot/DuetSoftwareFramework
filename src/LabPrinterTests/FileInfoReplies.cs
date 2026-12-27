@@ -75,7 +75,7 @@ public class FileInfoReplies : LabTest
     /// The file info of a file with a value beyond the float range could not be serialized, because System.Text.Json refuses NaN and infinity (CU1):
     /// M36 replied {"err":1,...}, and a selected file made the object model unserializable. Fixed in DSF #223: the footer scan skips a G0/G1 whose Z is
     /// not finite, as RRF does (FileInfoParser.cs:227, RRF FileInfoParser.cpp:497-498), and filament in m is checked after the conversion to mm
-    /// (FileInfoParser.cs:501, :521). "1e39" parses to +Infinity (float.TryParse in DuetAPI Parameter.cs:153), and 1e36 m is a finite float whose 1e39 mm is
+    /// (FileInfoParser.cs:501, :521). "1e39" parses to +Infinity (float.TryParse in DuetAPI Parameter.cs:158), and 1e36 m is a finite float whose 1e39 mm is
     /// not. Unfixed, Height is +Infinity and the first filament +Infinity, so M36 replies {"err":1,...}: the unit tests
     /// InfoParserNonFinite.ZBeyondFloatRangeInFooter and FilamentInMetresBeyondFloatRangeNextToFiniteOne, from which the content is taken, failed with the
     /// ArgumentException of System.Text.Json before the fix (PR #223). Deterministic, one M36. The M23 case, which changes the selected job, is not tested

@@ -129,7 +129,7 @@ public class WebSocketTests : WebServerFixture
         Assert.That(await ConnectWithOriginAsync("http://evil.example"), Is.EqualTo(HttpStatusCode.Forbidden));
         Assert.That(await ConnectWithOriginAsync($"http://{Dws.BaseUri.Host}:{Dws.BaseUri.Port}"), Is.EqualTo(HttpStatusCode.SwitchingProtocols));
 
-        // The CORS site of the object model is accepted as well (ModelObserver.cs:153-166)
+        // The CORS site of the object model is accepted as well (ModelObserver.cs:172-185)
         int logStart = Dws.Log.Count;
         await SetCorsSiteAsync("http://*.allowed.example");
         await WaitUntilAsync(() => Dws.Log.Since(logStart).Any(e => e.Message == "Changing CORS policy to accept site 'http://*.allowed.example'"), "DWS did not take the CORS site");

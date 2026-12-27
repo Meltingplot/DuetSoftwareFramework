@@ -24,9 +24,9 @@ public class ExpressionEvaluation : LabTest
     /// <remarks>
     /// M20 runs in DSF (Codes/Handlers/MCodeHandler.cs:146) and reads S as an int (:167). DSF parses 31e9 as a float, and before #162 the int
     /// conversion of CodeParameter called Convert.ToInt32, which throws an OverflowException for it. Code.ProcessInternally turns only a
-    /// MissingParameterException or an InvalidParameterTypeException into an error reply (Commands/Generic/Code.cs:248-253), so the
+    /// MissingParameterException or an InvalidParameterTypeException into an error reply (Commands/Generic/Code.cs:269-274), so the
     /// OverflowException reached DWS, which answers HTTP 500 (DuetWebServer/Endpoints/EndpointHelper.cs:171-172), and the session throws an
-    /// HttpRequestException. Since #162 a value that does not fit fails Fits (DuetAPI/Commands/Code/Parameter.cs:248, :319) and the conversion throws
+    /// HttpRequestException. Since #162 a value that does not fit fails Fits (DuetAPI/Commands/Code/Parameter.cs:257, :328) and the conversion throws
     /// InvalidParameterTypeException with "Cannot convert S parameter to Int32 (value 31e9)" (DuetAPI/Exceptions/InvalidParameterTypeException.cs:11).
     /// The control with S2 and C1 shows that M20 itself works (MCodeHandler.cs:167-172). No restart either way
     /// </remarks>
@@ -56,12 +56,12 @@ public class ExpressionEvaluation : LabTest
     /// link (PR #218: about 8.6 k brackets on a 1.5 MB stack, x86_64 Debug). Since #218 both check the stack that is left and throw a
     /// CodeParserException "Expression nesting too deep": MetaExpressionParser.ParseInternal (Codes/Meta/Parsing/MetaExpressionParser.cs:117-123)
     /// and eatExpression, which only replaces SBC fields (Codes/Meta/Expressions.cs:867-873). A keyword argument such as echo is limited to 255
-    /// characters (DuetAPI/Commands/Code/Parser.cs:790-792), so the cases use parameters, whose length is not limited, and 200,000 brackets:
+    /// characters (DuetAPI/Commands/Code/Parser.cs:792-794), so the cases use parameters, whose length is not limited, and 200,000 brackets:
     /// <list type="bullet">
     /// <item>parser: M20 S{...} runs in DSF, which evaluates all of its expressions before it reads them (MCodeHandler.cs:146-147,
-    /// Codes/CodeProcessor.cs:165-169). Without identifiers the whole expression goes to MetaExpressionParser.TryEvaluate (Expressions.cs:1015-1031)</item>
+    /// Codes/CodeProcessor.cs:180-184). Without identifiers the whole expression goes to MetaExpressionParser.TryEvaluate (Expressions.cs:1015-1031)</item>
     /// <item>SBC fields: G4 is not handled by DSF (Codes/Handlers/GCodeHandler.cs:18). Its parameter holds the SBC field sbc.dsf.pluginSupport, so DSF
-    /// replaces only that before it sends the code (Commands/Generic/Code.cs:213-216, Expressions.cs:463-466) and eatExpression descends once per
+    /// replaces only that before it sends the code (Commands/Generic/Code.cs:217-220, Expressions.cs:463-466) and eatExpression descends once per
     /// bracket (Expressions.cs:891-894). The refused code never reaches RRF; if it did, G4 P0 would only dwell for 0 ms</item>
     /// </list>
     /// The unfixed build ends DCS (the PR's counter-check ended the unit test host for both paths with "Stack overflow"), and the test restarts DCS
