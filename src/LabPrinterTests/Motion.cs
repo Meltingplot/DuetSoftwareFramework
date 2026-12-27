@@ -268,7 +268,7 @@ public class Motion : LabTest
     /// Since upstream e520116e9, which came with the RRF fork sync #117, the binary buffer of a channel is allocated in SbcInterface::FillBuffer when DSF has a
     /// code for that channel (src/SBC/SbcInterface.cpp). DSF sends nothing on the queue channel, so its buffer never got one, and every queued code overflowed
     /// and failed with "GCode command too long" (BinaryParser.cpp:43-50, GCodes2.cpp:124-128). Fixed by upstream 187840328, which allocates the buffer in
-    /// QueuedCode::AssignTo. RRF sends that error as a generic message, which DCS logs as an error (LinkService.cs:880-956, ObjectModel.cs:784-808).
+    /// QueuedCode::AssignTo. RRF sends that error as a generic message, which DCS logs as an error (LinkService.cs:883-959, ObjectModel.cs:784-808).
     /// Without the fix the display message stays at the M117 that runs with no move in flight, after the M400 at the start, and the journal has four
     /// "GCode command too long". Deterministic: each queued M117 follows a move of 2 s, and the M400 at the end waits until the queue is empty
     /// (LockMovementSystemAndWaitForStandstill, GCodes.cpp:2050, :2081-2088). The fork releases up to 3.7.0+1.mp.11 allocate the buffer in BinaryParser::Put

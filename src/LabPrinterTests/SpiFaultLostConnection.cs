@@ -79,7 +79,7 @@ public class SpiFaultLostConnection : LabTest
     /// The trigger fires twice per second while its macro is not running (TriggerMacros.TriggerMacroCallingMacro). Once the macro runs, the fault is armed,
     /// and it hits the next transfer with the counter value. RRF then has to stop: it resets the connection and performs an emergency stop
     /// (DataTransfer.cpp:1125-1131, DataTransfer.h:212-215, SbcInterface.cpp:194-230). If it does not, the trigger macro DSF dropped
-    /// (LinkService.cs:333-340) stays open in RRF and holds back every later trigger macro (GCodes.cpp:423-433 and 1000 of RRF 3.7.0+1.mp.8), which this test reports
+    /// (LinkService.cs:336-343) stays open in RRF and holds back every later trigger macro (GCodes.cpp:423-433 and 1000 of RRF 3.7.0+1.mp.8), which this test reports
     /// </summary>
     /// <param name="counter">Extended counter value of the transfer that gets the fault</param>
     [TestCase(0), TestCase(16)]

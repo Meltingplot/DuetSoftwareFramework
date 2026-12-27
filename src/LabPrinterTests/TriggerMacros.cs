@@ -323,7 +323,7 @@ public class TriggerMacros : LabTest
     /// When a trigger macro ended with M99 while the trigger was pending again, RRF requested the next trigger30.g before it had sent DSF the abort of
     /// the old one: M99 calls GCodeBuffer::AbortFile in SBC mode (GCodes.cpp:3852-3860, GCodeBuffer.cpp:1200-1228), which only sets abortFile, and
     /// IsTriggerBusy did not count a pending abort. DSF still had the old macro on the stack of the Trigger channel and refused the request with
-    /// "System macro ... is requested but the stack is not empty. Discarding request." (Processor.cs:1670-1676, the request of a trigger is not
+    /// "System macro ... is requested but the stack is not empty. Discarding request." (Processor.cs:1732-1738, the request of a trigger is not
     /// from a code, GCodes.cpp:1079 and 3742), and RRF reported "Macro file trigger30.g not found" (GCodes.cpp:3742-3751). Fixed in RRF fork PR #13,
     /// part 1 (e1559cded, upstream 185ebb3de): IsTriggerBusy is true while the abort is pending (GCodes.cpp:432). Unfixed, the trigger is pending at
     /// nearly every M99, because its expression turns true every 200 ms (TriggerItem.cpp:115-133 and the pending check of GCodes.cpp:1010-1016 go on

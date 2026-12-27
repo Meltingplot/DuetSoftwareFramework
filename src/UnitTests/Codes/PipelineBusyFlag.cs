@@ -20,7 +20,7 @@ namespace UnitTests.Codes;
 /// <summary>
 /// A pipeline stack item is busy while it holds a code (PipelineStackItem.Busy). Flushes wait for that (PipelineStackItem.FlushAsync,
 /// ChannelProcessor.FlushAsync) and priority codes are routed by it (PipelineBase.IsIdle). The flag is reset by whoever takes the codes out:
-/// the stage task after each code (PipelineStackItem.cs:91-96) and the link for the Firmware stage (StackState.SetBusy, Processor.cs:1227-1235).
+/// the stage task after each code (PipelineStackItem.cs:91-96) and the link for the Firmware stage (StackState.SetBusy, Processor.cs:1279-1287).
 /// A code that is written while the flag is reset must leave the stack item busy
 /// </summary>
 [TestFixture]
@@ -170,7 +170,7 @@ public class PipelineBusyFlag
 
     /// <summary>
     /// A code is written to the Firmware stage after the link has sent the pending codes and before it resets the flag because nothing is
-    /// left to send (Processor.cs:1214-1235). Before, StackState.SetBusy reset the flag regardless, so the channel reported idle while it held
+    /// left to send (Processor.cs:1266-1287). Before, StackState.SetBusy reset the flag regardless, so the channel reported idle while it held
     /// a code and priority codes could be routed to it
     /// </summary>
     [Test]

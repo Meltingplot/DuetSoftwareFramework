@@ -146,7 +146,7 @@ public class IapOverSpi
 
         public void TransferFullDuplex(ReadOnlySpan<byte> writeBuffer, Span<byte> readBuffer)
         {
-            // DSF may pass the same buffer for both directions (SPI.cs:1233 and 1238)
+            // DSF may pass the same buffer for both directions (SPI.cs:1237 and 1242)
             byte[] data = writeBuffer.ToArray();
             TransferSizes.Add(data.Length);
             readBuffer.Fill(0x1A);          // content of writeData (src/iap_spi.cpp:385)
@@ -266,9 +266,9 @@ public class IapOverSpi
     private static readonly byte[] FirmwareBinary = FirmwareImage.Build("RepRapFirmware for Duet 3 MB6HC version 3.7.0+1.mp.9", length: 2 * Consts.FirmwareSegmentSize + 300, loadAddress: 0x00400000);
 
     /// <summary>
-    /// DSF sends the firmware in blocks of the IAP program's blockReadSize, the last one filled up with 0xFF (SPI.cs:1186-1210), then the
-    /// FlashVerifyRequest with the length of the firmware and its CRC16 (SPI.cs:1213-1240). A mismatch makes DSF send the firmware again
-    /// (LinkService.cs:101-143), a match ends the update with the reboot of the board (SPI.cs:1245-1255)
+    /// DSF sends the firmware in blocks of the IAP program's blockReadSize, the last one filled up with 0xFF (SPI.cs:1190-1214), then the
+    /// FlashVerifyRequest with the length of the firmware and its CRC16 (SPI.cs:1217-1244). A mismatch makes DSF send the firmware again
+    /// (LinkService.cs:101-143), a match ends the update with the reboot of the board (SPI.cs:1249-1259)
     /// </summary>
     [Test]
     public async Task FirmwareUpdateWithOneChecksumError()
@@ -299,8 +299,8 @@ public class IapOverSpi
 
     /// <summary>
     /// When the IAP program stops raising TfrRdy, DSF times out after Consts.IapTimeout with an OperationCanceledException that names no transfer
-    /// phase, since the transfer is not one of RRF's (SPI.cs:1741-1780). The update fails with it as an IOException, because M997 would take an
-    /// OperationCanceledException for its own cancellation and drop the reason (LinkService.cs:134-139 and 319-326, MCodeHandler.cs:1463)
+    /// phase, since the transfer is not one of RRF's (SPI.cs:1745-1784). The update fails with it as an IOException, because M997 would take an
+    /// OperationCanceledException for its own cancellation and drop the reason (LinkService.cs:134-139 and 322-329, MCodeHandler.cs:1463)
     /// </summary>
     [Test]
     public async Task IapProgramStopsAnswering()
@@ -318,7 +318,7 @@ public class IapOverSpi
 
     /// <summary>
     /// With an empty firmware file DSF sends no block and goes straight to the check, but the IAP program still waits for the first block, which it
-    /// does not take as the end of the firmware (src/iap_spi.cpp:398), so DSF times out before it sends the FlashVerifyRequest (SPI.cs:1218-1233).
+    /// does not take as the end of the firmware (src/iap_spi.cpp:398), so DSF times out before it sends the FlashVerifyRequest (SPI.cs:1222-1237).
     /// This is the transfer the fake firmware reports as a TfrRdy timeout (FakeFirmwareIap.cs)
     /// </summary>
     [Test]

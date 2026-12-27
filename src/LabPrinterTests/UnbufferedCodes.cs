@@ -11,7 +11,7 @@ namespace LabPrinterTests;
 /// </summary>
 /// <remarks>
 /// DSF 3.7.0+mp.7 deadlocked the channel: every macro level waited for the M409, and the M409 waited for the macro (fixed in #51, replaced by upstream 30ea08be)
-/// DSF marks every M122 and M409 Unbuffered (CodeProcessor.cs:207-212), and since the fix a code waits only for the unbuffered codes of its own stack
+/// DSF marks every M122 and M409 Unbuffered (CodeProcessor.cs:222-227), and since the fix a code waits only for the unbuffered codes of its own stack
 /// level (Codes/Pipelines/Start.cs:26-39), so the codes of a macro no longer wait for an M409 that a client sent on the base level below it. Unfixed,
 /// both requests time out and the channel stays busy until DCS restarts (PR #51), so the test restarts DCS and resets RRF before it fails.
 /// Deterministic. M409 R1 goes to RRF at once (MCodeHandler.cs:846-850), and the hardware runs of PR #51 showed that such a forwarded code is enough

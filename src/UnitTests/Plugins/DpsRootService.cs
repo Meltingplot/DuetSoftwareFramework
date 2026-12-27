@@ -60,7 +60,7 @@ public class DpsRootService : DpsTestBase
 
     /// <summary>
     /// Replace a fake tool by one that also records the value of DSF_TEST_FRONTEND. The test process may have DEBIAN_FRONTEND already, which
-    /// EnvironmentVariables.Add (InstallPlugin.cs:485, :551) refuses, so the tests pass their own variable via InstallPackageEnvironment
+    /// EnvironmentVariables.Add (InstallPlugin.cs:507, :628) refuses, so the tests pass their own variable via InstallPackageEnvironment
     /// </summary>
     private static string EnvironmentTool(string path)
     {
@@ -79,7 +79,7 @@ public class DpsRootService : DpsTestBase
     [Test]
     public async Task PackagesAndProfileAreInstalledByTheRootService()
     {
-        // InstallPlugin.cs:56-176: the preinstall command once, then each package with InstallPackageEnvironment, then the profile
+        // InstallPlugin.cs:56-198: the preinstall command once, then each package with InstallPackageEnvironment, then the profile
         await StartRootDpsAsync();
         await InstallAsync(Package(Manifest("Confined", manifest =>
         {
@@ -96,7 +96,7 @@ public class DpsRootService : DpsTestBase
         Assert.That(FakeTool.Calls(Dps.Settings.AppArmorParser), Is.EqualTo(new[] { $"-r {Dps.ProfilePath("Confined")}" }));
         Assert.That(Dps.Log.Contains("Security profile installed"), Is.True);
 
-        // The files, the manifest and the Python packages are up to the regular service (InstallPlugin.cs:178-420), the root service only registers the plugin
+        // The files, the manifest and the Python packages are up to the regular service (InstallPlugin.cs:200-442), the root service only registers the plugin
         Assert.That(Directory.Exists(Path.Combine(PluginDirectory, "Confined")), Is.False);
         Assert.That(File.Exists(Path.Combine(PluginDirectory, "Confined.json")), Is.False);
         Assert.That(File.Exists(Path.Combine(SdDirectory, "macros/confined.g")), Is.False);
@@ -143,7 +143,7 @@ public class DpsRootService : DpsTestBase
     [Test]
     public async Task RootPluginsGetNoProfile()
     {
-        // "Apply security profile for this plugin unless it gets root permissions anyway" (InstallPlugin.cs:168-175)
+        // "Apply security profile for this plugin unless it gets root permissions anyway" (InstallPlugin.cs:190-197)
         await StartRootDpsAsync();
         await InstallAsync(Package(Manifest("Root", manifest => manifest["sbcPermissions"] = new JsonArray("superUser")), ("dsf/root", "x")));
         Assert.That(File.Exists(Dps!.ProfilePath("Root")), Is.False);
@@ -163,7 +163,7 @@ public class DpsRootService : DpsTestBase
     [Test]
     public async Task FailingPackageInstallationIsReported()
     {
-        // InstallPlugin.cs:492-495
+        // InstallPlugin.cs:514-517
         await StartRootDpsAsync();
         FakeTool.SetExitCode(Dps!.Settings.InstallPackageCommand, 100);
         ArgumentException e = (await Assert.ThrowsAsync<ArgumentException>(async () =>
@@ -311,8 +311,8 @@ public class DpsRootService : DpsTestBase
 
     /// <summary>
     /// SU6 (design/open-findings.md): the Python packages of a plugin with SuperUser fail after the root service has registered it, masked its unit and
-    /// written its plugin directory and manifest (InstallPlugin.cs:69-101, :237-241, :404-418). The rollback that DCS sends to the root service as well
-    /// (DuetControlServer/Commands/Plugins/InstallPlugin.cs:170-199) removes all of it, as an uninstallation does (UninstallPlugin.cs)
+    /// written its plugin directory and manifest (InstallPlugin.cs:69-107, :259-263, :426-440). The rollback that DCS sends to the root service as well
+    /// (DuetControlServer/Commands/Plugins/InstallPlugin.cs:171-197) removes all of it, as an uninstallation does (UninstallPlugin.cs)
     /// </summary>
     [Test]
     public async Task FailedInstallationOfARootPluginIsRolledBack()
@@ -621,7 +621,7 @@ public class DpsRootService : DpsTestBase
     [Test]
     public async Task RootServiceRemovesOnlyTheProfileOfRegularPlugins()
     {
-        // UninstallPlugin.cs:220-224
+        // UninstallPlugin.cs:240-244
         await StartDpsAsync(register: false, privileged: true);
         Plugin plugin = new() { Id = "Confined", Name = "Confined", SbcExecutable = "confined", Pid = -1 };
         plugin.DsfFiles.Add("confined");

@@ -217,7 +217,7 @@ public static partial class G7Helpers
 
     /// <summary>
     /// Report of a wait for the SBC task under a write lock (RRF SbcInterface.cpp:2697-2704, text RepRap.cpp:2362), logged by DCS like every
-    /// error message of RRF (LinkService.cs:941-954, ObjectModel.cs:784-797)
+    /// error message of RRF (LinkService.cs:944-957, ObjectModel.cs:784-797)
     /// </summary>
     public const string InternalError = "Internal Error in";
 

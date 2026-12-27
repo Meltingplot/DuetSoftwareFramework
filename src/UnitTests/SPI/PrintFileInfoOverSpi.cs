@@ -12,7 +12,7 @@ namespace UnitTests.SPI;
 
 /// <summary>
 /// The SetPrintFileInfo request for a selected job file on the real SPI adapter. SPI.WritePrintFileInfo serialises the information with
-/// Writer.WritePrintFileInfo into a span of the transfer buffer (SPI.cs:1039-1061) on the link task (LinkService.cs:404-411), which has no
+/// Writer.WritePrintFileInfo into a span of the transfer buffer (SPI.cs:1043-1065) on the link task (LinkService.cs:407-414), which has no
 /// catch around it. An exception there ends the link task, and DCS stops (BackgroundServiceExceptionBehavior.StopHost)
 /// </summary>
 [TestFixture]

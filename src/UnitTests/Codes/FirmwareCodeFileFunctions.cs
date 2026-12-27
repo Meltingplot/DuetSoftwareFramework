@@ -15,11 +15,11 @@ namespace UnitTests.Codes;
 /// Text codes with fileexists() or fileread() that RRF passes on to DSF as a DoCode request. In SBC mode RRF does this for the G/M/T-codes and the
 /// global and set global commands it gets on USB, PanelDue (Aux) or from a trigger action, so that it never waits for the SBC while it holds a write lock.
 /// The other meta commands are covered as well because DWC can send them in the same way.
-/// DSF runs such a code as a prioritized code of its channel (Processor.DoFirmwareCode, Processor.cs:1253-1264; SimpleCode.cs:111-115) and
+/// DSF runs such a code as a prioritized code of its channel (Processor.DoFirmwareCode, Processor.cs:1305-1316; SimpleCode.cs:111-115) and
 /// evaluates the functions itself, they are custom functions of DSF (Functions.cs:26-28):
 /// <list type="bullet">
 /// <item>a G/M/T-code with them goes through Code.ProcessInternally, which substitutes only the SBC fields and custom functions
-/// (Code.cs:214 -> CodeProcessor.cs:168 -> Expressions.EvaluateAsync with evaluateAll = false, Expressions.cs:459-475, :884-906, :1028-1031)
+/// (Code.cs:218 -> CodeProcessor.cs:183 -> Expressions.EvaluateAsync with evaluateAll = false, Expressions.cs:459-475, :884-906, :1028-1031)
 /// and then goes to RRF as a binary code of the same channel</item>
 /// <item>global, var and set substitute the functions and send RRF a SetVariable request (KeywordHandler.cs:261, :273)</item>
 /// <item>echo evaluates everything (KeywordHandler.cs:166), so RRF gets EvaluateExpression requests with the substituted rest</item>
@@ -147,7 +147,7 @@ public class FirmwareCodeFileFunctions
     {
         // RRF takes a binary code of a channel whose text code is with DSF (GCodes.cpp:721-762 -> SbcInterface::FillBuffer, RRF fork 3d4f542c3),
         // which ends the executingOnSbc state of its buffer (BinaryParser::Put). That only works if DSF sends the code on the channel of the DoCode:
-        // codes from the firmware do not move to another channel (CodeProcessor.cs:215-221)
+        // codes from the firmware do not move to another channel (CodeProcessor.cs:230-236)
         PassCodeToSbc(CodeChannel.Aux, "M118 S{fileexists(\"0:/sys/present.g\")}");
         Assert.That(_host.Firmware.WaitUntil(firmware => firmware.GetReceivedCodes().Count == 1, Timeout), Is.True, "DSF did not send the code on to RRF");
         Assert.That(_host.Firmware.GetReceivedCodes()[0].Channel, Is.EqualTo(CodeChannel.Aux));
@@ -258,7 +258,7 @@ public class FirmwareCodeFileFunctions
     [Test]
     public void IfIsAnsweredWithAnError()
     {
-        // Code.ProcessInternally answers if/elif/else/while outside a file with RRF's "Bad command" (Code.cs:216-226, upstream a32353e60; GCodes2.cpp:166).
+        // Code.ProcessInternally answers if/elif/else/while outside a file with RRF's "Bad command" (Code.cs:220-230, upstream a32353e60; GCodes2.cpp:166).
         // RRF does not pass them on, but DWC can send them
         const string code = "if fileexists(\"0:/sys/present.g\")";
         int requestsBefore = PassCodeToSbc(CodeChannel.USB, code);
@@ -276,8 +276,8 @@ public class FirmwareCodeFileFunctions
     {
         // RRF aborts a command whose fileread call fails (wiki Gcode_meta_commands.md:499), i.e. it finishes it with an error. In DSF the functions
         // throw (Functions.cs:72, :86, :105, :111) and the ProcessInternally stage cancels the code with the exception (ProcessInternally.cs:32-39,
-        // CodeProcessor.CancelCode). The exception does not reach SimpleCode: codes from the firmware are asynchronous (Code.cs:136-141) and
-        // Processor.DoFirmwareCode drops the task (Processor.cs:1263). So the Executed stage answers RRF with the error
+        // CodeProcessor.CancelCode). The exception does not reach SimpleCode: codes from the firmware are asynchronous (Code.cs:140-145) and
+        // Processor.DoFirmwareCode drops the task (Processor.cs:1315). So the Executed stage answers RRF with the error
         int requestsBefore = PassCodeToSbc(CodeChannel.USB, code);
         AssertFinishedWithError(CodeChannel.USB, code, message);
         Assert.That(RequestsSince(requestsBefore).Where(request => request.Request != SbcRequest.Message), Is.Empty, "DSF asked RRF something about the code");

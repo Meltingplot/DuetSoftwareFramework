@@ -133,7 +133,7 @@ public class ExpansionBoards : LabTest
     /// so the test fails on every board without the fix, every time.
     ///
     /// Read-only: without S, F, H, T or R, M915 only reports (Move.cpp:3762-3830). The remote reply comes with an output buffer, so RRF sends it without
-    /// "Error:" (CanInterface.cpp:1336-1344, GCodes2.cpp:5104-5110). DSF converts M915 P to driver ids (DuetAPI Parser.cs:799-800, :976-987). The missing
+    /// "Error:" (CanInterface.cpp:1336-1344, GCodes2.cpp:5104-5110). DSF converts M915 P to driver ids (DuetAPI Parser.cs:803, :978-990). The missing
     /// driver is boards[].maxMotors, the number of drivers the board announced (RRF ExpansionManager.cpp:64), so an off-by-one in the check fails too.
     /// Driver 0 is queried as well, to show that the board reports at all
     /// </remarks>

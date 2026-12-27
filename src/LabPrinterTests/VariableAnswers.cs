@@ -15,7 +15,7 @@ namespace LabPrinterTests;
 /// </summary>
 /// <remarks>
 /// The expressions read a global or a field of RRF's object model, so DSF sends them to RRF (G1Helpers). DSF reads every answer in the transfer
-/// thread of its link (Link/LinkService.cs:437-459): an exception there sends a requested emergency stop and ends the thread, and DCS stops
+/// thread of its link (Link/LinkService.cs:440-462): an exception there sends a requested emergency stop and ends the thread, and DCS stops
 /// </remarks>
 [TestFixture]
 public class VariableAnswers : LabTest
@@ -51,7 +51,7 @@ public class VariableAnswers : LabTest
     /// stays a float (Link/Protocol/Reader.cs:263-264, :619-630), and echo prints it with ToString("G") of the invariant culture
     /// (Codes/Meta/Expressions.cs:552-555): "Infinity", "-Infinity", "NaN". state.upTime is not an SBC field, so RRF evaluates the echoes;
     /// the macro assigns the same values to local variables, which go to RRF as SetVariable (Codes/Handlers/KeywordHandler.cs:261-279), so the
-    /// answers take the path of HandleVariableResult (LinkService.cs:1270-1272). Unfixed: the first echo stops DCS; the test restarts DCS and
+    /// answers take the path of HandleVariableResult (LinkService.cs:1273-1275). Unfixed: the first echo stops DCS; the test restarts DCS and
     /// resets RRF before it fails (an E-stop on the CHX)
     /// </remarks>
     [Test]
@@ -103,7 +103,7 @@ public class VariableAnswers : LabTest
     /// "global" is about 1 MB. Since #113 the GetObjectModel case waits for 36 free buffers and then discards a response that does not fit, once per
     /// request, with "Cannot store excessively long object model response, discarding request (output buffers full, key global, ...)" (RRF
     /// SbcInterface.cpp:496-520); DSF logs "Invalid key global in the object model" and keeps its old copy (Model/UpdateService.cs:322). Unfixed (lab
-    /// printer 2026-11-24, PR #113): no discard, "Resending packet #0 (request GetObjectModel)" (Link/LinkService.cs:725) every 1.75 s without end and
+    /// printer 2026-11-24, PR #113): no discard, "Resending packet #0 (request GetObjectModel)" (Link/LinkService.cs:736) every 1.75 s without end and
     /// a model that stops, so state.upTime no longer changes in the model of DWS.
     /// Side effect even with the fix: while the global is long, DSF's copy of every global stays as it was, and each request of the key puts the error
     /// into the messages of DWC. The window is kept to the first discard plus 3 s. Setting the global back to a short value ends it either way

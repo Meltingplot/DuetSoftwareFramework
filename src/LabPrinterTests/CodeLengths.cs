@@ -18,7 +18,7 @@ namespace LabPrinterTests;
 /// (JobProcessor.cs:566) and pauses there when RRF reports no position (JobProcessor.cs:685), so a length one byte too long makes a resumed job start one
 /// byte into the next code. That symptom needs a paused job, which is outside what the tests may do, so the test checks the cause: macro files are read
 /// with the same parser and buffer as jobs (CodeFile.cs:74, :410), and an interceptor gets <c>filePosition</c> and <c>length</c> of each code
-/// (Code.cs:122, :127, serialized in camel case, CommandContext.cs:57). Every code passes the Pre stage (Start.cs:60, Pre.cs:30), and a code read from a
+/// (Code.cs:126, :131, serialized in camel case, CommandContext.cs:57). Every code passes the Pre stage (Start.cs:60, Pre.cs:30), and a code read from a
 /// macro has the flag IsFromMacro (MacroFile.cs:347, CodeFlags.cs:46)
 /// </remarks>
 [TestFixture]
@@ -34,7 +34,7 @@ public class CodeLengths : LabTest
 
     /// <summary>
     /// Two codes on one line and a last code without a final NL. G4 P0 (dwell 0 ms) and M400 (wait for moves) do nothing on an idle machine.
-    /// The second G starts a new code because the first one is complete (Parser.cs:728-730), as G1 X1 G0 Y2 in the unit tests
+    /// The second G starts a new code because the first one is complete (Parser.cs:734-736), as G1 X1 G0 Y2 in the unit tests
     /// </summary>
     private const string MacroContent = "G4 P0 G4 P0\nM400";
 

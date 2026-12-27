@@ -190,7 +190,7 @@ public class JobLifecycleFindings
     /// FZ2: at the end of the file DSF waits for an M400 and one update cycle and then counts the job as finished unless it has been told about a
     /// pause (JobProcessor.cs:627-663, :677-739). RRF reports a pause only after pause.g (GCodes4.cpp:584-599, :2033-2042), so an M25 from another
     /// channel that RRF takes after the M400 is still pausing when that update cycle ends. DSF sends PrintStopped and deselects the job
-    /// (JobProcessor.cs:859-875); RRF only marks the print file finished, which a paused print does not act on (SbcInterface.cpp:584-613,
+    /// (JobProcessor.cs:896-912); RRF only marks the print file finished, which a paused print does not act on (SbcInterface.cpp:584-613,
     /// GCodes.cpp:680-690), and ends up paused with a print that DSF has deselected. M24 is then refused by DSF (MCodeHandler.cs:297-316), where
     /// RRF alone would resume the print and end it (GCodes.cpp:778-806). Fixed: DSF waits while RRF reports pausing (JobProcessor.DoFilePrint)
     /// </summary>
@@ -229,7 +229,7 @@ public class JobLifecycleFindings
     }
 
     /// <summary>
-    /// FZ3: a link reset cancels the codes of every channel (Processor.cs:1814-1859). A code that is in a handler then, here the Executed handler of
+    /// FZ3: a link reset cancels the codes of every channel (Processor.cs:1894-1939). A code that is in a handler then, here the Executed handler of
     /// M24 waiting for an update (MCodeHandler.cs:1551), ends with an OperationCanceledException, which PipelineStackItem logs as "Failed to process
     /// code in stage Executed" at level Error (PipelineStackItem.cs:84-88). The same entry stood in the journal of ST1. Codes that are cancelled
     /// before their stage are dropped without a log entry (PipelineStackItem.cs:75-79)
@@ -294,7 +294,7 @@ public class JobLifecycleFindings
     }
 
     /// <summary>
-    /// FZ5: <c>abort</c> in a macro makes DSF abort all files of the channel (KeywordHandler.cs:168-171, LinkInterface.cs:565-571). It also cancelled
+    /// FZ5: <c>abort</c> in a macro makes DSF abort all files of the channel (KeywordHandler.cs:168-171, LinkInterface.cs:565-574). It also cancelled
     /// the codes that other requests had queued at the base level of the channel behind the code that started the macro, and their clients got an
     /// empty reply. RRF aborts only the files of the channel (GCodes.cpp:3708-3724, GCodeBuffer.cpp:1207-1232) and then runs the next code of the
     /// channel; the wiki says that abort terminates "all nested macros and the current print file (if any)"
@@ -327,7 +327,7 @@ public class JobLifecycleFindings
 
     /// <summary>
     /// FZ5 with a code of another request that DSF sent together with the code that started the macro: DSF suspends it at the base level when RRF
-    /// asks for the macro (Processor.Push, Processor.cs:321-349) and sends it again when the macro has ended. The abort keeps it as well, and DSF sends
+    /// asks for the macro (Processor.Push, Processor.cs:327-355) and sends it again when the macro has ended. The abort keeps it as well, and DSF sends
     /// it in the new epoch, after RRF has dropped what DSF sent before. The transfers are held until both codes wait at the base level of HTTP, so that
     /// they go out together
     /// </summary>
@@ -459,11 +459,11 @@ public class JobLifecycleFindings
     /// lost, RRF stops the print (SbcInterface.cpp:294-305, :1898-1949, GCodes.cpp:575-578, :1153-1167, :3708-3724), but the abort cannot pop that frame when it
     /// is the base frame of File, as for an M226 of the job file (GCodeBuffer.cpp:1207-1232), and AbortStateMachine leaves the pausing state alone
     /// (GCodes4.cpp:2048-2100). So File finishes the pause after the stop and RRF reports it (GCodes4.cpp:584-599, :2033-2042), which nothing clears
-    /// (SbcInterface.cpp:1813-1819, :2118-2123). DSF has aborted the job for the lost connection, takes the pause (LinkService.cs:1018-1044,
-    /// JobProcessor.cs:991-1007) and then waits for a resume of the aborted job (JobProcessor.cs:690-720): the job stays selected and paused while
+    /// (SbcInterface.cpp:1813-1819, :2118-2123). DSF has aborted the job for the lost connection, takes the pause (LinkService.cs:1021-1047,
+    /// JobProcessor.cs:1040-1056) and then waits for a resume of the aborted job (JobProcessor.cs:690-720): the job stays selected and paused while
     /// RRF has no print. The fake firmware follows these lines.
     /// Not deterministic: the pause reaches DSF in the first transfer after the reset, and DSF keeps the job only when it handles it before its print
-    /// task has ended the aborted job (JobProcessor.cs:632-752). Both take the job lock after DSF's own abort (LinkService.cs:1739-1742), and the
+    /// task has ended the aborted job (JobProcessor.cs:632-752). Both take the job lock after DSF's own abort (LinkService.cs:1742-1745), and the
     /// print task wakes in that abort, so the test cannot hold one back without the other. It failed in 1 of 31 runs on an idle machine, the fuzz
     /// sequence of seed 3, iteration 131 in 7 to 27 of 40 runs with other test processes running
     /// </summary>
@@ -487,7 +487,7 @@ public class JobLifecycleFindings
     }
 
     /// <summary>
-    /// FZ8: when an abort ends pause.g, DSF completes the code that started the macro once the aborted macro has finished (Processor.cs:958-990), here
+    /// FZ8: when an abort ends pause.g, DSF completes the code that started the macro once the aborted macro has finished (Processor.cs:972-1004), here
     /// the M25 from HTTP, with an empty reply. RRF keeps that M25 on the base frame of the channel, which the abort does not pop (GCodeBuffer.cpp:1207-1225,
     /// SbcInterface.cpp:1980-1983), finishes its pause sequence and replies "Printing paused at" (GCodes4.cpp:584-599), which DSF then logs as a message.
     /// The wiki: abort terminates "all nested macros and the current print file (if any)" (User_manual/Reference/Gcode_meta_commands.md:19-23)

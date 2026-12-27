@@ -98,7 +98,7 @@ public class FirmwareUpdateFlashing
         Assert.That(segments.SelectMany(segment => segment), Is.EqualTo(_iap));
         Assert.That(fake.IapFirmwareLength, Is.EqualTo((uint)firmware.Length));
 
-        // The IAP program writes whole blocks, DSF fills the last one with 0xFF (SPI.cs:1201-1205)
+        // The IAP program writes whole blocks, DSF fills the last one with 0xFF (SPI.cs:1205-1209)
         Assert.That(fake.GetFlashedFirmware(), Is.EqualTo(FirmwareImage.Pad(firmware, Consts.FirmwareSegmentSize)));
         Assert.That(fake.GetFlashVerifications()[^1], Is.EqualTo(((long)firmware.Length, FirmwareImage.IapCrc16(firmware))));
         Assert.That(fake.IapRebooted, Is.True);
@@ -281,7 +281,7 @@ public class FirmwareUpdateFlashing
     /// <summary>
     /// A second update while the first one waits for the LinkService fails without stopping DCS (MCodeHandler.cs:1336-1340, LinkInterface.cs:527-530).
     /// The transfers are held so that the LinkService cannot take the first update, and the second M997 gets through its flush because its channel is
-    /// idle (Channel/Processor.cs:521-528)
+    /// idle (Channel/Processor.cs:527-534)
     /// </summary>
     [Test]
     public async Task UpdateWhileAnotherUpdateIsPending()
@@ -302,10 +302,10 @@ public class FirmwareUpdateFlashing
     }
 
     /// <summary>
-    /// When the IAP program stops answering, the SPI adapter times out waiting for TfrRdy and throws an OperationCanceledException (SPI.cs:1207,
+    /// When the IAP program stops answering, the SPI adapter times out waiting for TfrRdy and throws an OperationCanceledException (SPI.cs:1211,
     /// 1741-1780). M997 takes an OperationCanceledException for its own cancellation (MCodeHandler.cs:1463), so the LinkService passes the timeout
-    /// on as an IOException unless DCS is stopping (LinkService.cs:319-326). M997 then reports it, writes it to the start error file and stops DCS,
-    /// whose transfer thread has ended (LinkService.cs:330). By then the IAP program has erased the flash and resets into the bootloader
+    /// on as an IOException unless DCS is stopping (LinkService.cs:322-329). M997 then reports it, writes it to the start error file and stops DCS,
+    /// whose transfer thread has ended (LinkService.cs:333). By then the IAP program has erased the flash and resets into the bootloader
     /// (src/iap_spi.cpp:406-410, src/iap.cpp:772-789)
     /// </summary>
     [Test]

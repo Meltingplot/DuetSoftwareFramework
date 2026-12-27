@@ -14,7 +14,7 @@ namespace UnitTests.Codes;
 /// <summary>
 /// M581.1 with an expression that contains SBC fields, run from macro and job files. DSF clears the trigger slot in RRF with M581 T&lt;n&gt; P-1
 /// and waits for that code before the M581.1 completes (SbcTriggerService.cs:169-170, 221-231). The link sends only the codes of the stack level
-/// on top (Processor.cs:1214-1225), and the pipeline puts a code on the stack level of its file (PipelineBase.cs:230-240), so the clear code
+/// on top (Processor.cs:1266-1277), and the pipeline puts a code on the stack level of its file (PipelineBase.cs:230-240), so the clear code
 /// must come from the file of the M581.1. From the base level it waited for the macro, which waited for the M581.1, and on a file channel
 /// with a job it found no stack level and was cancelled. Lock census finding DL1
 /// </summary>
@@ -89,7 +89,7 @@ public class SbcTriggerInFiles
         // RRF runs config.g on the trigger channel (GCodes::RunConfigFile, GCodes.cpp:417 of the RRF pinned in firmware/), the request is the one
         // RRF sends at start-up. The expression also has a field that DSF does not evaluate, so the initial evaluation asks RRF on the trigger channel
         // (SbcTriggerService.cs:175-178, 342-347, Expressions.cs:1139) while config.g runs on that channel. That request does not depend on the stack
-        // level (LinkService.cs:555-581), and RRF evaluates it under the mutex of the channel or refuses the packet so that DSF sends it again
+        // level (LinkService.cs:565-591), and RRF evaluates it under the mutex of the channel or refuses the packet so that DSF sends it again
         // (SbcInterface.cpp:761-842)
         const string expression = "state.status = \"processing\" && sbc.cpu.avgLoad > 0.5";
         _host.WriteMacro("config.g", "M581.1 T22 P\"state.status = \"\"processing\"\" && sbc.cpu.avgLoad > 0.5\"\nG4 P23\n");

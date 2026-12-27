@@ -15,7 +15,7 @@ namespace UnitTests.Codes;
 /// RRF starts the print of M32, M37 P and M24 with a file selected by M23 (GCodes2.cpp:1216, GCodes3.cpp:330, GCodes2.cpp:1319) and runs start.g right
 /// after StartedPrint (GCodes.cpp:4120-4128). A stop code of start.g cancels the job in DSF (MCodeHandler.cs:123-152), and it may do so before the
 /// Executed handler of the start code has woken the job loop. Until the fix the job loop found the file closed then and neither started nor finished
-/// the job (JobProcessor.cs:870). After M24 the handler waits for the next full update, as upstream 35d31a58f made it (MCodeHandler.cs:1627-1640), so
+/// the job (JobProcessor.cs:907). After M24 the handler waits for the next full update, as upstream 35d31a58f made it (MCodeHandler.cs:1627-1640), so
 /// holding the update makes the stop code come first every time. After M32 and M37 P it does not wait, so the order depends on timing there
 /// </summary>
 [TestFixture]

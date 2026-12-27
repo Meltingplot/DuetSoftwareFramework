@@ -159,7 +159,7 @@ public class JobInvariantsTests
 
     /// <summary>
     /// I1 and I2: DSF pauses the job while RRF prints on, the state that ST1 left behind. The test pauses the job in DSF as LinkService.HandlePrintPaused
-    /// does (LinkService.cs:1038-1045) without a pause in RRF
+    /// does (LinkService.cs:1041-1048) without a pause in RRF
     /// </summary>
     [Test]
     public async Task I1AndI2FailWhenDsfKeepsTheJobPausedWhileRrfPrints()
@@ -272,7 +272,7 @@ public class JobInvariantsTests
     }
 
     /// <summary>
-    /// I3 of a print that chained to another file with M32 counts the codes of the chained file from the hand-over on (JobProcessor.cs:1035), because
+    /// I3 of a print that chained to another file with M32 counts the codes of the chained file from the hand-over on (JobProcessor.cs:1084), because
     /// both files have codes at the same positions: here the job file's "G1 X2" was executed at byte 6, where the chained file has the code that DSF
     /// resolves itself
     /// </summary>

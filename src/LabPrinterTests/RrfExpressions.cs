@@ -85,7 +85,7 @@ public class RrfExpressions : LabTest
     /// fix; year 2147483647 would loop for minutes (PR estimate) and is never used. Unfixed: the parse succeeds and mktime gives -1. RRF stores a
     /// date-time in 56 bits (ObjectModel.h:161, :167, :170), so -1 comes back as 2^56 - 1 seconds, which gmtime_r cannot turn into a date of four
     /// digits; DSF parses the text with DateTime.TryParse and, since DSF #250 and upstream 9dd1556d7, fails only this code when that does not work
-    /// (Link/Protocol/Reader.cs:444-447); before #250 the exception left the link thread (LinkService.cs:450-459). From reading, not run: the unfixed
+    /// (Link/Protocol/Reader.cs:444-447); before #250 the exception left the link thread (LinkService.cs:453-462). From reading, not run: the unfixed
     /// build may stop a DCS before #250, so the test restarts DCS and resets RRF before it fails
     /// </remarks>
     [TestCase("11901-01-01T00:00:00")]
@@ -271,7 +271,7 @@ public class RrfExpressions : LabTest
 
     /// <summary>
     /// Macro of <see cref="TakeOfHeapStringSurvivesGarbageCollection"/>. Every line stays below the 255 characters of a keyword argument
-    /// (DuetAPI/Commands/Code/Parser.cs:790-792) and every string below RRF's MaxStringExpressionLength of 256 (ExpressionParser.cpp:2554)
+    /// (DuetAPI/Commands/Code/Parser.cs:792-794) and every string below RRF's MaxStringExpressionLength of 256 (ExpressionParser.cpp:2554)
     /// </summary>
     private static string MakeGcMacro(int inner)
     {

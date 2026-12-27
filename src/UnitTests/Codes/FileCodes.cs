@@ -121,7 +121,7 @@ public class FileCodes
     public async Task ListFilesWithTypeOutOfRangeIsAnError()
     {
         // Input of the weekly fuzz run (GCodeExecutionFuzz seed 1754056457). DSF parses 31e9 as a float that does not fit the int that
-        // M20 reads for S (MCodeHandler.cs:144). It is refused like a parameter of the wrong type (Code.cs:252-257); before, the
+        // M20 reads for S (MCodeHandler.cs:144). It is refused like a parameter of the wrong type (Code.cs:273-278); before, the
         // OverflowException of Convert.ToInt32 reached the client. RRF reads integers with StrToI32 and would stop at the e (StringParser.cpp:2049-2051)
         Assert.That(await _host.ExecuteAsync("M20 S31e9 P\"0:/macs\""), Does.StartWith("Error: M20: Cannot convert S parameter to Int32 (value 31e9)"));
     }
@@ -139,7 +139,7 @@ public class FileCodes
     public async Task MountCodesNeedManagementPlugin(string code)
     {
         // The wiki: in SBC mode M21 with a device and M22 require the DuetPiManagementPlugin, which intercepts them before DCS.
-        // Without it MCodeHandler throws NotSupportedException, which Code.cs:286-292 (upstream aefeed0ef) turns into RRF's warning (GCodes2.cpp:5031)
+        // Without it MCodeHandler throws NotSupportedException, which Code.cs:307-313 (upstream aefeed0ef) turns into RRF's warning (GCodes2.cpp:5031)
         Assert.That(await _host.ExecuteAsync(code), Is.EqualTo($"Warning: {code.Split(' ')[0]}: Command is not supported\n"));
         Assert.That(Received(), Is.Empty);
     }

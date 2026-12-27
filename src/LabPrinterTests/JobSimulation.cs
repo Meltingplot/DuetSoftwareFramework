@@ -161,7 +161,7 @@ public class JobSimulation : LabTest
             Assert.That(beforeDwells, Is.True, "The first line did not run");
             Assert.That(beforeElse, Is.True, "The line before the unreadable one was cancelled");
             Assert.That(afterElse, Is.False, "A line after the unreadable one ran");
-            Assert.That(aborted, Is.True, "The job was not aborted (JobProcessor.cs:855)");
+            Assert.That(aborted, Is.True, "The job was not aborted (JobProcessor.cs:892)");
             Assert.That(journal, Does.Contain("unexpected else"));
         });
     }
@@ -305,13 +305,13 @@ public class JobSimulation : LabTest
     }
 
     /// <summary>
-    /// After M37 with F1 (the default, Gcodes.md M37) DSF writes the simulated time back into the file (JobProcessor.cs:861-896,
+    /// After M37 with F1 (the default, Gcodes.md M37) DSF writes the simulated time back into the file (JobProcessor.cs:898-935,
     /// FileInfoParser.UpdateSimulatedTimeAsync opens it for writing, FileInfoParser.cs:915-921). If that failed, the exception left the job loop and the
     /// host stopped (AS2 of the async census). Fixed in DSF #221: the failure is logged as "Failed to update simulation time of ..." and the job loop goes
-    /// on (JobProcessor.cs:883-891). The owner of the uploaded file, dsf (duetwebserver.service:14), takes its write permission away (mode 0444), so
+    /// on (JobProcessor.cs:921-930). The owner of the uploaded file, dsf (duetwebserver.service:14), takes its write permission away (mode 0444), so
     /// DCS, which runs as dsf (duetcontrolserver.service:12) without CAP_DAC_OVERRIDE (duetcontrolserver postinst:36-43, ControlServerCapabilities),
     /// cannot open it for writing (FileMode.Open with FileAccess.ReadWrite, FileInfoParser.cs:921). No root command touches the file. G4 S2 gives a
-    /// simulated time of 2 s, and DSF writes only a time above 0 (JobProcessor.cs:880, RRF lastDuration, GCodes.cpp:5020). Without the fix DCS gets a new PID, the test recovers (DCS restart and M999, one E-stop) and fails. Deterministic
+    /// simulated time of 2 s, and DSF writes only a time above 0 (JobProcessor.cs:917, RRF lastDuration, GCodes.cpp:5020). Without the fix DCS gets a new PID, the test recovers (DCS restart and M999, one E-stop) and fails. Deterministic
     /// </summary>
     [Test]
     public async Task SimulatedTimeWriteFailureEndsOnlySimulation()
@@ -378,7 +378,7 @@ public class JobSimulation : LabTest
     }
 
     /// <summary>
-    /// Wait until the simulation of a file has ended: RRF reports it as last file and DSF has cleared the job file (JobProcessor.cs:851-857)
+    /// Wait until the simulation of a file has ended: RRF reports it as last file and DSF has cleared the job file (JobProcessor.cs:888-894)
     /// </summary>
     private Task WaitForJobEndAsync(string file) =>
         Lab.WaitForModelAsync(Session, model => model.Job.LastFileName == file && Lab.IsIdle(model), JobTimeout, $"the simulation of {file} to end");

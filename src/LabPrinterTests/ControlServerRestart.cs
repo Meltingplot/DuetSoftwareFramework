@@ -36,7 +36,7 @@ public class ControlServerRestart : LabTest
 
     /// <summary>
     /// Lines that no stop of DCS may log: a code in the pipeline that failed at the stop (PipelineStackItem.cs:85-88), a stop that waits for a firmware
-    /// update (LinkService.cs:294) and systemd killing DCS
+    /// update (LinkService.cs:297) and systemd killing DCS
     /// </summary>
     private static readonly string[] ForbiddenStopLines =
     [
@@ -78,7 +78,7 @@ public class ControlServerRestart : LabTest
     /// <item>DSF #149b: a code of a client that waits when DCS stops was never completed, and DCS hung until the host gave up after 10 s (before #149d
     /// until systemd killed it after 15 s). The stages of the pipeline stopped reading at ApplicationStopping, before LinkService.StopAsync cancels the codes
     /// into them, and the IPC server waits for its connections until ApplicationStopped (IPC/Server.cs:122-123). Fixed: the stages read until the
-    /// CodeProcessorService stops (PipelineStackItem.cs:63, CodeProcessor.cs:79, CodeProcessorService.cs:18-22). The test keeps M291 S2 from HTTP
+    /// CodeProcessorService stops (PipelineStackItem.cs:63, CodeProcessor.cs:64-69, CodeProcessorService.cs:18). The test keeps M291 S2 from HTTP
     /// waiting, as a dialog that waits for the user, and measures the stop in the journal from systemd's stop line to the end of the process: fixed
     /// below <see cref="MaxStopSeconds"/>, unfixed 10 s or more. Deterministic by the mechanism; on hardware only the fixed build was measured</item>
     /// <item>DSF #149c: codes in the Executed stage failed at the stop with "Failed to process code in stage Executed" (seen twice on the lab printer),
@@ -86,7 +86,7 @@ public class ControlServerRestart : LabTest
     /// An M122 loop of a root IPC client on the SBC channel runs across the stop. Statistical: the number of stops behind the two sightings was not
     /// recorded, so the rate per stop is not known</item>
     /// <item>DSF #154: a stop without a firmware update must not wait for one ("Waiting for the firmware update to finish before stopping",
-    /// LinkService.cs:285-298, logged after 5 s). The flash side of #154 needs a real flash and is not tested</item>
+    /// LinkService.cs:288-301, logged after 5 s). The flash side of #154 needs a real flash and is not tested</item>
     /// <item>RRF #21: after a DCS restart RRF carried on with the state of the old connection, idle. RRF ends the connection with an emergency stop
     /// (RRF SbcInterface.cpp:294-299), so DCS must report it halted until M999, its up time must go on (no reset, RRF #20 b: the stop from the SBC
     /// task is carried out by the main task, GCodes.cpp:1111-1116, :467-475) and a code gets "Machine is halted" (RRF GCodes2.cpp:194-198, :5156-5160).
@@ -227,7 +227,7 @@ public class ControlServerRestart : LabTest
 
     /// <summary>
     /// After M999, DCS exits and systemd starts it again. On 3.7.0+mp.6 to mp.8 it hung in its shutdown until systemd killed it 15 s later. So far it hung
-    /// after the M999 a client sends at boot, when other clients are busy: M999 ends the transfer thread (LinkService.cs:327-346), a code that another client
+    /// after the M999 a client sends at boot, when other clients are busy: M999 ends the transfer thread (LinkService.cs:330-349), a code that another client
     /// sends in the second before DCS stops (MCodeHandler.cs:1429-1434) waits in the Firmware stage until LinkService.StopAsync cancels it, and the
     /// pipeline no longer took cancelled codes (case 2 of UnitTests/Startup/ShutdownHang.cs). Fixed in DSF #149b, see
     /// <see cref="PluginServicesStartWithControlServer"/>; since #149d the host gives up after 10 s (Program.cs:177), so the hang no longer ends with

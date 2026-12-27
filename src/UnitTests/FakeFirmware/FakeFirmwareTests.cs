@@ -195,7 +195,7 @@ public class FakeFirmwareTests
 
         Assert.That(reply, Does.Not.StartWith("Error"));
         Assert.That(Executed(), Is.EqualTo(new[] { "M98 P\"abort.g\"", "G4 P51" }));
-        // The reply can arrive before DCS sends the InvalidateChannel request with the next transfer (Processor.cs:893-895)
+        // The reply can arrive before DCS sends the InvalidateChannel request with the next transfer (Processor.cs:904-906)
         Assert.That(_host.Firmware.WaitUntil(firmware => firmware.GetReceivedRequests().Any(request => request.Request == DuetControlServer.Link.Protocol.SbcRequests.Request.InvalidateChannel), FakeFirmwareHost.DefaultTimeout), Is.True);
         Assert.That(_host.Firmware.WaitUntil(firmware => firmware.GetStackDepth(CodeChannel.HTTP) == 0, FakeFirmwareHost.DefaultTimeout), Is.True);
     }
@@ -318,7 +318,7 @@ public class FakeFirmwareTests
     [Test]
     public async Task ResetIsPendingUntilDsfHasHandledIt()
     {
-        // LinkService reads the reset after a transfer (LinkService.cs:380) and handles it before the next one: Invalidate (:382) cancels every code
+        // LinkService reads the reset after a transfer (LinkService.cs:383) and handles it before the next one: Invalidate (:382) cancels every code
         // that DSF holds, so a code started before that transfer may be cancelled. Holding the object model keeps LinkService in Invalidate, which
         // waits for it in ObjectModel.ConnectionLost
         using (await _host.Model.AccessReadOnlyAsync())

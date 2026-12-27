@@ -104,7 +104,7 @@ public class J9FilamentChange : ChxJobScenario
     /// <summary>
     /// Known warning H2 of DSF (design/sbc-link-v8-catalogue.md, Q12 of design/sbc-link-v8-requirements.md: watched, not fixed): a code that DSF read
     /// ahead in a macro asks for a flush after M99 has ended the macro, finds no stack level of its file and falls back to the caller's
-    /// (Link/Channel/Processor.cs:724-763, mechanism in design/open-findings.md, MS2). Here it comes after the M99 of spool/read-catalog.g:32 and of
+    /// (Link/Channel/Processor.cs:735-774, mechanism in design/open-findings.md, MS2). Here it comes after the M99 of spool/read-catalog.g:32 and of
     /// filament-error.g:158, in some runs only
     /// </summary>
     private const string FlushFallbackWarning = "Failed to find suitable stack level for flush request, falling back to current one";

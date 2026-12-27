@@ -132,7 +132,7 @@ public class SpiFaultRestarts : SpiFaultTest
 
     /// <summary>
     /// Longest stop of DCS that counts as ending with the stop. The transfer ends at its next round or after a wait for TfrRdy in progress, which is at most
-    /// SbcConnectionTimeout + SbcTransferTimeout (4.5 s, SPI.cs:1776, Settings.cs:178, :183); measured 0.03 s with the fix (design/lab-test-plan.md:592).
+    /// SbcConnectionTimeout + SbcTransferTimeout (4.5 s, SPI.cs:1780, Settings.cs:178, :183); measured 0.03 s with the fix (design/lab-test-plan.md:592).
     /// A regression takes 10 s or 15 s
     /// </summary>
     private const double MaxStopSeconds = 6;
@@ -141,7 +141,7 @@ public class SpiFaultRestarts : SpiFaultTest
     /// A stop of DCS while the SPI link is stuck ends at once. The transfer loop used to wait for ApplicationStopped, which the host fires only after every
     /// service has stopped, so the stuck transfer kept LinkService from stopping: systemctl restart took 15.14 s and 15.18 s and ended with
     /// "State 'stop-sigterm' timed out. Killing." and SIGKILL (design/lab-test-plan.md:591). DSF #149 passes the stopping token of the service to
-    /// PerformFullTransfer (LinkService.cs:336, :652), whose loop ends with it (SPI.cs:325). It also sets the shutdown timeout of the host to 10 s
+    /// PerformFullTransfer (LinkService.cs:339, :662), whose loop ends with it (SPI.cs:325). It also sets the shutdown timeout of the host to 10 s
     /// (Program.cs:177), below TimeoutStopSec=15 (duetcontrolserver.service:8), so a regression of the token alone ends after about 10 s without SIGKILL, and
     /// one of both after 15 s with SIGKILL. The test therefore asserts the time of the stop, not only the missing SIGKILL, and names which one it was.
     /// The link is made stuck as by <see cref="StuckLinkRestartsDcs"/>: the activation fault and a watchdog reset; it is stopped <see cref="StuckSeconds"/> s

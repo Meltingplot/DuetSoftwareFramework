@@ -67,7 +67,7 @@ public abstract class WebServerFixture
         await ConfigureDcsAsync();
         Dws = await DwsHost.StartAsync(Dcs.SocketPath!, Path.Combine(Dcs.BaseDirectory, "www"), ConfigureDws);
 
-        // The model observer of DWS caches messages for rr_reply and resolves the web directory, wait for it to connect (ModelObserver.cs:102)
+        // The model observer of DWS caches messages for rr_reply and resolves the web directory, wait for it to connect (ModelObserver.cs:130)
         await WaitUntilAsync(() => Dws.Log.Entries.Any(e => e.Message == "Connections to DuetControlServer established"), "DWS did not connect to DCS");
     }
 

@@ -54,7 +54,7 @@ public abstract class DpsTestBase
     protected DuetControlServer.Settings DcsSettings => Dcs.Services.GetRequiredService<IOptions<DuetControlServer.Settings>>().Value;
 
     /// <summary>
-    /// Architecture directory that InstallPlugin.cs:250-257 and StartPlugin.cs:92-99 look for first
+    /// Architecture directory that InstallPlugin.cs:272-279 and StartPlugin.cs:92-99 look for first
     /// </summary>
     protected static string Architecture => RuntimeInformation.OSArchitecture switch
     {

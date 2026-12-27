@@ -322,7 +322,7 @@ public partial class SpiLinkFuzz
     /// BadHeaderChecksum, because DSF uses extended codes only once it has seen an extended header (SPI.cs ExchangeResponse, _extendedTx).
     /// The second error turns that 5 into a 4 (BadDataLength), which RRF answers by restarting the transfer with BadResponse
     /// (DataTransfer.cpp:1173, RestartTransfer). DSF reads it in place of the next header, repeats the data response, gets a header
-    /// and gives up (SPI.cs:1832-1836), so it loses the connection and leaves the extended link (EndSession). It never sent an extended
+    /// and gives up (SPI.cs:1836-1840), so it loses the connection and leaves the extended link (EndSession). It never sent an extended
     /// sequence number, so RRF cannot tell (DataTransfer::SequenceDistance) and keeps sending extended codes that DSF no longer decodes,
     /// until the connection timeout of RRF ends the transfer after 4 s with an emergency stop. Without data in the transfer, RRF continues
     /// with the next header instead of sending BadResponse (DataTransfer::RestartTransfer), and the errors are repaired
@@ -340,9 +340,9 @@ public partial class SpiLinkFuzz
     /// while DSF exchanges its data. DSF answers the result with BadResponse, which RRF reads in the header phase as a request to repeat the
     /// data response (DataTransfer.cpp:1087-1095 and 1033-1035). The second error hits the format code of the next header of DSF, so RRF
     /// ends ExchangingDataResponseRetry with a connection reset (DataTransfer.cpp:1258), which keeps the level of TfrRdy (DataTransfer.cpp:1434-1438,
-    /// SbcInterface.cpp:287). The sequence number of RRF has skipped one from the view of DSF, so DSF waits for a resend (SPI.cs:1969-1975) that
+    /// SbcInterface.cpp:287). The sequence number of RRF has skipped one from the view of DSF, so DSF waits for a resend (SPI.cs:1973-1979) that
     /// RRF, without a sequence guard after the reset, never sends, until DSF gives up and loses the connection. From then on DSF waits for TfrRdy
-    /// to be high, as for every first transfer (SPI.cs:1693-1711), while RRF waits with TfrRdy low and without a timeout, because it is not
+    /// to be high, as for every first transfer (SPI.cs:1697-1715), while RRF waits with TfrRdy low and without a timeout, because it is not
     /// connected (SbcInterface.cpp:171). No restart of DCS changes that, only a restart of RRF. With polling, the same errors end in a reconnect
     /// </summary>
     /// <param name="text">Input as the fuzz tests print it</param>

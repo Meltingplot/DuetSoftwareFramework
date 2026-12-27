@@ -32,20 +32,20 @@ namespace UnitTests.Startup;
 /// offline only, the third also on the lab printer:
 /// <list type="number">
 /// <item>A code of a client that is still pending was never completed: the stages of the code pipeline stopped reading their queues on ApplicationStopping,
-/// and LinkService.StopAsync cancels the codes of the link into the Executed queue afterwards (LinkService.cs:249, LinkInterface.cs:701-707,
-/// Channel/Processor.cs:1444-1484, CodeProcessor.cs:277-285). The IPC connection waits for the code (SimpleCode.ExecuteAsync awaits it without a token),
+/// and LinkService.StopAsync cancels the codes of the link into the Executed queue afterwards (LinkService.cs:249, LinkInterface.cs:717-723,
+/// Channel/Processor.cs:1504-1544, CodeProcessor.cs:292-300). The IPC connection waits for the code (SimpleCode.ExecuteAsync awaits it without a token),
 /// and the IPC server waits for its connections until ApplicationStopped (IPC/Server.cs:123), which the host signals only after all services have stopped
 /// (Host.cs:272 of Microsoft.Extensions.Hosting).
 /// Fixed: the stages read until the CodeProcessorService stops (PipelineStackItem.cs:63, CodeProcessorService.cs), which the host does after the LinkService,
 /// the IPC server and the JobProcessor, so the codes they cancel are completed. In v3.6 the link was shut down before the token of the pipelines was cancelled
 /// as well (Program.ShutdownAsync there)</item>
-/// <item>After M999 the transfer thread has ended (LinkService.cs:351), so a code that a client sends in the second before DCS stops
-/// (MCodeHandler.cs:1419-1424) waits in the Firmware stage until LinkService.StopAsync cancels it (Channel/Processor.cs:1459-1463), and hung the same way.
+/// <item>After M999 the transfer thread has ended (LinkService.cs:354), so a code that a client sends in the second before DCS stops
+/// (MCodeHandler.cs:1419-1424) waits in the Firmware stage until LinkService.StopAsync cancels it (Channel/Processor.cs:1519-1523), and hung the same way.
 /// This fits "after the boot-time M999", when clients are busy. Fixed with case 1</item>
 /// <item>A transfer that does not complete keeps the transfer thread inside PerformFullTransfer until its token is cancelled (SPI.cs:324). It got
 /// ApplicationStopped, which the host signals only after all services have stopped, so LinkService.StopAsync waited for the stop token (BackgroundService.cs:73
 /// of Microsoft.Extensions.Hosting.Abstractions). This fits "systemctl restart while the SPI link is stuck", once DCS has reported the lost connection.
-/// Fixed: the transfer gets the stop token of the LinkService (LinkService.cs:344, 596), like the loop around it, as before 2cbc04ae and in v3.6
+/// Fixed: the transfer gets the stop token of the LinkService (LinkService.cs:347, 606), like the loop around it, as before 2cbc04ae and in v3.6
 /// (DataTransfer.cs:210 there)</item>
 /// </list>
 /// Each test stops with a limit of <see cref="StopLimit"/> instead of the 30 s of the host. Where DCS stopped in time, it would stop in well under a second
@@ -157,7 +157,7 @@ public class ShutdownHang
 
     /// <summary>
     /// Case 3 with the fake firmware: its transfer is held, and like PerformFullTransfer of the SPI adapter it ends the wait only for the cancellation
-    /// token, which LinkService passes as its stop token (FakeFirmware.cs:566-577, LinkService.cs:597)
+    /// token, which LinkService passes as its stop token (FakeFirmware.cs:566-577, LinkService.cs:607)
     /// </summary>
     [Test]
     public async Task StopsWhileTheLinkIsStuck()
@@ -179,8 +179,8 @@ public class ShutdownHang
     /// <summary>
     /// Case 3 on the SPI adapter of DCS: RRF stops answering after the connection is up, e.g. because it hangs, and DCS has reported the lost connection
     /// before it is stopped. TfrRdy keeps its level, so every wait for the pin ends with its timeout (IInputGpioPin.cs:23-29) and PerformFullTransfer starts
-    /// over until SbcRestartTimeout (60 s, SPI.cs:324-331) or until its token is cancelled. That is the stop token of the LinkService (LinkService.cs:597),
-    /// so the thread ends after the wait that is running when the service stops, at most SbcConnectionTimeout + SbcTransferTimeout (4.5 s, SPI.cs:1741)
+    /// over until SbcRestartTimeout (60 s, SPI.cs:324-331) or until its token is cancelled. That is the stop token of the LinkService (LinkService.cs:607),
+    /// so the thread ends after the wait that is running when the service stops, at most SbcConnectionTimeout + SbcTransferTimeout (4.5 s, SPI.cs:1745)
     /// </summary>
     [Test]
     public async Task LinkServiceStopsWhileRrfDoesNotAnswer()
@@ -205,7 +205,7 @@ public class ShutdownHang
     /// <summary>
     /// Case 3 as seen on the lab printer (2026-11-08): with the link stuck in the activation transfer, DCS logged "Lost connection to Duet" with
     /// "Maximum number of SPI transfer retries exceeded" every 12 ms during the stop, and systemd killed it after 15 s. Here TfrRdy toggles at once, but RRF
-    /// clocks out 0xFF, so every header has a bad format code (SPI.cs:1873-1878) and each full transfer fails after MaxSbcRetries without a wait (SPI.cs:336-339).
+    /// clocks out 0xFF, so every header has a bad format code (SPI.cs:1877-1882) and each full transfer fails after MaxSbcRetries without a wait (SPI.cs:336-339).
     /// PerformFullTransfer starts over at once (SPI.cs:442-477) and sees the stop token at its next round (SPI.cs:324)
     /// </summary>
     [Test]

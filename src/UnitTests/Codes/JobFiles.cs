@@ -108,7 +108,7 @@ public class JobFiles
     [Test]
     public async Task AbortFromJob()
     {
-        // abort terminates the print (wiki, Abort command). JobProcessor reports it as aborted to RRF (JobProcessor.cs:816-820)
+        // abort terminates the print (wiki, Abort command). JobProcessor reports it as aborted to RRF (JobProcessor.cs:817-821)
         await StartAsync();
         WriteJob("job.g", "G1 X1\nabort \"stop\"\nG1 X2\n");
         Assert.That(await Host.ExecuteAsync("M32 \"job.g\""), Is.EqualTo("\n"));
@@ -219,7 +219,7 @@ public class JobFiles
     }
 
     /// <summary>
-    /// Pause the job like LinkService.HandlePrintPaused does when RRF reports a pause (LinkService.cs:887-905).
+    /// Pause the job like LinkService.HandlePrintPaused does when RRF reports a pause (LinkService.cs:890-908).
     /// The fake firmware does not pause prints itself (FakeFirmware.ReadPrintPaused)
     /// </summary>
     private void Pause(long? filePosition, PrintPausedReason reason)
@@ -255,7 +255,7 @@ public class JobFiles
         Assert.That(WaitUntilExecuted("G4 P1"), Is.True);
 
         // RRF reports the position of the next code to execute. A pause requested by a code of the job comes without one,
-        // then JobProcessor resumes after the last code it executed (LinkService.cs:902-904, JobProcessor.cs:665-670)
+        // then JobProcessor resumes after the last code it executed (LinkService.cs:905-907, JobProcessor.cs:665-670)
         long afterDwell = content.IndexOf("G1 X2", StringComparison.Ordinal);
         Pause(withPosition ? afterDwell : null, withPosition ? PrintPausedReason.User : PrintPausedReason.GCode);
         release.Set();
@@ -274,7 +274,7 @@ public class JobFiles
     [Test]
     public async Task ResumeWhileDraining()
     {
-        // A resume that arrives before the job task has reached the pause must not be lost (JobProcessor.cs:241-245, 659-664, 953-957)
+        // A resume that arrives before the job task has reached the pause must not be lost (JobProcessor.cs:241-245, 659-664, 1002-1006)
         await StartAsync(bufferedPrintCodes: 1);
         using ManualResetEventSlim release = new();
         Host.Firmware.OnCode("G4", _ => release.IsSet ? FakeReply.Ok() : FakeReply.NotFinished);
@@ -313,7 +313,7 @@ public class JobFiles
         Host.Firmware.ObjectModel.AutoStatus = false;
         Host.Firmware.ObjectModel.Set("state.status", "paused");
 
-        // M0 cancels a paused print, which is then reported as cancelled and not aborted (MCodeHandler.cs:87-118, JobProcessor.cs:811-815, 970-985)
+        // M0 cancels a paused print, which is then reported as cancelled and not aborted (MCodeHandler.cs:87-118, JobProcessor.cs:812-816, 1019-1034)
         Assert.That(await Host.ExecuteAsync("M0"), Is.EqualTo("\n"));
         await WaitForJobEndAsync();
         Assert.That(JobCodes(), Is.EqualTo(new[] { "G1 X1", "G4 P1" }));
@@ -348,7 +348,7 @@ public class JobFiles
     [Test]
     public async Task SelectFileFromJob()
     {
-        // A job may start another file with M32, which JobProcessor starts when the first one has ended (JobProcessor.cs:344-355, 879-893)
+        // A job may start another file with M32, which JobProcessor starts when the first one has ended (JobProcessor.cs:344-355, 916-932)
         await StartAsync();
         WriteJob("second.g", "G1 Y1\n");
         WriteJob("job.g", "G1 X1\nM32 \"second.g\"\nG1 X2\n");
@@ -386,7 +386,7 @@ public class JobFiles
         string content = "G1 X1\nM106 S1\nG1 X2\n" + new string(';', 64) + "\n";
         string path = WriteJob("job.g", content);
 
-        // The simulated time is taken from job.lastDuration once the firmware reports it (JobProcessor.cs:842-875)
+        // The simulated time is taken from job.lastDuration once the firmware reports it (JobProcessor.cs:843-912)
         Host.Firmware.ObjectModel.Set("job.lastDuration", 42);
         Assert.That(await Host.ExecuteAsync($"M37 P\"job.g\"{(updateSimulatedTime ? string.Empty : " F0")}"), Is.EqualTo("\n"));
         await WaitForJobEndAsync();

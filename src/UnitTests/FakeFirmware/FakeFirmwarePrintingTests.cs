@@ -254,7 +254,7 @@ public class FakeFirmwarePrintingTests
 
     /// <summary>
     /// M226 in the job file pauses synchronously with reason gcode at the position of the M226 (GCodes2.cpp:1331-1361, GCodes.cpp:1179-1238). DSF ignores
-    /// that position for this reason (LinkService.cs:1041-1044), so the job goes on after the M226. M226 P0 skips pause.g (pausing2, GCodes2.cpp:1351-1356).
+    /// that position for this reason (LinkService.cs:1044-1047), so the job goes on after the M226. M226 P0 skips pause.g (pausing2, GCodes2.cpp:1351-1356).
     /// M25 in the job file does the same since upstream 98f07e791 (GCodes2.cpp:1383-1390 at RRF 2943dcaab). With reason user, as before, DSF went back to
     /// the M25 and sent it again, so the print paused again after every resume
     /// </summary>
@@ -583,7 +583,7 @@ public class FakeFirmwarePrintingTests
     /// <summary>
     /// M0 from HTTP cancels a paused print: "Cancelled printing file", cancel.g on HTTP while the status is cancelling, and the M0 gets its reply once
     /// cancel.g has ended (GCodes2.cpp:835-858, GCodes.cpp:5105-5111, :5122-5125, GCodes4.cpp:755-760, RepRap.cpp:1979-1980 with GCodes::IsCancellingPrint).
-    /// DSF cancels the job (MCodeHandler.cs:106-163, JobProcessor.cs:1154-1176)
+    /// DSF cancels the job (MCodeHandler.cs:106-163, JobProcessor.cs:1203-1225)
     /// </summary>
     [Test]
     public async Task M0FromHttpCancelsAPausedPrint()
@@ -755,8 +755,8 @@ public class FakeFirmwarePrintingTests
     /// <summary>
     /// M0, M1 or M2 at standstill in a macro of the job (here start.g before the first job code, like the refusals of CHX start.g) is a binary code as
     /// well, so it runs stop.g as its macro (GCodes.cpp:5118, SbcInterface.cpp:2386-2389, BinaryParser.cpp:184). DSF refuses only a system macro while
-    /// File runs a macro (Processor.cs:1671-1675), so it runs stop.g on top of start.g. Once the stop code has its reply, the M99 after it ends start.g
-    /// with an abort request (GCodes.cpp:3894-3918, LinkService.cs:985-1011), the code after the M99 and the job code never run, and DSF finishes the job.
+    /// File runs a macro (Processor.cs:1733-1737), so it runs stop.g on top of start.g. Once the stop code has its reply, the M99 after it ends start.g
+    /// with an abort request (GCodes.cpp:3894-3918, LinkService.cs:988-1014), the code after the M99 and the job code never run, and DSF finishes the job.
     /// The lab printer ran this sequence with the refusal of start.g:56-60 in 6 of 6 runs on 2026-11-30 (JP1 in design/open-findings.md)
     /// </summary>
     [TestCase("M0")]

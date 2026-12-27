@@ -17,7 +17,7 @@ namespace UnitTests.Codes;
 /// <summary>
 /// The information about a selected job file that DSF sends to RRF with SetPrintFileInfo. JobProcessor.SelectFileAsync parses the file
 /// (JobProcessor.cs:325), ApplyFileSelectionAsync copies the information into the object model and asks the link task to send it
-/// (JobProcessor.cs:373-380, LinkInterface.SetPrintFileInfo), and the link task writes it into its next transfer (LinkService.cs:404-411)
+/// (JobProcessor.cs:373-380, LinkInterface.SetPrintFileInfo), and the link task writes it into its next transfer (LinkService.cs:407-414)
 /// </summary>
 [TestFixture]
 public class PrintFileInfo
