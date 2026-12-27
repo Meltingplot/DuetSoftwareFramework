@@ -15,16 +15,28 @@ namespace UnitTests.FakeFirmware;
 /// <param name="match">Whether a code is held, checked until the release</param>
 /// <param name="held">Completed when the first code is held</param>
 /// <param name="release">Task that releases the held codes</param>
-internal sealed class HoldingCodeHandler(ICodeHandler handler, Func<Code, bool> match, TaskCompletionSource held, Task release) : ICodeHandler
+/// <param name="afterHandler">Whether the code is held after the handler of DCS has processed it instead of before</param>
+internal sealed class HoldingCodeHandler(ICodeHandler handler, Func<Code, bool> match, TaskCompletionSource held, Task release, bool afterHandler = false) : ICodeHandler
 {
     public async ValueTask<Message?> ProcessAsync(Code code, CancellationToken cancellationToken)
+    {
+        if (afterHandler)
+        {
+            Message? result = await handler.ProcessAsync(code, cancellationToken);
+            await HoldAsync(code, cancellationToken);
+            return result;
+        }
+        await HoldAsync(code, cancellationToken);
+        return await handler.ProcessAsync(code, cancellationToken);
+    }
+
+    private async Task HoldAsync(Code code, CancellationToken cancellationToken)
     {
         if (!release.IsCompleted && match(code))
         {
             held.TrySetResult();
             await release.WaitAsync(cancellationToken);
         }
-        return await handler.ProcessAsync(code, cancellationToken);
     }
 
     public ValueTask CodeExecutedAsync(Code code, CancellationToken cancellationToken) => handler.CodeExecutedAsync(code, cancellationToken);
