@@ -88,7 +88,8 @@ public interface ILinkAdapter
     /// </summary>
     /// <param name="channel">Code channel where all files are supposed to be aborted</param>
     /// <param name="abortAll">Whether all files are supposed to be aborted</param>
-    void ReadAbortFile(out CodeChannel channel, out bool abortAll);
+    /// <param name="jobCancelled">Whether the files are aborted because the user has cancelled the job</param>
+    void ReadAbortFile(out CodeChannel channel, out bool abortAll, out bool jobCancelled);
 
     /// <summary>
     /// Read the content of a <see cref="PrintPausedHeader"/> packet

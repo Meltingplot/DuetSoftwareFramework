@@ -1199,8 +1199,8 @@ public class JobProcessor : BackgroundService, IAsyncDiagnostics
     /// Cancel the current print (e.g. when M0/M1 is called)
     /// </summary>
     /// <param name="stoppedByCode">Whether M0/M1/M2 is stopping the print, which RRF has already acted on</param>
-    /// <param name="cancelledWhileHeld">Whether the user cancelled a job that a feed hold had stopped, which counts as a cancellation like one from the paused state</param>
-    public void Cancel(bool stoppedByCode = false, bool cancelledWhileHeld = false)
+    /// <param name="cancelledByUser">Whether RRF has reported that the user cancelled a paused job or one that a feed hold had stopped</param>
+    public void Cancel(bool stoppedByCode = false, bool cancelledByUser = false)
     {
         if (IsFileSelected)
         {
@@ -1211,7 +1211,7 @@ public class JobProcessor : BackgroundService, IAsyncDiagnostics
             _file!.Close();
             _file2?.Close();
 
-            IsCancelled = IsPaused || cancelledWhileHeld;
+            IsCancelled = IsPaused || cancelledByUser;
             IsStoppedByCode = stoppedByCode;
             if (_pendingFile is not null)
             {

@@ -851,6 +851,21 @@ went out as an incomplete one.
 
 The stress mix contains no emergency stop. The figures say nothing about real hardware.
 
+### 10.10 Decision of 2026-12-27 (Tim): codes in RRF are cancelled at once when DSF aborts a channel
+
+Upstream DSF 7ad51f2c5 keeps the codes it has sent when it aborts a channel, waits until RRF has accepted InvalidateChannel, and completes them with
+the replies that still arrive. The fork took its `WaitForConfirmation` in sync #340, but only for an RRF that does not tag its packets.
+
+**Decision:** with an RRF that tags, DSF goes on cancelling the sent codes as soon as InvalidateChannel is written
+(`DCS/Link/Channel/Processor.cs:1152-1156`).
+
+- **Reason:** a late reply carries the epoch of its code and cannot complete a newer one (CE-14), and RRF never refuses InvalidateChannel (CE-7), so
+  there is no confirmation to wait for.
+- **Accepted effect:** a code that RRF has still executed is reported as cancelled, and its reply is shown as a separate message. "Cancelled" does not
+  mean "not executed".
+- **Scope:** only aborts that start a new epoch. M0 for a job stopped by a feed hold does not start one, see K34 in `design/open-findings.md`.
+- **At the next upstream sync:** keep this divergence.
+
 ## 11. Review of the v8 plan (2026-11-09)
 
 Three reviews of draft 4 were made on 2026-11-09: by an embedded link owner, by a DSF architect and by a

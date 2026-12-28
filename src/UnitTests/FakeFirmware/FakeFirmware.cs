@@ -1607,7 +1607,7 @@ public sealed partial class FakeFirmware : ILinkAdapter
 
                     bool abortAll = gb.IsAbortAllRequested;
                     ushort abortTag = ChannelTag(gb);
-                    WritePacket(new FakePacket { Request = FirmwareRequest.AbortFile, Channel = gb.Channel, AbortAll = abortAll, Tag = abortTag });
+                    WritePacket(new FakePacket { Request = FirmwareRequest.AbortFile, Channel = gb.Channel, AbortAll = abortAll, JobCancelled = gb.IsJobCancelled, Tag = abortTag });
                     if (abortAll && FakeTag.IsTagged(abortTag))
                     {
                         // A tagged abort of all files closes the gate until DSF answers it with InvalidateChannel(e+1) (CE-24)
@@ -2365,11 +2365,12 @@ public sealed partial class FakeFirmware : ILinkAdapter
     }
 
     /// <inheritdoc />
-    public void ReadAbortFile(out CodeChannel channel, out bool abortAll)
+    public void ReadAbortFile(out CodeChannel channel, out bool abortAll, out bool jobCancelled)
     {
         FakePacket packet = CurrentPacket(FirmwareRequest.AbortFile);
         channel = packet.Channel;
         abortAll = packet.AbortAll;
+        jobCancelled = packet.JobCancelled;
     }
 
     /// <inheritdoc />

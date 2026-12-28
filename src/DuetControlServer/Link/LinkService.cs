@@ -988,7 +988,7 @@ public sealed class LinkService(
     /// </summary>
     private void HandleAbortFileRequest(ushort tag)
     {
-        linkAdapter.ReadAbortFile(out CodeChannel channel, out bool abortAll);
+        linkAdapter.ReadAbortFile(out CodeChannel channel, out bool abortAll, out bool jobCancelled);
         if (channel != CodeChannel.Daemon)
         {
             logger.LogInformation("Received file abort request on channel {Channel} for {FileType}", channel, abortAll ? "all files" : "the last file");
@@ -1004,7 +1004,7 @@ public sealed class LinkService(
             {
                 if (!channels[channel].IsStale(tag, Request.AbortFile))
                 {
-                    channels[channel].FilesAborted(abortAll, ChannelEpoch.IsTagged(tag));
+                    channels[channel].FilesAborted(abortAll, ChannelEpoch.IsTagged(tag), jobCancelled);
                 }
             }
         }

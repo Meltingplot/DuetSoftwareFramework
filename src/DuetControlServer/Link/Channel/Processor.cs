@@ -824,7 +824,8 @@ public sealed class Processor
     /// </summary>
     /// <param name="abortAll">Whether to abort all files</param>
     /// <param name="tagged">Whether RRF tagged the request, which it does once it knows the epoch of the channel</param>
-    public void FilesAborted(bool abortAll, bool tagged)
+    /// <param name="jobCancelled">Whether RRF has aborted the files because the user has cancelled the job</param>
+    public void FilesAborted(bool abortAll, bool tagged, bool jobCancelled)
     {
         bool macroAborted = false;
 
@@ -908,13 +909,21 @@ public sealed class Processor
 
         if (abortAll)
         {
-            // Mark the job aborted before its codes are cancelled: cancelling them wakes the job task, which would otherwise
+            // Mark the job cancelled or aborted before its codes are cancelled: cancelling them wakes the job task, which would otherwise
             // see the file end with neither flag set and report a finished job
             if (Channel is CodeChannel.File or CodeChannel.File2)
             {
                 using (_jobProcessor.Lock())
                 {
-                    _jobProcessor.Abort();
+                    if (jobCancelled)
+                    {
+                        // RRF has stopped the print and runs cancel.g or stop.g. Unlike an abort, this must not be reported back to RRF
+                        _jobProcessor.Cancel(true, true);
+                    }
+                    else
+                    {
+                        _jobProcessor.Abort();
+                    }
                 }
             }
 

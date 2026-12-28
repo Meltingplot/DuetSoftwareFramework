@@ -546,7 +546,7 @@ public class FakeFirmwarePrintingTests
     /// <summary>
     /// M0 from another channel cancels a paused print: RRF stops it as cancelled without deleting resurrect.g, runs cancel.g if it exists and otherwise
     /// stop.g on the channel of the M0, and replies once the cancelling state has ended (GCodes2.cpp:835-863, GCodes.cpp:4966-4969, :5109-5126,
-    /// GCodes4.cpp:755-760). DSF cancels the job before it sends the M0 (MCodeHandler.cs:106-163)
+    /// GCodes4.cpp:755-760). DSF ends the job when RRF reports the cancellation (Processor.FilesAborted)
     /// </summary>
     [TestCase("M0", false)]
     [TestCase("M1", false)]
@@ -573,6 +573,7 @@ public class FakeFirmwarePrintingTests
         Assert.That(ExecutedCodes(CodeChannel.HTTP), Has.Member(withCancelMacro ? "M118 S\"cancel\"" : "M118 S\"stop\""));
         Assert.That(SentPackets(Request.Message).Select(packet => packet.Text), Has.Some.Match(@"^Cancelled printing file 0:/gcodes/job\.g"));
         Assert.That(SentPackets(Request.DeleteFileOrDirectory), Is.Empty, "RRF deleted resurrect.g for a cancelled print");
+        Assert.That(Firmware.GetReceivedRequests().Any(request => request.Request == DuetControlServer.Link.Protocol.SbcRequests.Request.PrintStopped), Is.False);
         Assert.That(await WaitForAsync(() => !Jobs.IsFileSelected), Is.True, "DSF did not end the cancelled job");
         Assert.That(ExecutedCodes(CodeChannel.File), Is.EqualTo(new[] { "G1 X1", "G4 P10" }));
         Assert.That(Host.Model.Job.LastFileCancelled, Is.True);
@@ -583,7 +584,7 @@ public class FakeFirmwarePrintingTests
     /// <summary>
     /// M0 from HTTP cancels a paused print: "Cancelled printing file", cancel.g on HTTP while the status is cancelling, and the M0 gets its reply once
     /// cancel.g has ended (GCodes2.cpp:835-858, GCodes.cpp:5105-5111, :5122-5125, GCodes4.cpp:755-760, RepRap.cpp:1979-1980 with GCodes::IsCancellingPrint).
-    /// DSF cancels the job (MCodeHandler.cs:106-163, JobProcessor.cs:1203-1225)
+    /// DSF ends the job when RRF reports the cancellation (Processor.FilesAborted)
     /// </summary>
     [Test]
     public async Task M0FromHttpCancelsAPausedPrint()
@@ -621,8 +622,7 @@ public class FakeFirmwarePrintingTests
 
     /// <summary>
     /// M0 from HTTP cancels a print that a feed hold has stopped (RRF fork 3.7.1, wiki Gcodes.md "M0 in RepRapFirmware 3.5 and later"): the hold ends, the
-    /// job channels drop what they have read and the print counts as paused while it is cancelled (GCodes2.cpp:835-843, GCodes3.cpp:1393-1431). DSF
-    /// invalidates the job channels first because a feed hold has not resolved them (MCodeHandler.cs:111-129)
+    /// job channels drop what they have read and DSF ends the job when RRF reports the cancellation (GCodes::DiscardJobReadAhead, Processor.FilesAborted)
     /// </summary>
     [Test]
     public async Task M0FromHttpCancelsAHeldPrint()
@@ -648,17 +648,32 @@ public class FakeFirmwarePrintingTests
     }
 
     /// <summary>
-    /// M0 from another channel without a paused print is refused (GCodes2.cpp:865-869). With a running print DSF refuses it before RRF (MCodeHandler.cs:128-138),
-    /// so this needs no print
+    /// M0 from another channel without a paused print is refused (GCodes2.cpp:865-869), and a running print goes on in RRF and DSF
     /// </summary>
-    [Test]
-    public async Task M0WithoutAPausedPrintIsRefused()
+    [TestCase(false), TestCase(true)]
+    public async Task M0WithoutAPausedPrintIsRefused(bool printing)
     {
         await StartAsync();
+        if (printing)
+        {
+            HoldCode("G4");
+            await StartJobAsync("G4 P10\nG1 X2\n");
+            Assert.That(WaitForExecuted(CodeChannel.File, "G4 P10"), Is.True);
+        }
         Assert.That(await Host.ExecuteAsync("M0"), Is.EqualTo("Error: M0: Pause the print before attempting to cancel it\n"));
         Assert.That(MacroRequests(CodeChannel.HTTP), Is.Empty);
+        if (printing)
+        {
+            Assert.That(Jobs.IsFileSelected && Firmware.IsPrinting, Is.True, "The refused M0 ended the print");
+            Release();
+            Assert.That(WaitForExecuted(CodeChannel.File, "G1 X2"), Is.True, "The print did not go on after the refused M0");
+            await Invariants.AssertEndAsync("job.g");
+        }
+        else
+        {
+            await Invariants.AssertEndAsync();
+        }
         Assert.That(Firmware.GetUnemulated(), Is.Empty);
-        await Invariants.AssertEndAsync();
     }
 
     /// <summary>

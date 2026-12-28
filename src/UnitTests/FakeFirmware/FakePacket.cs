@@ -61,6 +61,11 @@ public sealed class FakePacket
     public bool AbortAll { get; init; }
 
     /// <summary>
+    /// Whether the files are aborted because the user has cancelled the job (AbortFile)
+    /// </summary>
+    public bool JobCancelled { get; init; }
+
+    /// <summary>
     /// Free code buffer space (CodeBufferUpdate)
     /// </summary>
     public ushort BufferSpace { get; init; }
@@ -115,7 +120,7 @@ public sealed class FakePacket
     {
         Request.Message => $"#{Transfer} Message [{MessageType}] '{Text}'" + ((RelatedCode is not null) ? $" for {RelatedCode}" : string.Empty),
         Request.ExecuteMacro => $"#{Transfer} ExecuteMacro {Channel} '{Text}' fromCode={IsFromCode}",
-        Request.AbortFile => $"#{Transfer} AbortFile {Channel} abortAll={AbortAll}",
+        Request.AbortFile => $"#{Transfer} AbortFile {Channel} abortAll={AbortAll} jobCancelled={JobCancelled}",
         Request.CodeBufferUpdate => $"#{Transfer} CodeBufferUpdate {BufferSpace}",
         Request.EvaluationResult or Request.VariableResult => $"#{Transfer} {Request} {Channel} {Text} = {Value}",
         Request.ObjectModel => $"#{Transfer} ObjectModel {Text}",

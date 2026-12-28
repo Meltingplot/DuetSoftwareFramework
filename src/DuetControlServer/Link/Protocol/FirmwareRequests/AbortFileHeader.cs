@@ -17,4 +17,9 @@ public struct AbortFileHeader
     /// Indicates if all pending files are supposed to be aborted
     /// </summary>
     public byte AbortAll;
+
+    /// <summary>
+    /// Indicates if the files are aborted because the user has cancelled the job. RepRapFirmware of Duet3D sends 0 here
+    /// </summary>
+    public byte JobCancelled;
 }

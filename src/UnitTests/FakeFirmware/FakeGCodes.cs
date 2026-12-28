@@ -146,6 +146,11 @@ internal sealed partial class FakeGCodes(FakeFirmware firmware)
                     ms.State = FakeMachineState.MachineStateKind.ToolChangeComplete;
                     break;
 
+                case FakeMachineState.MachineStateKind.StartingCancel:
+                case FakeMachineState.MachineStateKind.Cancelling:
+                    Pause = FakePauseState.NotPaused;
+                    break;
+
                 case FakeMachineState.MachineStateKind.ProcessingEvent:
                 case FakeMachineState.MachineStateKind.FinishedProcessingEvent:
                     // GCodes4.cpp:2082-2085 at RRF 00da63feb

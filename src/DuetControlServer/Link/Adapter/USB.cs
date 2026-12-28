@@ -528,9 +528,10 @@ public class USB : IDiagnostics, ILinkAdapter
     /// </summary>
     /// <param name="channel">Code channel where all files are supposed to be aborted</param>
     /// <param name="abortAll">Whether all files are supposed to be aborted</param>
-    public void ReadAbortFile(out CodeChannel channel, out bool abortAll)
+    /// <param name="jobCancelled">Whether the files are aborted because the user has cancelled the job</param>
+    public void ReadAbortFile(out CodeChannel channel, out bool abortAll, out bool jobCancelled)
     {
-        Protocol.Reader.ReadAbortFile(_packetData.Span, out channel, out abortAll);
+        Protocol.Reader.ReadAbortFile(_packetData.Span, out channel, out abortAll, out jobCancelled);
     }
 
     /// <summary>

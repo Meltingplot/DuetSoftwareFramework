@@ -108,48 +108,16 @@ public class MCodeHandler(
             case 2:
                 if (await codeProcessor.FlushAsync(code, syncFileStreams: true, cancellationToken: cancellationToken))
                 {
-                    // Attempt to cancel the print from any channel other than File2. M0/M1/M2 of the job file itself stops the print when RRF executes it,
-                    // and the job follows then (see CodeExecutedAsync), because a pause before that drops the code, which the job file sends again after the resume
-                    if (code.Channel != CodeChannel.File2 && !IsFromJobFile(code))
+                    // M0/M1/M2 of the job file itself stops the print when RRF executes it, and the job follows then (see CodeExecutedAsync), because a pause
+                    // before that drops the code, which the job file sends again after the resume. From elsewhere it is only permitted while the job is paused
+                    // or a feed hold has stopped it. Only RRF knows that for sure when it gets the code, so it decides, and the job ends when RRF reports the
+                    // cancellation (see Processor.FilesAborted)
+                    if (code.Channel == CodeChannel.File && !IsFromJobFile(code))
                     {
-                        bool fileSelected, jobPaused, jobRunning;
+                        // Invalidate the print file and make sure no more codes are read from it
                         using (await jobProcessor.LockAsync(cancellationToken))
                         {
-                            fileSelected = jobProcessor.IsFileSelected;
-                            jobPaused = jobProcessor.IsPaused;
-                            jobRunning = jobProcessor.IsJobRunning;
-                        }
-
-                        if (fileSelected)
-                        {
-                            // M0/M1/M2 is permitted from inside a job file, but only permitted from elsewhere if the job is already paused or a feed hold
-                            // has stopped it. Like RRF, a feed hold only counts while the job is running, not when the file is merely selected.
-                            // A paused job must still be paused in RRF, which resumes the print before DSF resumes the job after M24
-                            bool cancelledWhileHeld = false;
-                            if (!code.IsFromFileChannel)
-                            {
-                                await model.WaitForFullUpdateAsync(cancellationToken);
-                                using (await model.AccessReadOnlyAsync(cancellationToken))
-                                {
-                                    if ((model.State.Status != MachineStatus.Held || !jobRunning) && !(jobPaused && model.State.Status == MachineStatus.Paused))
-                                    {
-                                        return new Message(MessageType.Error, "Pause the print before attempting to cancel it");
-                                    }
-                                }
-
-                                if (!jobPaused)
-                                {
-                                    // A pause has already resolved what the job channels had in flight, a feed hold has not
-                                    await linkInterface.InvalidateJobChannelsAsync(cancellationToken);
-                                    cancelledWhileHeld = true;
-                                }
-                            }
-
-                            // Invalidate the print file and make sure no more codes are read from it
-                            using (await jobProcessor.LockAsync(cancellationToken))
-                            {
-                                jobProcessor.Cancel(true, cancelledWhileHeld);
-                            }
+                            jobProcessor.Cancel(true);
                         }
                     }
 
@@ -1663,8 +1631,12 @@ public class MCodeHandler(
                         jobProcessor.Cancel(true);
                     }
 
-                    // Start sending file instructions to RepRapFirmware or finish the cancellation process
-                    jobProcessor.Resume();
+                    // Start sending file instructions to RepRapFirmware or finish the cancellation process. A code that cancels the job from elsewhere may
+                    // complete before RRF reports the cancellation, and the paused job must not go on until then
+                    if (code.MajorNumber is not (0 or 1) || code.IsFromFileChannel)
+                    {
+                        jobProcessor.Resume();
+                    }
                 }
                 break;
 
