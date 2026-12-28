@@ -111,6 +111,11 @@ internal sealed class FakeGCodeBuffer(CodeChannel channel)
     public bool IsAbortAllRequested { get; private set; }
 
     /// <summary>
+    /// Whether all files have been aborted because the user has cancelled the job (GCodeBuffer::jobCancelled)
+    /// </summary>
+    public bool IsJobCancelled { get; private set; }
+
+    /// <summary>
     /// Whether DSF has yet to be told about a blocking message box (WaitForAcknowledgement)
     /// </summary>
     public bool IsMessagePromptPending { get; private set; }
@@ -249,7 +254,7 @@ internal sealed class FakeGCodeBuffer(CodeChannel channel)
     /// <summary>
     /// Called when DSF has been told about the aborted files
     /// </summary>
-    public void FileAbortSent() => IsAbortRequested = IsAbortAllRequested = false;
+    public void FileAbortSent() => IsAbortRequested = IsAbortAllRequested = IsJobCancelled = false;
 
     /// <summary>
     /// Called when DSF has been told about the blocking message box
@@ -627,7 +632,8 @@ internal sealed class FakeGCodeBuffer(CodeChannel channel)
     /// <param name="clearsJustStartedMacro">Whether the RRF of the model clears macroJustStarted here: a macro that has just been started and has had
     /// no code yet is closed as well, so the next reply of the code below it is no push message (RRF 67e3c69f0, GCodeBuffer.cpp:1198). Firmware without
     /// that fix leaves the flag set</param>
-    public void AbortFile(bool abortAll, bool clearsJustStartedMacro)
+    /// <param name="jobCancelled">Whether the user has cancelled the job</param>
+    public void AbortFile(bool abortAll, bool clearsJustStartedMacro, bool jobCancelled = false)
     {
         if (MachineState.DoingFile)
         {
@@ -642,6 +648,7 @@ internal sealed class FakeGCodeBuffer(CodeChannel channel)
 
             IsAbortRequested = true;
             IsAbortAllRequested = abortAll;
+            IsJobCancelled = jobCancelled;
             if (clearsJustStartedMacro)
             {
                 HasJustStartedMacro = false;
@@ -801,7 +808,7 @@ internal sealed class FakeGCodeBuffer(CodeChannel channel)
         LastResult = CodeResult.Ok;
         M291Result = null;
         IsWaitingForMacro = HasJustStartedMacro = MacroFileError = IsMacroEmpty = IsMacroFileClosed = false;
-        IsAbortRequested = IsAbortAllRequested = IsMessagePromptPending = IsMessageAcknowledged = IsInvalidated = IsInvalidationPending = IsCodeReplySurplus = false;
+        IsAbortRequested = IsAbortAllRequested = IsJobCancelled = IsMessagePromptPending = IsMessageAcknowledged = IsInvalidated = IsInvalidationPending = IsCodeReplySurplus = false;
         IsAbortRecorded = IsConnectionEndRecorded = false;
         ResetChannelEpoch(false);
         RequestedMacroFile = null;

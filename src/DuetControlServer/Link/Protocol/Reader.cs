@@ -139,12 +139,14 @@ public static class Reader
     /// <param name="from">Origin</param>
     /// <param name="channel">Code channel running the file</param>
     /// <param name="abortAll">Whether all files are supposed to be aborted</param>
+    /// <param name="jobCancelled">Whether the files are aborted because the user has cancelled the job</param>
     /// <returns>Number of bytes read</returns>
-    public static int ReadAbortFile(ReadOnlySpan<byte> from, out CodeChannel channel, out bool abortAll)
+    public static int ReadAbortFile(ReadOnlySpan<byte> from, out CodeChannel channel, out bool abortAll, out bool jobCancelled)
     {
         AbortFileHeader header = MemoryMarshal.Read<AbortFileHeader>(from);
         channel = (CodeChannel)header.Channel;
         abortAll = header.AbortAll != 0;
+        jobCancelled = header.JobCancelled != 0;
         return Marshal.SizeOf<AbortFileHeader>();
     }
 

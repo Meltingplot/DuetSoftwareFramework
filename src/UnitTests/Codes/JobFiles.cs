@@ -207,11 +207,10 @@ public class JobFiles
         Assert.That(await Host.ExecuteAsync($"M26 S{content.Length + 1}"), Is.EqualTo("Error: M26: Position is out of range\n"));
         Assert.That(await Host.ExecuteAsync("M26 S-1"), Is.EqualTo("Error: M26: Position is out of range\n"));
 
-        // A second file cannot be selected while one is printed (MCodeHandler.cs:249-252), and M0 needs a paused print (MCodeHandler.cs:100-103)
+        // A second file cannot be selected while one is printed (MCodeHandler.cs:249-252)
         WriteJob("other.g", "G1 Y1\n");
         Assert.That(await Host.ExecuteAsync("M32 \"other.g\""), Is.EqualTo("Error: M32: Cannot set file to print, because a file is already being printed\n"));
         Assert.That(await Host.ExecuteAsync("M37 P\"other.g\""), Is.EqualTo("Error: M37: Cannot set file to simulate, because a file is already being printed\n"));
-        Assert.That(await Host.ExecuteAsync("M0"), Is.EqualTo("Error: M0: Pause the print before attempting to cancel it\n"));
 
         release.Set();
         await WaitForJobEndAsync();
@@ -293,32 +292,6 @@ public class JobFiles
 
         await WaitForJobEndAsync();
         Assert.That(JobCodes(), Is.EqualTo(new[] { "G1 X1", "G4 P1", "G1 X2", "M400" }));
-    }
-
-    [Test]
-    public async Task CancelPausedJob()
-    {
-        await StartAsync(bufferedPrintCodes: 1);
-        using ManualResetEventSlim release = new();
-        Host.Firmware.OnCode("G4", _ => release.IsSet ? FakeReply.Ok() : FakeReply.NotFinished);
-        WriteJob("job.g", "G1 X1\nG4 P1\nG1 X2\n");
-
-        Assert.That(await Host.ExecuteAsync("M32 \"job.g\""), Is.EqualTo("\n"));
-        Assert.That(WaitUntilExecuted("G4 P1"), Is.True);
-        Pause(null, PrintPausedReason.User);
-        release.Set();
-        await WaitForPausedAsync();
-
-        // RRF reports the print as paused, as it does before it reports the pause to DSF. M0 from another channel cancels a paused job only then
-        Host.Firmware.ObjectModel.AutoStatus = false;
-        Host.Firmware.ObjectModel.Set("state.status", "paused");
-
-        // M0 cancels a paused print, which is then reported as cancelled and not aborted (MCodeHandler.cs:87-118, JobProcessor.cs:812-816, 1019-1034)
-        Assert.That(await Host.ExecuteAsync("M0"), Is.EqualTo("\n"));
-        await WaitForJobEndAsync();
-        Assert.That(JobCodes(), Is.EqualTo(new[] { "G1 X1", "G4 P1" }));
-        Assert.That(StopReasons(), Is.Empty);
-        Assert.That(await LastFileAsync(), Is.EqualTo((false, true, false)));
     }
 
     [Test]

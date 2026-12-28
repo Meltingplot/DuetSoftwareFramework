@@ -216,7 +216,7 @@ public class EmergencyStopEpoch
         Hold(host);
         using (Dsf(host, CodeChannel.HTTP).Lock())
         {
-            Dsf(host, CodeChannel.HTTP).FilesAborted(true, true);
+            Dsf(host, CodeChannel.HTTP).FilesAborted(true, true, false);
             Assert.That(Dsf(host, CodeChannel.HTTP).IsAbortUnsent, Is.True);
         }
         Task stop = RequestStop(host);

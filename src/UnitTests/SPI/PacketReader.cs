@@ -141,12 +141,23 @@ public class PacketReader
     {
         Span<byte> blob = GetBlob("abortFile.bin");
 
-        int bytesRead = Reader.ReadAbortFile(blob, out CodeChannel channel, out bool abortAll);
+        int bytesRead = Reader.ReadAbortFile(blob, out CodeChannel channel, out bool abortAll, out bool jobCancelled);
         Assert.That(bytesRead, Is.EqualTo(4));
 
         // Header
         Assert.That(channel, Is.EqualTo(DuetAPI.CodeChannel.File));
         Assert.That(abortAll, Is.False);
+        Assert.That(jobCancelled, Is.False);
+    }
+
+    /// <summary>
+    /// RRF closes the files of a job that the user has cancelled: struct AbortFileHeader (SbcMessageFormats.h) with jobCancelled in its third byte
+    /// </summary>
+    [Test]
+    public void AbortFileOfACancelledJob()
+    {
+        Reader.ReadAbortFile([(byte)DuetAPI.CodeChannel.File, 1, 1, 0], out _, out bool abortAll, out bool jobCancelled);
+        Assert.That((abortAll, jobCancelled), Is.EqualTo((true, true)));
     }
 
     [Test]

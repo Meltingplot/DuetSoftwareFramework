@@ -28,7 +28,7 @@ public class PacketReaderFuzz
         ["CodeBufferUpdate"] = (data => Reader.ReadCodeBufferUpdate(data, out _), () => [Blob("codeBufferUpdate.bin")]),
         ["Message"] = (data => Reader.ReadMessage(data, out _, out _), () => [Blob("message.bin"), Blob("emptyMessage.bin")]),
         ["MacroRequest"] = (data => Reader.ReadMacroRequest(data, out _, out _, out _), () => [Blob("macroRequest.bin")]),
-        ["AbortFile"] = (data => Reader.ReadAbortFile(data, out _, out _), () => [Blob("abortFile.bin")]),
+        ["AbortFile"] = (data => Reader.ReadAbortFile(data, out _, out _, out _), () => [Blob("abortFile.bin")]),
         ["LegacyPrintPaused"] = (data => Reader.ReadLegacyPrintPaused(data, out _, out _), () => [Blob("printPaused.bin")]),
         ["PrintPaused"] = (data => Reader.ReadPrintPaused(data, out _, out _, out _), () => [Blob("printPaused.bin"), Packet(new PrintPausedHeader { FilePosition = 1234, FilePosition2 = 5678, PauseReason = 1 })]),
         ["CodeChannel"] = (data => Reader.ReadCodeChannel(data, out _), () => [Blob("codeChannel.bin")]),

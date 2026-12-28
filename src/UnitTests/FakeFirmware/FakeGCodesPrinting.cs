@@ -462,10 +462,10 @@ internal sealed partial class FakeGCodes
     /// </summary>
     private ActResult StopOrCancelPrint(FakeGCodeBuffer gb, FakeCode code)
     {
-        void finishCode() => gb.SetFinished(HandleResult(gb, CodeResult.Ok, string.Empty) == ActResult.Finished);
-
         if (gb.IsFileChannel)
         {
+            void finishCode() => gb.SetFinished(HandleResult(gb, CodeResult.Ok, string.Empty) == ActResult.Finished);
+
             // :819-834: StopPrint with normalCompletion, also from a macro of the print file. It waits for DSF to delete resurrect.g, then the print file
             // channel runs stop.g in its state machine and the code ends without a reply, which the state machine sends once stop.g has ended
             // (GCodes.cpp:5113-5121, GCodes4.cpp:836-857, the end of HandleResult in GCodes2.cpp:5218-5223)
@@ -489,61 +489,29 @@ internal sealed partial class FakeGCodes
         {
             if (FeedHoldActive)
             {
-                // :838-843: DiscardQueuedMotion ends the hold (GCodes3.cpp:1393-1407), DiscardJobReadAhead drops what the job channels have read
+                // DiscardQueuedMotion ends the hold (GCodes3.cpp:1393-1407)
                 FeedHoldActive = false;
-                DiscardJobReadAhead();
-                Pause = FakePauseState.Paused;
             }
-            if (!LockAllMovementSystemsAndWaitForStandstill(gb))
+            else if (!LockAllMovementSystemsAndWaitForStandstill(gb))
             {
                 return ActResult.NotFinished;
             }
 
+            // Everything of the job goes in one step, and DSF is told that it has been cancelled. The macros follow in the startingCancel state
+            DiscardJobReadAhead();
             bool wasSimulating = IsSimulating;
             StopPrint(null, PrintStoppedReason.UserCancelled);
-            if (wasSimulating)
+            if (!wasSimulating)
             {
-                // :848-850: no macros after a simulation
-                return HandleResult(gb, CodeResult.Ok, string.Empty);
+                Pause = FakePauseState.Cancelling;
+                gb.MachineState.State = FakeMachineState.MachineStateKind.StartingCancel;
+                gb.MachineState.StateCode = code;
             }
-
-            // :853-862: cancel.g if it exists, else stop.g. The code ends without a reply, the cancelling state sends it once the macro has ended
-            gb.MachineState.State = FakeMachineState.MachineStateKind.Cancelling;
-            gb.MachineState.StateCode = code;
-            bool? cancelFound = DoFileMacro(gb, "cancel.g", false, SystemHelperMacroCode, [], null, found =>
-            {
-                if (CancelMacroDone(gb, found, finishCode))
-                {
-                    finishCode();
-                }
-            });
-            if (cancelFound is null)
-            {
-                return ActResult.Blocked;
-            }
-            return CancelMacroDone(gb, cancelFound.Value, finishCode) ? HandleResult(gb, CodeResult.Ok, string.Empty) : ActResult.Blocked;
+            return HandleResult(gb, CodeResult.Ok, string.Empty);
         }
 
         // :865-869
         return HandleResult(gb, CodeResult.Error, "Pause the print before attempting to cancel it");
-    }
-
-    /// <summary>
-    /// Rest of the cancel of a print once DSF has answered the request of cancel.g, see GCodes2.cpp:854-862: the print is cancelling while cancel.g runs,
-    /// without cancel.g stop.g runs instead
-    /// </summary>
-    /// <param name="gb">G-code buffer of the code that cancels the print</param>
-    /// <param name="found">Whether cancel.g has been found</param>
-    /// <param name="finishCode">Rest of the code once DSF has answered the request of stop.g</param>
-    /// <returns>Whether the cancel is done, false if it waits for DSF to answer the request of stop.g</returns>
-    private bool CancelMacroDone(FakeGCodeBuffer gb, bool found, Action finishCode)
-    {
-        if (found)
-        {
-            Pause = FakePauseState.Cancelling;
-            return true;
-        }
-        return DoFileMacro(gb, "stop.g", false, SystemHelperMacroCode, [], null, _ => finishCode()) is not null;
     }
 
     /// <summary>
@@ -560,7 +528,7 @@ internal sealed partial class FakeGCodes
 
     /// <summary>
     /// Drop what the print file channels have read beyond the moves that a feed hold held, see GCodes::DiscardJobReadAhead (GCodes3.cpp:1409-1431): the
-    /// macros they run, their current code and, in SBC mode, the codes that DSF has sent for them
+    /// macros they run, their current code and, in SBC mode, the codes that DSF has sent for them. The files are aborted, which tells DSF to end the job
     /// </summary>
     private void DiscardJobReadAhead()
     {
@@ -570,6 +538,7 @@ internal sealed partial class FakeGCodes
             {
                 fgb.PopState(false);
             }
+            fgb.AbortFile(true, AbortFileClearsJustStartedMacro, true);
             fgb.IsInvalidated = true;
             fgb.Init();
             UnlockAll(fgb);
@@ -591,6 +560,11 @@ internal sealed partial class FakeGCodes
         {
             // GCodes2.cpp:1243-1246: the resume request is ignored
             return HandleResult(gb, CodeResult.Ok, string.Empty);
+        }
+        if (Pause == FakePauseState.Cancelling)
+        {
+            // The print has gone already, and DSF may not have known that when it sent the M24
+            return HandleResult(gb, CodeResult.Error, "Cannot print, because no file is selected!");
         }
         if (!DoSync(gb))
         {
@@ -1061,6 +1035,23 @@ internal sealed partial class FakeGCodes
                 StoppedPrint();
                 ms.State = FakeMachineState.MachineStateKind.Normal;
                 EndStateMachineStep(gb, ms, CodeResult.Ok, string.Empty);
+                return true;
+
+            case FakeMachineState.MachineStateKind.StartingCancel:
+                // cancel.g if it exists, else stop.g. Without both RRF switches off the heaters, which are not emulated
+                if (!LockAllMovementSystemsAndWaitForStandstill(gb))
+                {
+                    return false;
+                }
+                ms.State = FakeMachineState.MachineStateKind.Cancelling;
+                RunStateMacro(gb, ms, "cancel.g", SystemHelperMacroCode, found =>
+                {
+                    if (!found)
+                    {
+                        RunStateMacro(gb, ms, "stop.g", SystemHelperMacroCode, _ => (CodeResult.Ok, string.Empty));
+                    }
+                    return (CodeResult.Ok, string.Empty);
+                });
                 return true;
 
             case FakeMachineState.MachineStateKind.Cancelling:
