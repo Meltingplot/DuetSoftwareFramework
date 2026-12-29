@@ -1227,3 +1227,20 @@ Bewertung:
 Entscheidungen Tim, 2026-12-11:
 - SU10: Option A ("A"). Die Plugins lernen, null anzunehmen, und Duet3D bekommt einen Bericht zu dsf-python. DSF bleibt bei upstreams null. Folge, wie in der Option genannt: DSF 3.7.1+mp.1 kommt erst mit einem Image, dessen Plugins null annehmen, und die Release-Prüfung läuft dann neu.
 - Die Labortests werden in einem PR repariert ("fix die Labortests in einem PR").
+
+### 2026-12-29: Upstream-Sync 3.7.1 und K34, Teil ohne Bewegung, bestanden, Stufe 4 offen
+
+Freigabe: Tim, Lauf ohne Bewegung. Auf der Bauplattform lag noch ein Druck, deshalb kein Homing, kein Probing und keine Fahrt. Die Türen blieben zu, die Maschine blieb im Default-Modus.
+
+- **Prüfling:** Image 0.1.0-rc.92, DSF `v3.7-dev` 97bc2cf94 als Side-Load (Version 3.7.1), RRF 31604550c und D3E 3b552f28b als Testbuild `3.7.1+1.mp.1-dev.1` auf allen sieben Platinen (MB6HC sha256 b81bb998, TOOL1LC 3b35ff7e, EXP1HCL b36c0d40, SZP 05c9ea75).
+- **Standardlauf** (10:40 bis 11:08 UTC): 89 bestanden, 19 durchgefallen, 7 übersprungen. 5 von 5 Watchdog-Neustarts nach 12,0 bis 12,1 s erholt. Kein Befund im Journal nach Abschnitt 9.
+  - 14 Fehlschläge: Timeout von 4 s beim Aufbau der HTTP-Sitzung, 12 davon aus einem einzigen Aufbau. Einer: WSL-Fehler (`UtilAcceptVsock`). Der Rechner, auf dem die Suite lief, war stark ausgelastet; dass das die Ursache war, ist nicht belegt.
+  - 4 Fehlschläge: veraltete Erwartungen nach dem Upstream-Sync #340 (Text der Triggermeldung mit `(K2, run macro)`, Text der Ablehnung von Objekt-Arrays, `Z1e39` ist jetzt ein Parserfehler). Die Tests sind angepasst.
+- **Wiederholung** (11:26 bis 11:34 UTC): die 19 Tests und zwei weitere, 21 von 21 bestanden.
+- **K34** (`JobCancel`, neu): 9 von 9 bestanden. Im ersten Durchgang 8 von 9, der Fehlschlag lag am Test, der den Folgejob zu früh für beendet hielt und selbst abbrach. In beiden Durchgängen zusammen kreuzten sich `M0` und `M24` 16-mal: 6-mal kam `M24` zuerst und der Druck lief in DSF und RRF weiter, 10-mal kam `M0` zuerst und der Job war in beiden abgebrochen.
+- **SU10:** QualityAssurance und Vigil liefen mit dem neuen DSF ohne die Python-Fehler vom 2026-12-11.
+- **Self-Test:** Der Autostart-Test wurde übersprungen. `check-dsf.g` erkennt das Fork-DSF am `mp.` in der Version, die dem Side-Load fehlt.
+
+Offen vor einem Release: Homing, Probing und Fahrten (RG-20 bis RG-22), Pause und Fortsetzen mit `pause.g` und `resume.g`, Abbruch aus dem Feed Hold, Testdruck, Plugin-Installation und der Self-Test-Autostart mit einer Release-Version. Dieser Eintrag zählt deshalb nicht als bestandener Release-Smoke (R2).
+
+Zustand danach: Side-Load entfernt, Testdateien gelöscht, Drucker im Leerlauf, Achsen nicht referenziert. Die Testfirmware bleibt bis zum nächsten Neustart des SBC.
