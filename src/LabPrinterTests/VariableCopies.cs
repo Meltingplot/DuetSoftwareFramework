@@ -109,7 +109,7 @@ public class VariableCopies : LabTest
         {
             Assert.That(stored.ValueKind, Is.EqualTo(JsonValueKind.Null),
                 $"global labTestHeaterObjects = heat.heaters was accepted, so a variable holds pointers to the {count.GetInt32()} heater objects");
-            Assert.That(journal, Does.Contain("Cannot assign a value of type 'object' to a variable"), "The journal shows no refusal by RRF");
+            Assert.That(journal, Does.Contain("Cannot assign a value of type 'object' or 'object model array' to an array element"), "The journal shows no refusal by RRF");
             Assert.That(after.ValueKind, Is.EqualTo(JsonValueKind.False), "The line after the refused assignment ran (design/open-findings.md, L7)");
         });
     }

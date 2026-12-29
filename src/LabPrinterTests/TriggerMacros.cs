@@ -184,7 +184,7 @@ public class TriggerMacros : LabTest
         Assert.That(await SendCodeAsync($"M581.1 T{TriggerNumber} P\"{expression}\" R0"), Does.Not.Contain("Error"));
         try
         {
-            string report = $"Trigger {TriggerNumber} fires when expression {{{expression}}} becomes true";
+            string report = $"Trigger {TriggerNumber} (K2, run macro) fires when expression {{{expression}}} becomes true";
             Assert.That(await SendCodeAsync($"M581 T{TriggerNumber}"), Does.Contain(report));
             Assert.That(await SendCodeAsync($"M581.1 T{TriggerNumber}"), Does.Contain(report), "plain M581 deleted the trigger");
         }
@@ -304,7 +304,7 @@ public class TriggerMacros : LabTest
             Assert.That((await QueryAsync("global.labTestTriggerConfigured")).ValueKind, Is.EqualTo(JsonValueKind.True), "The macro did not get past M581.1");
 
             // SbcTriggerService.cs:198-205 reports a trigger that DSF evaluates
-            Assert.That(await SendCodeAsync($"M581.1 T{TriggerNumber}"), Does.Contain($"Trigger {TriggerNumber} fires when expression {{{FiringSbcExpression}}} becomes true"));
+            Assert.That(await SendCodeAsync($"M581.1 T{TriggerNumber}"), Does.Contain($"Trigger {TriggerNumber} (K2, run macro) fires when expression {{{FiringSbcExpression}}} becomes true"));
             await WaitForTriggerRunAsync();
         }
         finally

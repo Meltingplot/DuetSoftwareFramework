@@ -177,6 +177,7 @@ src/LabPrinterTests/run-lab-tests.sh [--side-load [--fault-injection [--plain-li
 | `JobSimulation.HugeJobFileIsRefused` (explicit, Approval) | Files of 4 GiB or more were printed although file positions are 32 bit | DSF #219 |
 | `JobSimulation.LongSlicerCommentIsCut` (explicit, Approval) | A slicer comment over 254 bytes stopped DCS at job start | DSF #219 |
 | `JobSimulation.SimulatedTimeWriteFailureEndsOnlySimulation` (explicit, Approval) | DCS stopped when M37 could not write the simulated time back | DSF #221 |
+| `JobCancel.*` (explicit, Approval) | DSF and RRF disagreed about the job when M0 and M24 crossed (K34). Jobs of G4 only, without start.g; needs all axes unhomed, default mode and closed doors, so that nothing moves | DSF #342, RRF fork PR #131 |
 | `SystemTime.BackwardClockStepReachesFirmware` (explicit, Approval) | A backward step of the SBC clock never reached RRF | DSF #215 |
 | `SystemTime.SessionSurvivesClockStep` (explicit, Approval) | A forward clock step expired HTTP sessions without WebSocket | DSF #215 |
 | `RootDeletion.*` (explicit, Approval) | Delete requests naming `0:/` deleted the whole SD card (H1) | DSF #136 (mp.14), upstream 61df011ec (mp.15) |

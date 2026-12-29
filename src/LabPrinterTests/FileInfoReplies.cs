@@ -78,7 +78,8 @@ public class FileInfoReplies : LabTest
     /// (FileInfoParser.cs:501, :521). "1e39" parses to +Infinity (float.TryParse in DuetAPI Parameter.cs:158), and 1e36 m is a finite float whose 1e39 mm is
     /// not. Unfixed, Height is +Infinity and the first filament +Infinity, so M36 replies {"err":1,...}: the unit tests
     /// InfoParserNonFinite.ZBeyondFloatRangeInFooter and FilamentInMetresBeyondFloatRangeNextToFiniteOne, from which the content is taken, failed with the
-    /// ArgumentException of System.Text.Json before the fix (PR #223). Deterministic, one M36. The M23 case, which changes the selected job, is not tested
+    /// ArgumentException of System.Text.Json before the fix (PR #223). Deterministic, one M36. The M23 case, which changes the selected job, is not tested.
+    /// Since the upstream sync of 2026-12-27 the code parser rejects "Z1e39" (Parameter.cs:161), so the file holds no such line, see InfoParserErrors
     /// </summary>
     [Test]
     public async Task NonFiniteValuesKeepFileInfoReadable()
@@ -86,12 +87,12 @@ public class FileInfoReplies : LabTest
         await G3Helpers.RequireControlServerWithNewFixesAsync("#223");
         string tooBigForMm = "1" + new string('0', 36);
         using JsonDocument info = await ReadFileInfoAsync("non-finite.g",
-            G2Helpers.JobFileHeader + $";Filament used: {tooBigForMm}m, 1.5m\nG1 X1 Z0.3\nG1 X2 Z0.6\nG1 Z1e39\n");
+            G2Helpers.JobFileHeader + $";Filament used: {tooBigForMm}m, 1.5m\nG1 X1 Z0.3\nG1 X2 Z0.6\n");
         JsonElement root = info.RootElement;
         Assert.That(root.GetProperty("err").GetInt32(), Is.Zero, "The file info could not be read");
         Assert.Multiple(() =>
         {
-            Assert.That(root.GetProperty("height").GetSingle(), Is.EqualTo(0.6F), "The height is not that of the last move with a finite Z");
+            Assert.That(root.GetProperty("height").GetSingle(), Is.EqualTo(0.6F), "The height is not that of the last move");
             Assert.That(root.GetProperty("filament").EnumerateArray().Select(value => value.GetSingle()), Is.EqualTo(new[] { 1500F }));
         });
     }
