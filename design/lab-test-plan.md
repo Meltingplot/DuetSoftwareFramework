@@ -1258,12 +1258,16 @@ Freigabe: Tim, Lauf mit Heizen und Fahrten, danach der Testdruck. Tim war beim z
   - Zweimal (11:41:44 bei Schicht 62, 11:44:26 bei Schicht 74) löste der MFM-Watchdog aus `daemon.g` einen Filamentfehler aus (22 % und 6 % der letzten 3 mm). `filament-error.g` pausierte, die Erholung lief, der Druck ging von selbst weiter. Beim zweiten Mal meldete das Makro "auto-recovery OK (avg 101%, last 102%) - false positive". Der Druck ist ein Retraction-Turm mit Rückzügen von 1,1 mm und mehr an diesen Stellen. Das passt zum bekannten Messfenster des Watchdogs (ST3 in `design/open-findings.md`), die Ursache ist nicht bewiesen.
   - Der Druck ist für eine Düse von 0,4 mm geslict, die Maschine lud die Dateien für 0,60 mm (`nozzle-2.85-0.60.g`), siehe ST5.
   - Einmal "Resending packet #0 (request GetObjectModel)" (11:43:07), in derselben Sekunde wie ein `M122` der Überwachung. Keine Folge im Journal.
+- **F-1** (19:44:47 bis 19:48:22 UTC, Injektions-Build von a08ae9c49, Produktcode gleich aa1496d5d): 15 von 15 `Retry`, 0 nicht injiziert, 0 Abweichungen. 5 x Bad header CRC, 10 x Bad data CRC, 0 x Lost connection.
+- **F-2** (19:48:27 bis 20:34:09 UTC, Nachlauf 20:37:26 bis 20:40:39 UTC, derselbe Build): 672 von 672 Fällen in zwei Läufen, keine Abweichung vom Census, 0 x Lost connection, 0 x "left the extended link".
+  - Der erste Lauf endete nach 670 Fällen: Eine andere Sitzung spielte um 20:33:07 auf dem SBC ein QualityAssurance-Testpaket ein und startete dabei DCS neu. Der Test wurde übersprungen ("DCS did not arm"), der Runner meldete trotzdem "passed", weil ein übersprungener Test kein Fehlschlag ist. Die `Outcomes`-Zeile fehlt deshalb. Dass die 670 Fälle passten, folgt daraus, dass der Test jede Abweichung sofort ausgibt und keine ausgab, und aus dem Journal.
+  - Der Nachlauf holte die zwei fehlenden Fälle (`NoData HeaderResponse ToDsf fill 0xFF` und `word 0xfefefefe`) nach und wiederholte den Fall davor: 3 von 3 `Retry`.
 - **Journal:** kein Befund nach Abschnitt 9. Rückbau nach Abschnitt 10 ok.
 - **Testseite:** Explizite und normale Tests lassen sich nicht in einem Filter mischen, NUnit überspringt dann alle expliziten. Der erste Start lief deshalb nur mit dem Autostart-Test, und der Side-Load wurde zweimal eingespielt.
 
 Offen vor einem Release:
 - Plugin-Installation. Der Side-Load ersetzt den Duet Plugin Service nicht, deshalb geht das erst mit einem Image, das das neue Paket enthält.
-- F-1 und F-2 auf dem Kandidaten und der Release-Smoke (R2) mit dem Release-Build.
+- Der Release-Smoke (R2) mit dem Release-Build.
 - K34-Rest: ein `M24`, das DSF vor dem `M0` annimmt und das RRF erst nach dem Ende des Abbruchs erreicht (nur im Code gelesen).
 
 Zustand danach: Side-Load entfernt, Heizungen aus, Default-Modus, Achsen nicht referenziert (`M999` beim Rückbau). Auf der Platte liegt der Testdruck. Die Testfirmware bleibt bis zum nächsten Neustart des SBC.
