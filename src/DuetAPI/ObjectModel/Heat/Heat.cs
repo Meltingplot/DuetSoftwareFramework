@@ -81,4 +81,16 @@ public partial class Heat : ModelObject, IStaticModelObject
         set => SetPropertyValue(ref _mainsFrequency, value);
     }
     private float? _mainsFrequency;
+
+    /// <summary>
+    /// Time from the highest supply voltage to the start of the power of the mains heaters, as seen on the supply voltage (in ms),
+    /// or null if the firmware does not measure it
+    /// </summary>
+    [Live]
+    public float? MainsOffset
+    {
+        get => _mainsOffset;
+        set => SetPropertyValue(ref _mainsOffset, value);
+    }
+    private float? _mainsOffset;
 }

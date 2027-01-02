@@ -6,11 +6,12 @@ using NUnit.Framework;
 namespace UnitTests.Machine;
 
 /// <summary>
-/// RRF reports heat.mainsFrequency as a live field while it follows the mains (Heat.cpp, Heat::objectModelTable) and leaves it out
-/// of the live response like every other null value while it does not. Plugins that record a print must see both
+/// RRF reports heat.mainsFrequency and heat.mainsOffset as live fields while it can measure them (Heat.cpp, Heat::objectModelTable)
+/// and leaves them out of the live response like every other null value while it can not. Plugins that record a print must see both
 /// </summary>
-[TestFixture]
-public class MainsFrequency
+[TestFixture("mainsFrequency", "49.98", "50.01")]
+[TestFixture("mainsOffset", "0.41", "-0.07")]
+public class MainsFrequency(string key, string first, string second)
 {
     private static void Update(ObjectModel model, string heat, ModelUpdateScope scope)
     {
@@ -19,28 +20,35 @@ public class MainsFrequency
         Assert.That(model.UpdateFromFirmwareJsonReader("heat", ref reader, 0, true, scope), Is.True);
     }
 
-    [Test]
-    public void IsNullByDefault()
+    private string Value(ObjectModel model)
     {
-        using JsonDocument json = JsonDocument.Parse(new ObjectModel().ToString());
-        Assert.That(json.RootElement.GetProperty("heat").GetProperty("mainsFrequency").ValueKind, Is.EqualTo(JsonValueKind.Null));
+        using JsonDocument json = JsonDocument.Parse(model.ToString());
+        return json.RootElement.GetProperty("heat").GetProperty(key).GetRawText();
     }
+
+    [Test]
+    public void IsNullByDefault() => Assert.That(Value(new ObjectModel()), Is.EqualTo("null"));
 
     [Test]
     public void FollowsLiveResponses()
     {
         ObjectModel model = new();
-        Update(model, "{\"heaters\":[],\"mainsFrequency\":49.98}", ModelUpdateScope.Live);
-        Assert.That(model.Heat.MainsFrequency, Is.EqualTo(49.98F));
-        using (JsonDocument json = JsonDocument.Parse(model.ToString()))
-        {
-            Assert.That(json.RootElement.GetProperty("heat").GetProperty("mainsFrequency").GetRawText(), Is.EqualTo("49.98"));
-        }
+        Update(model, $"{{\"heaters\":[],\"{key}\":{first}}}", ModelUpdateScope.Live);
+        Assert.That(Value(model), Is.EqualTo(first));
 
-        Update(model, "{\"heaters\":[],\"mainsFrequency\":50.01}", ModelUpdateScope.Live);
-        Assert.That(model.Heat.MainsFrequency, Is.EqualTo(50.01F));
+        Update(model, $"{{\"heaters\":[],\"{key}\":{second}}}", ModelUpdateScope.Live);
+        Assert.That(Value(model), Is.EqualTo(second));
 
         Update(model, "{\"heaters\":[]}", ModelUpdateScope.Live);
-        Assert.That(model.Heat.MainsFrequency, Is.Null, "the last frequency stays after RRF lost the mains");
+        Assert.That(Value(model), Is.EqualTo("null"), "the last value stays after RRF lost the mains");
+    }
+
+    [Test]
+    public void DoesNotChangeTheOtherValue()
+    {
+        ObjectModel model = new();
+        Update(model, "{\"heaters\":[],\"mainsFrequency\":49.98,\"mainsOffset\":0.41}", ModelUpdateScope.Live);
+        Assert.That(model.Heat.MainsFrequency, Is.EqualTo(49.98F));
+        Assert.That(model.Heat.MainsOffset, Is.EqualTo(0.41F));
     }
 }
