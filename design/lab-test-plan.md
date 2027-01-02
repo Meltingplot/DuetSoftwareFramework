@@ -43,7 +43,7 @@ Gelesen am 2026-11-06 gegen 18:50 UTC, nur lesend.
 | 1 | Lesen: Status, Journal, `M122`, `M409` und andere nur lesende Codes. Dazu `M291`/`M292`, Testmakros in `0:/macros/lab-tests`, Globals `labTest...` | Tim wird vor dem Lauf informiert | `src/LabPrinterTests/README.md:22` |
 | 2 | Ohne Aufsicht erlaubt: `M122 P1001`, DCS-Neustart mit `M999`, Testtrigger 30, Side-Load, Fehlerinjektion | Tim gibt den Lauf frei | README `:23-25`, `SpiFaultInjection.cs:21` |
 | 3 | Alles außerhalb dieser Liste: `M112`, `M111`, `M929`, `M606`, Testdateien in `0:/gcodes` | Tim pro Punkt | nicht von README `:22-26` abgedeckt |
-| 4 | Druckjob, Bewegung, Heizen, Panel, ESD. Automatisiert davon nur RG-20 bis RG-22: Fahrten von X und Y und ein Job mit `M32`, ohne Heizen | Nur mit Tim vor Ort | README, Kategorie `Motion` |
+| 4 | Druckjob, Bewegung, Heizen, Panel, ESD. Automatisiert davon nur RG-20 bis RG-23: Fahrten von X und Y und zwei Jobs, ohne Heizen (außer dem Wochentest mit `LAB_WEEKLY_SELF_TEST=1`) | Nur mit Tim vor Ort | README, Kategorie `Motion` |
 
 Regeln für jeden Lauf:
 - Die Suite läuft immer gegen die aktuelle Firmware des Prüflings, weil sie ein Ende-zu-Ende-Test ist (Tim, 2026-11-06). Für einen Test wird keine andere RRF-Version geflasht. Side-Loads betreffen nur DSF-Builds.
@@ -58,7 +58,7 @@ Regeln für jeden Lauf:
 | Anlass | Umfang |
 |---|---|
 | PR im Link-, Code- oder Trigger-Pfad | Block 0, E, RG mit `--side-load`, dazu die betroffenen A- und F-Prüfungen |
-| Neues DSF-Release oder Image | Block 0, E, RG ohne Side-Load, F-1, F-2, mit Tim vor Ort RG-20 bis RG-22 |
+| Neues DSF-Release oder Image | Block 0, E, RG ohne Side-Load, F-1, F-2, mit Tim vor Ort RG-20 bis RG-23 |
 | Jedes DSF-Tag, auch reine DSF-rcs (R1 bis R3 von `design/job-path-regression-plan.md`, Tim 2026-11-30) | Vor dem Tag `src/LabPrinterTests/release-gate.py` auf dem Kandidaten. Hat sich ausgelieferter Code seit dem letzten bestandenen Release-Smoke geändert: Block 0, E, RG mit `--side-load` des Kandidaten (R2). Hat sich der Jobpfad seit dem letzten bestandenen M-5 geändert: M-5 mit Tim vor Ort (R3), dazu muss dieselbe Sequenz gegen die Fake-Firmware in den Unit-Tests bestehen (U11, noch nicht gebaut). Ohne Lauf nur mit einer Ausnahme in Abschnitt 14 (Abschnitt 11) |
 | Neues RRF-Release | Wie neues Release, dazu `PortMatchesRealFirmware` durch die RRF-Sitzung (`LinkRecovery.cs:838`) |
 | Änderung am Warten auf TfrRdy in DSF (`Link/Adapter/SPI.cs`), Feldbericht eines Verbindungsverlusts im Leerlauf | RG-17 |
@@ -141,7 +141,7 @@ src/LabPrinterTests/run-lab-tests.sh                                          # 
 src/LabPrinterTests/run-lab-tests.sh --side-load                              # dasselbe mit dem Stand dieses Baums
 src/LabPrinterTests/run-lab-tests.sh --filter "FullyQualifiedName~LinkSoak"   # RG-17
 src/LabPrinterTests/run-lab-tests.sh --filter "FullyQualifiedName~MacroCloseStress"   # RG-18, Dauer mit LAB_MACRO_CLOSE_MINUTES
-src/LabPrinterTests/run-lab-tests.sh --filter "TestCategory=Motion"   # RG-20 bis RG-22, Stufe 4, Tim vor Ort
+src/LabPrinterTests/run-lab-tests.sh --filter "TestCategory=Motion"   # RG-20 bis RG-23, Stufe 4, Tim vor Ort
 ```
 
 | ID | Test | Altes Fehlerbild | Soll |
@@ -163,9 +163,10 @@ src/LabPrinterTests/run-lab-tests.sh --filter "TestCategory=Motion"   # RG-20 bi
 | RG-19 | `TriggerActions` (4 Tests, am 2026-11-27 auf dem Release bestanden) | `M581 K` von Upstream (RRF 3.7.1) zusammen mit der Aktionszeile `U` der Fork, Fix dd2aab996 im RRF-Sync vom 2026-11-27 | Bericht mit `(K2, run macro)`, `U` bei K3 abgelehnt, `U"M112"` als `(K0, emergency stop)` berichtet, K3 löscht die Aktionszeile, `P-1` setzt K zurück. Nichts feuert, Trigger 30 ist danach `is not configured`. Ohne K (RRF bis 3.7.0) werden die Tests übersprungen |
 | RG-20 | `Motion.JogsLikeTheDashboard` (Stufe 4, am 2026-11-27 auf mp.12 und auf dem Release bestanden) | Kein Fehler bekannt, schützt Fahrten über HTTP | Anfahrt und vier Jogs, gesendet wie von DWC und vom CHX-Panel (`M120`, `G90` oder `G91`, `G1`, `M121`): nach jedem `M400` steht X oder Y 40 mm weiter, der HTTP-Kanal ist danach wieder absolut |
 | RG-21 | `Motion.QueuedCodesRunInAMacro` (Stufe 4, am 2026-11-27 auf mp.12 fehlgeschlagen wie erwartet, auf dem Release bestanden) | Codes, die RRF hinter Fahrten einreiht (etwa `M117`, `M106`, `M42`), schlugen im SBC-Modus mit "GCode command too long" fehl. Seit dem RRF-Sync #117 (Upstream e520116e9) in `3.7-dev`, in keinem Release. Behoben durch Upstream 187840328 (RRF #123) | Makro mit den vier Seiten eines Quadrats von 40 mm und je einem `M117` dahinter: die Displaymeldung ist die des letzten `M117`, kein "GCode command too long" im Journal, X und Y wieder am Start |
-| RG-22 | `Motion.QueuedCodesRunInAJob` (Stufe 4, am 2026-11-27 übersprungen, weil der Wochentest fällig war) | Wie RG-21 | Dieselben Codes als Job mit `M32`, mit `start.g` und `stop.g` des CHX: Job nicht abgebrochen, sonst wie RG-21. Übersprungen, solange der Wochentest fällig ist. Danach ist die Maschine im Standardmodus, bis beide Türen einmal geöffnet und geschlossen wurden |
+| RG-22 | `Motion.QueuedCodesRunInAJob` (Stufe 4, am 2026-11-27 übersprungen, weil der Wochentest fällig war) | Wie RG-21 | Dieselben Codes als Job mit `M32`, mit `start.g` und `stop.g` des CHX: Job nicht abgebrochen, sonst wie RG-21. Übersprungen, solange der Wochentest fällig ist, außer mit `LAB_WEEKLY_SELF_TEST=1`: dann läuft er vor dem Job und heizt. Danach ist die Maschine im Standardmodus, bis beide Türen einmal geöffnet und geschlossen wurden |
+| RG-23 | `Motion.PauseResumeAndCancelInAFeedHold` (Stufe 4, am 2026-12-31 bestanden) | K34 mit Fahrten | Ein Job fährt das Quadrat. `M25` mit `pause.g` parkt, `M24` mit `resume.g` kehrt auf die alte Höhe zurück und fährt weiter, `M25.1` hält auf dem Quadrat, `M0` bricht aus dem Hold ab. Danach hat `cancel.g` geparkt, der Job ist in DSF abgebrochen und nicht "aborted", und die Maschine bleibt idle. Danach ist die Maschine im Standardmodus, vor RG-22 also beide Türen einmal öffnen und schließen |
 
-Vor RG-20 bis RG-22: X, Y, Z und U referenziert (`G28`), Automatikmodus, beide Türen zu, Z mindestens 20 mm, U an seinem Maximum. Sonst werden die Tests übersprungen, mit `LAB_AUTOMATIC_MODE_WAIT` warten sie. Beim Warten lesen sie nur das Modell der Sitzung, damit ein `G28` aus DWC auf dem HTTP-Kanal sie nicht aufhält. Nach einem Side-Load sind die Achsen nicht mehr referenziert, weil der Runner `M999` sendet. Nur X und Y fahren, auf einem Quadrat neben X max/2, Y max/2 − 40 in Maschinenkoordinaten. Keine Extrusion, keine Heizung, als einziger anderer Code `M117`. RG-22 läuft als letzter: `stop.g` hebt Z an sein Maximum, parkt das Portal und löscht die Türprüfung (`Motion.cs`, Klassenkommentar).
+Vor RG-20 bis RG-23: X, Y, Z und U referenziert (`G28`), Automatikmodus, beide Türen zu, Z mindestens 20 mm, U an seinem Maximum. Sonst werden die Tests übersprungen, mit `LAB_AUTOMATIC_MODE_WAIT` warten sie. Beim Warten lesen sie nur das Modell der Sitzung, damit ein `G28` aus DWC auf dem HTTP-Kanal sie nicht aufhält. Nach einem Side-Load sind die Achsen nicht mehr referenziert, weil der Runner `M999` sendet. Nur X und Y fahren, auf einem Quadrat neben X max/2, Y max/2 − 40 in Maschinenkoordinaten. Keine Extrusion, keine Heizung, als einziger anderer Code `M117`. RG-22 läuft als letzter: `stop.g` hebt Z an sein Maximum, parkt das Portal und löscht die Türprüfung (`Motion.cs`, Klassenkommentar).
 
 Zusatzauswertung für RG-6, weil der Test selbst erst nach 90 s fehlschlägt:
 - **Erholzeit je Reboot:** Referenz 11,8 bis 12,2 s (RRF #36, 15 Reboots; Abnahme vom 2026-11-03: 11,8 bis 12,2 s). Mehr als das ist eine Abweichung und wird analysiert, auch wenn der Test besteht. Der Wert wird auf dem Client über den Tunnel gestoppt.
@@ -1244,3 +1245,29 @@ Freigabe: Tim, Lauf ohne Bewegung. Auf der Bauplattform lag noch ein Druck, desh
 Offen vor einem Release: Homing, Probing und Fahrten (RG-20 bis RG-22), Pause und Fortsetzen mit `pause.g` und `resume.g`, Abbruch aus dem Feed Hold, Testdruck, Plugin-Installation und der Self-Test-Autostart mit einer Release-Version. Dieser Eintrag zählt deshalb nicht als bestandener Release-Smoke (R2).
 
 Zustand danach: Side-Load entfernt, Testdateien gelöscht, Drucker im Leerlauf, Achsen nicht referenziert. Die Testfirmware bleibt bis zum nächsten Neustart des SBC.
+
+### 2026-12-31: Upstream-Sync 3.7.1 und K34, Teil mit Bewegung und Testdruck (Stufe 4), bestanden
+
+Freigabe: Tim, Lauf mit Heizen und Fahrten, danach der Testdruck. Tim war beim zweiten Teil am Drucker ("ich bleibe am drucker").
+
+- **Prüfling:** Image 0.1.0-rc.92, DSF `v3.7-dev` aa1496d5d als Side-Load von DCS und DWS, für den Self-Test-Autostart lokal als `3.7.1+mp.1-dev.1` gestempelt (keine weitere Änderung am Produktcode). RRF und Erweiterungen wie am 2026-12-29 (`3.7.1+1.mp.1-dev.1`). Der Duet Plugin Service war der des Images.
+- **Self-Test-Autostart** (`FlowStartsAfterBootAndCodesGetAnswers`): bestanden.
+- **Homing und Probing** (10:17:57 bis 10:20:29 UTC): `G28` ohne Fehler, Abweichung nach der zweiten Bettausrichtung 0,000 mm.
+- **RG-20 bis RG-23:** alle bestanden. RG-23 ist neu und lief zweimal: im ersten Durchgang kam die Pause schon in den ersten Zeilen des Jobs (Byte 64), danach wartet der Test, bis die Fahrt eine halbe Seite unter dem Start ist. Vor RG-22 lief der fällige Wochentest in `start.g` in 22 s und bestand.
+- **Testdruck** (M-1, 11:20:42 bis 11:47:26 UTC, `Retraction_L0.18mm_N0.4_PLA`, 23 min Druckzeit): regulär beendet. `M25`/`M24` bei Schicht 12 mit `pause.g` und `resume.g`, `M25.1`/`M24` bei Schicht 40. 14 Abfragen von `M122`: 0 fehlgeschlagene Übertragungen, 0 Prüfsummenfehler, 0 `lost connections`, 0 `connection resets`, 1543 bis 1784 Full Transfers/s.
+  - Zweimal (11:41:44 bei Schicht 62, 11:44:26 bei Schicht 74) löste der MFM-Watchdog aus `daemon.g` einen Filamentfehler aus (22 % und 6 % der letzten 3 mm). `filament-error.g` pausierte, die Erholung lief, der Druck ging von selbst weiter. Beim zweiten Mal meldete das Makro "auto-recovery OK (avg 101%, last 102%) - false positive". Der Druck ist ein Retraction-Turm mit Rückzügen von 1,1 mm und mehr an diesen Stellen. Das passt zum bekannten Messfenster des Watchdogs (ST3 in `design/open-findings.md`), die Ursache ist nicht bewiesen.
+  - Der Druck ist für eine Düse von 0,4 mm geslict, die Maschine lud die Dateien für 0,60 mm (`nozzle-2.85-0.60.g`), siehe ST5.
+  - Einmal "Resending packet #0 (request GetObjectModel)" (11:43:07), in derselben Sekunde wie ein `M122` der Überwachung. Keine Folge im Journal.
+- **F-1** (19:44:47 bis 19:48:22 UTC, Injektions-Build von a08ae9c49, Produktcode gleich aa1496d5d): 15 von 15 `Retry`, 0 nicht injiziert, 0 Abweichungen. 5 x Bad header CRC, 10 x Bad data CRC, 0 x Lost connection.
+- **F-2** (19:48:27 bis 20:34:09 UTC, Nachlauf 20:37:26 bis 20:40:39 UTC, derselbe Build): 672 von 672 Fällen in zwei Läufen, keine Abweichung vom Census, 0 x Lost connection, 0 x "left the extended link".
+  - Der erste Lauf endete nach 670 Fällen: Eine andere Sitzung spielte um 20:33:07 auf dem SBC ein QualityAssurance-Testpaket ein und startete dabei DCS neu. Der Test wurde übersprungen ("DCS did not arm"), der Runner meldete trotzdem "passed", weil ein übersprungener Test kein Fehlschlag ist. Die `Outcomes`-Zeile fehlt deshalb. Dass die 670 Fälle passten, folgt daraus, dass der Test jede Abweichung sofort ausgibt und keine ausgab, und aus dem Journal.
+  - Der Nachlauf holte die zwei fehlenden Fälle (`NoData HeaderResponse ToDsf fill 0xFF` und `word 0xfefefefe`) nach und wiederholte den Fall davor: 3 von 3 `Retry`.
+- **Journal:** kein Befund nach Abschnitt 9. Rückbau nach Abschnitt 10 ok.
+- **Testseite:** Explizite und normale Tests lassen sich nicht in einem Filter mischen, NUnit überspringt dann alle expliziten. Der erste Start lief deshalb nur mit dem Autostart-Test, und der Side-Load wurde zweimal eingespielt.
+
+Offen vor einem Release:
+- Plugin-Installation. Der Side-Load ersetzt den Duet Plugin Service nicht, deshalb geht das erst mit einem Image, das das neue Paket enthält.
+- Der Release-Smoke (R2) mit dem Release-Build.
+- K34-Rest: ein `M24`, das DSF vor dem `M0` annimmt und das RRF erst nach dem Ende des Abbruchs erreicht (nur im Code gelesen).
+
+Zustand danach: Side-Load entfernt, Heizungen aus, Default-Modus, Achsen nicht referenziert (`M999` beim Rückbau). Auf der Platte liegt der Testdruck. Die Testfirmware bleibt bis zum nächsten Neustart des SBC.

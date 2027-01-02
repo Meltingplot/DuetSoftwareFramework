@@ -25,8 +25,8 @@ namespace LabPrinterTests;
 ///   default.g:1), and daemon.g switches to automatic mode only when both doors were opened once and are closed (sys/daemon.g:174-190). A door opened while an
 ///   axis moved in the last 0.25 s halts the machine with M112 (sys/daemon.g:60-103, sys/trigger4.g:19-25), so the doors stay closed during the run
 /// - The tests do not home. X, Y, Z and U must be homed before the run, e.g. with G28 (sys/homeall.g, 2:34 min on 2026-11-23)
-/// - Only X and Y move, in machine coordinates (G53, which also ignores tool offsets, wiki Gcodes.md "G53"), on a square of <see cref="Step"/> mm with its
-///   corner at X max/2, Y max/2 - <see cref="Step"/>: F6000 to that corner and F1200 along the square. Z and U do not move. U must stand at its maximum and Z
+/// - Only X and Y move, apart from the machine's own macros in the tests with a job, in machine coordinates (G53, which also ignores tool offsets, wiki Gcodes.md "G53"), on a square of <see cref="Step"/> mm with its
+///   corner at X max/2, Y max/2 - <see cref="Step"/>: F6000 to that corner and F1200 along the square. U must stand at its maximum and Z
 ///   at <see cref="MinimumZ"/> mm or more, as when the machine's own macros move X and Y to max/2 with U at its maximum at F60000 (sys/bed.g:33-34,
 ///   sys/homez.g:39-40). No extruder moves, no heaters, fans or outputs: the only other code is M117, and the tests set the display message back. The CHX
 ///   writes no display message itself (its one M117 is commented out, sys/meltingplot/ce-declaration/e-stop.g:28)
@@ -67,6 +67,17 @@ public class Motion : LabTest
     /// (:51-52), stop.g lifts Z to its maximum at the Z speed limit of 1800 mm/min (sys/meltingplot/print/finish.g:26, operating-mode/automatic.g:2)
     /// </summary>
     private static readonly TimeSpan JobTimeout = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// Time pause.g, resume.g or cancel.g may take. The longest move is Z over its whole range of 948 mm at 1800 mm/min (operating-mode/automatic.g:2)
+    /// </summary>
+    private static readonly TimeSpan MacroTimeout = TimeSpan.FromMinutes(2);
+
+    /// <summary>
+    /// Set LAB_WEEKLY_SELF_TEST=1 to let <see cref="QueuedCodesRunInAJob"/> run although the weekly self-test is due. start.g then runs it before the job, and
+    /// it heats the bed and the hotend a few degrees for up to 4 minutes (self-test/check-weekly.g)
+    /// </summary>
+    private static readonly bool WeeklySelfTestAllowed = Environment.GetEnvironmentVariable("LAB_WEEKLY_SELF_TEST") == "1";
 
     private readonly List<string> _files = [];
     private Square? _square;
@@ -297,26 +308,174 @@ public class Motion : LabTest
     }
 
     /// <summary>
+    /// A job that moves is paused with M25 and resumed with M24, so RRF runs the CHX pause.g and resume.g, which it skips unless all axes are homed
+    /// (GCodes4.cpp:563, GCodes2.cpp:1287). Then M25.1 stops it in the middle of a move, and M0 cancels it out of that feed hold: RRF drops the held moves
+    /// and runs cancel.g (GCodes2.cpp:849-877, GCodes4.cpp:796-804). DSF and RRF must agree that the job was cancelled (K34 of design/open-findings.md;
+    /// <see cref="JobCancel"/> checks that without moves)
+    /// </summary>
+    /// <remarks>
+    /// - M23, M26 past the first line and M24 start the job without start.g, as in <see cref="JobCancel"/>, so no self-test runs
+    /// - pause.g lifts Z by 5 mm, or 200 mm from below Z 200, and parks at X max - 5, Y min and U max (sys/pause.g:12-23). resume.g moves back above the
+    ///   place of the pause and down to it (sys/resume.g:25-28). Neither extrudes, because no tool may be selected
+    /// - cancel.g parks and leaves the machine in default mode, as stop.g does after <see cref="QueuedCodesRunInAJob"/>, which therefore needs both doors opened
+    ///   and closed again
+    /// </remarks>
+    [Test, DependsOnTest(nameof(QueuedCodesRunInAMacro), AllowFailure = true)]
+    public async Task PauseResumeAndCancelInAFeedHold()
+    {
+        Square square = _square!;
+        if (Lab.Read(Session, model => model.State.CurrentTool) != -1)
+        {
+            Assert.Ignore("A tool is selected, so pause.g, resume.g and cancel.g would move the extruder");
+        }
+        string sd = await ApprovalHelpers.GetSdDirectoryAsync();
+        string resurrectFile = $"{sd}/sys/resurrect.g";
+        bool hadResurrectFile = (await Lab.RunOnSbcAsync($"{ApprovalHelpers.AsDsf} test -e '{resurrectFile}' && echo yes || echo no")).Trim() == "yes";
+
+        const string FirstLine = "; lab printer test: skipped with M26\n";
+        StringBuilder content = new(FirstLine);
+        content.Append("G90\n");
+        content.Append($"G53 G1 X{Format(square.StartX)} Y{Format(square.StartY)} F{TravelFeed}\n");
+        for (int round = 0; round < 30; round++)
+        {
+            foreach ((float x, float y) in square.Corners)
+            {
+                content.Append($"G53 G1 X{Format(x)} Y{Format(y)} F{MoveFeed}\n");
+            }
+        }
+        string file = $"{Directory}/{DateTime.UtcNow:HHmmss}-pause-hold.g";
+        _files.Add(file);
+        await Lab.UploadAsync(Session, file, content.ToString());
+
+        try
+        {
+            float startZ = await GetZAsync();
+            if (startZ > Lab.Read(Session, model => model.Move.Axes[2].Max) - 205)
+            {
+                // Parked by stop.g or cancel.g of an earlier job, where pause.g has no room to lift Z. sys/homez.g leaves Z at 200 as well
+                Assert.That(await SendCodeAsync("M120\nG90\nG1 Z200 F1800\nM121"), Does.Not.Contain("Error"));
+                Assert.That(await SendCodeAsync("M400", MoveTimeoutSeconds), Does.Not.Contain("Error"));
+                startZ = await GetZAsync();
+                Assert.That(startZ, Is.EqualTo(200).Within(Tolerance));
+            }
+            string cursor = await Lab.GetJournalCursorAsync();
+            Assert.That(await SendCodeAsync($"M23 \"{file}\""), Does.Not.Contain("Error"));
+            Assert.That(await SendCodeAsync($"M26 S{FirstLine.Length}"), Does.Not.Contain("Error"));
+            Assert.That(await SendCodeAsync("M24"), Does.Not.Contain("Error"));
+            await WaitForMoveOnSquareAsync(square, file, "the job to move along the square");
+
+            Assert.That(await SendCodeAsync("M25", (int)MacroTimeout.TotalSeconds), Does.Not.Contain("Error"));
+            await Lab.WaitForModelAsync(Session, model => model.State.Status == MachineStatus.Paused, MacroTimeout, "the job to be paused");
+            (float maxX, float minY) = Lab.Read(Session, model => (model.Move.Axes[square.X].Max, model.Move.Axes[square.Y].Min));
+            await AssertPositionAsync(square, maxX - 5, minY, "after pause.g");
+            Assert.That(await GetZAsync(), Is.GreaterThan(startZ + 4), "pause.g did not lift Z");
+
+            Assert.That(await SendCodeAsync("M24", (int)MacroTimeout.TotalSeconds), Does.Not.Contain("Error"));
+            await WaitForMoveOnSquareAsync(square, file, "the job to go on along the square");
+            Assert.That(await GetZAsync(), Is.EqualTo(startZ).Within(Tolerance), "resume.g did not return to the height of the pause");
+
+            Assert.That(await SendCodeAsync("M25.1"), Does.Not.Contain("Error"));
+            await Lab.WaitForModelAsync(Session, model => model.State.Status == MachineStatus.Held, TimeSpan.FromSeconds(10), "the feed hold");
+            await Task.Delay(TimeSpan.FromSeconds(1));
+            (float? X, float? Y) held = ReadPosition(square);
+            await Task.Delay(TimeSpan.FromSeconds(3));
+            Assert.Multiple(() =>
+            {
+                Assert.That(ReadPosition(square), Is.EqualTo(held), "The machine moved during the feed hold");
+                Assert.That(IsOnSquare(square, held), Is.True, $"The feed hold stopped at X {held.X} Y {held.Y}, outside the square");
+            });
+
+            Assert.That(await SendCodeAsync("M0", (int)MacroTimeout.TotalSeconds), Does.Not.Contain("Error"));
+            await Lab.WaitForModelAsync(Session, model => model.Job.LastFileName == file && Lab.IsIdle(model), MacroTimeout, "the job to be cancelled");
+            (float? X, float? Y) parked = ReadPosition(square);
+            bool restarted = await Lab.TryWaitForModelAsync(Session, model => !Lab.IsIdle(model), TimeSpan.FromSeconds(5));
+            (bool cancelled, bool aborted) = Lab.Read(Session, model => (model.Job.LastFileCancelled, model.Job.LastFileAborted));
+            string journal = await Lab.ReadJournalAsync(cursor);
+            TestContext.Progress.WriteLine($"Held at X {held.X} Y {held.Y}, after cancel.g at X {parked.X} Y {parked.Y}, Z {await GetZAsync()}");
+            Assert.Multiple(() =>
+            {
+                Assert.That(restarted, Is.False, "The machine did not stay idle after the cancel");
+                Assert.That(IsOnSquare(square, parked), Is.False, "cancel.g did not park the gantry");
+                Assert.That(cancelled, Is.True, "job.lastFileCancelled");
+                Assert.That(aborted, Is.False, "job.lastFileAborted");
+                foreach (string macro in new[] { "pause.g", "resume.g", "cancel.g" })
+                {
+                    Assert.That(journal, Does.Match($"Starting macro file (0:/sys/)?{macro.Replace(".", "\\.")} "), $"{macro} did not run");
+                }
+                Assert.That(journal, Does.Not.Contain("Out-of-order reply"));
+            });
+        }
+        finally
+        {
+            // After a failure on the way the job may still be running, paused or held
+            if (!Lab.Read(Session, Lab.IsIdle))
+            {
+                if (Lab.Read(Session, model => model.State.Status) is not (MachineStatus.Paused or MachineStatus.Held))
+                {
+                    await SendCodeAsync("M25.1");
+                }
+                await SendCodeAsync("M0", (int)MacroTimeout.TotalSeconds);
+                await Lab.TryWaitForModelAsync(Session, Lab.IsIdle, MacroTimeout);
+            }
+            if (!hadResurrectFile)
+            {
+                await Lab.RunOnSbcAsync($"{ApprovalHelpers.AsDsf} rm -f '{resurrectFile}'");
+            }
+        }
+    }
+
+    private static (float? X, float? Y) ReadPosition(ObjectModel model, Square square) =>
+        (model.Move.Axes[square.X].MachinePosition, model.Move.Axes[square.Y].MachinePosition);
+
+    private (float? X, float? Y) ReadPosition(Square square) => Lab.Read(Session, model => ReadPosition(model, square));
+
+    private static bool IsOnSquare(Square square, (float? X, float? Y) position) =>
+        position.X >= square.StartX - Tolerance && position.X <= square.StartX + Step + Tolerance &&
+        position.Y >= square.StartY - Step - Tolerance && position.Y <= square.StartY + Tolerance;
+
+    /// <summary>
+    /// Wait until the job runs and the machine has moved on the square, so that a stop comes in the middle of its moves
+    /// </summary>
+    private async Task WaitForMoveOnSquareAsync(Square square, string file, string what)
+    {
+        (float? X, float? Y)? first = null;
+        await Lab.WaitForModelAsync(Session, model =>
+        {
+            (float? X, float? Y) position = ReadPosition(model, square);
+            // More than half a side below the start corner, so the job has left its first moves behind
+            if (model.State.Status != MachineStatus.Processing || model.Job.File.FileName != file || !IsOnSquare(square, position) || position.Y > square.StartY - Step / 2)
+            {
+                return false;
+            }
+            first ??= position;
+            return position != first;
+        }, MacroTimeout, what);
+    }
+
+    private async Task<float> GetZAsync() => (await QueryAsync("move.axes[2].machinePosition")).GetSingle();
+
+    /// <summary>
     /// The codes of <see cref="QueuedCodesRunInAMacro"/> in a job file started with M32 (wiki Gcodes.md "M32"), the path of a print. Same bug and same
     /// criteria; the job must also end without being aborted. The job runs as any job on the CHX:
     /// - start.g refuses the job with M0 when a coolant fan stands still, the emergency stop failed its monthly check or a self-test failed
     ///   (sys/start.g:21-60), and runs the quick self-test if none ran since the boot (:51-52), which neither moves nor heats
     ///   (sys/meltingplot/self-test/check-quick.g:23). A due weekly tier runs before the job and heats (:83-89, self-test/weekly-before-job.g), so the test
-    ///   skips while global.self_test_due[1] is true. The door check of start.g passes without a prompt in automatic mode (:81, doors/ensure-checked-closed.g)
+    ///   skips while global.self_test_due[1] is true, unless <see cref="WeeklySelfTestAllowed"/>. The door check of start.g passes without a prompt in automatic mode (:81, doors/ensure-checked-closed.g)
     /// - At the end RRF runs stop.g, and stop.g runs print/finish.g (sys/stop.g:8-10). With a tool selected that retracts with G10, which does not move a
     ///   cold extruder (RRF src/Movement/DDA.cpp:1418-1420), and deselects the tool (finish.g:5-16). It lifts Z to its maximum minus 1 mm and parks X at its
     ///   maximum, Y at its minimum and U at its maximum at F60000 (finish.g:24-27), and at its end it clears both door checks, so daemon.g drops to default mode
     ///   (finish.g:97-98; sys/daemon.g:191-200, operating-mode/default.g). The motion tests skip from then on until both doors have been opened and
     ///   closed again
     /// </summary>
-    [Test, DependsOnTest(nameof(QueuedCodesRunInAMacro), AllowFailure = true)]
+    [Test, DependsOnTest(nameof(PauseResumeAndCancelInAFeedHold), AllowFailure = true)]
     public async Task QueuedCodesRunInAJob()
     {
         Square square = _square!;
         JsonElement due = await QueryAsync("global.self_test_due");
-        if (due.ValueKind == JsonValueKind.Array && due.GetArrayLength() > 1 && due[1].ValueKind == JsonValueKind.True)
+        bool weeklyDue = due.ValueKind == JsonValueKind.Array && due.GetArrayLength() > 1 && due[1].ValueKind == JsonValueKind.True;
+        if (weeklyDue && !WeeklySelfTestAllowed)
         {
-            Assert.Ignore("The weekly self-test is due: start.g would run it before the job, and it heats (sys/start.g:83-89)");
+            Assert.Ignore("The weekly self-test is due: start.g would run it before the job, and it heats (sys/start.g:83-89). Set LAB_WEEKLY_SELF_TEST=1 to allow that");
         }
 
         string stamp = DateTime.UtcNow.ToString("HHmmss", CultureInfo.InvariantCulture);
@@ -327,7 +486,7 @@ public class Motion : LabTest
 
         Assert.That(await SendCodeAsync($"M32 \"{file}\"", 30), Does.Not.Contain("Error"));
         TestContext.Progress.WriteLine("Job started. At its end stop.g parks the gantry and clears the door checks: open and close both doors for automatic mode");
-        await Lab.WaitForModelAsync(Session, model => model.Job.LastFileName == file && Lab.IsIdle(model), JobTimeout, $"the job {file} to end");
+        await Lab.WaitForModelAsync(Session, model => model.Job.LastFileName == file && Lab.IsIdle(model), weeklyDue ? 2 * JobTimeout : JobTimeout, $"the job {file} to end");
 
         bool aborted = Lab.Read(Session, model => model.Job.LastFileAborted);
         string? message = (await QueryAsync("state.displayMessage")).GetString();
