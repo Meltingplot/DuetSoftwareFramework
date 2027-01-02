@@ -31,8 +31,10 @@ using HttpClient = System.Net.Http.HttpClient;
 /// <item>Static files come only from the web directory (Program.cs:107-109, PhysicalFileProvider), so a static file response never
 /// contains a file from 0:/sys</item>
 /// <item>No 5xx status except where the source returns one on purpose: 500 from EndpointHelper.HandleDcsExceptionAsync for errors that
-/// DCS reports (EndpointHelper.cs:145-146, the "500: Generic error" of the DSF REST API wiki page), which DWS logs as warning with the
-/// exception, and 503 from rr_model (RepRapFirmwareEndpoints.cs:520, which the RRF HTTP request docs give for a lack of memory)</item>
+/// DCS reports (EndpointHelper.cs:171-172, the "500: Generic error" of the DSF REST API wiki page), which DWS logs as warning with the
+/// exception, 500 "Cannot delete the root directory of a volume" from DELETE /machine/file (MachineEndpoints.cs:365-368, upstream
+/// 61df011e), which DWS logs as warning without an exception, and 503 from rr_model (RepRapFirmwareEndpoints.cs:530, which the RRF HTTP
+/// request docs give for a lack of memory)</item>
 /// <item>No unhandled exception in the DWS log</item>
 /// </list>
 /// Codes (rr_gcode, /machine/code) are left out, the G-code parsers have fuzz tests of their own and random codes would reset or stop
@@ -252,6 +254,16 @@ public class RequestFuzz : WebServerFixture
         Fuzzer.Run(Generate, request => CheckAsync(request).GetAwaiter().GetResult(), request => request.ToString(), Shrink, Fuzzer.Scale(400), TimeSpan.FromSeconds(20));
     }
 
+    /// <summary>
+    /// DELETE /machine/file refuses the root directory of a volume with 500 "Cannot delete the root directory of a volume" since upstream
+    /// 61df011e and logs it as warning without an exception (MachineEndpoints.cs:365-368). The weekly run with seed 1249918210 reached that
+    /// refusal in iteration 97 of FileRequests (DELETE /machine/file/%252F, which DWS resolves to / because of finding H16), and the check
+    /// failed on it because it accepted only the 500 of EndpointHelper.HandleDcsExceptionAsync
+    /// </summary>
+    [TestCase("machine/file/%2F")]
+    [TestCase("machine/file/0%3A%2F")]
+    public Task VolumeRootRefusalIsNoFinding(string path) => CheckAsync(new("DELETE", path, [], null, null, false));
+
     private async Task CheckAsync(Request request)
     {
         int logStart = Dws.Log.Count;
@@ -269,8 +281,10 @@ public class RequestFuzz : WebServerFixture
             {
                 bool documented = status switch
                 {
-                    // EndpointHelper.HandleDcsExceptionAsync logs the generic error case as warning with the exception
-                    HttpStatusCode.InternalServerError => request.Path.StartsWith("machine/") && log.Any(e => e.Category == "DuetWebServer.Endpoints.MachineEndpoints" && e.Level == LogLevel.Warning && e.Exception is not null),
+                    // EndpointHelper.HandleDcsExceptionAsync logs the generic error case as warning with the exception, and
+                    // DeleteFileOrDirectory logs its refusal to delete a volume root as warning without one
+                    HttpStatusCode.InternalServerError => request.Path.StartsWith("machine/") && log.Any(e => e.Category == "DuetWebServer.Endpoints.MachineEndpoints" && e.Level == LogLevel.Warning &&
+                        (e.Exception is not null || (request.Method == "DELETE" && e.Message.StartsWith("[DeleteFileOrDirectory] Refusing to delete volume root directory ")))),
                     HttpStatusCode.ServiceUnavailable => request.Path == "rr_model",
                     _ => false
                 };
