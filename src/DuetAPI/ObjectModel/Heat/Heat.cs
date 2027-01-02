@@ -70,4 +70,15 @@ public partial class Heat : ModelObject, IStaticModelObject
     /// <seealso cref="Heater"/>
     [Live]
     public StaticModelCollection<Heater?> Heaters { get; } = [];
+
+    /// <summary>
+    /// Mains frequency by the ripple of the supply voltage (in Hz) or null if the firmware does not follow the mains
+    /// </summary>
+    [Live]
+    public float? MainsFrequency
+    {
+        get => _mainsFrequency;
+        set => SetPropertyValue(ref _mainsFrequency, value);
+    }
+    private float? _mainsFrequency;
 }
