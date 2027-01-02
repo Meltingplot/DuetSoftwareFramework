@@ -6662,6 +6662,11 @@
             </summary>
             <seealso cref="T:DuetAPI.ObjectModel.Heater"/>
         </member>
+        <member name="P:DuetAPI.ObjectModel.Heat.MainsFrequency">
+            <summary>
+            Mains frequency by the ripple of the supply voltage (in Hz) or null if the firmware does not follow the mains
+            </summary>
+        </member>
         <member name="M:DuetAPI.ObjectModel.Heat.Assign(DuetAPI.ObjectModel.IStaticModelObject)">
             <summary>
             Assign the properties from another instance.
