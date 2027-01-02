@@ -165,6 +165,7 @@ public class FakeFirmwareEventTests
         await StartAsync();
         Assert.That(Firmware.RaiseEvent(FakeEventType.DriverStall, 2, boardAddress: 1), Is.True);
         Assert.That(WaitForFirmware(firmware => firmware.QueuedEventCount == 0), Is.True);
+        Assert.That(WaitForFirmware(_ => SentPackets(Request.Message).Any(packet => packet.Text.Contains("stall"))), Is.True, "The message was not sent");
 
         FakePacket message = SentPackets(Request.Message).Single(packet => packet.Text.Contains("stall"));
         Assert.That(message.Text, Is.EqualTo("Driver 1.2 stall\n"));

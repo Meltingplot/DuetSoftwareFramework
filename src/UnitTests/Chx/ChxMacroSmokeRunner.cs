@@ -65,10 +65,16 @@ public sealed record ChxSmokeResult(string File, string Kind, ChxSmokeClass Clas
 {
     /// <summary>
     /// Line of the expectation list: file, class, reasons and, unless DSF failed, the first error, so that a macro that stops earlier or later than
-    /// before shows up too. After a DSF failure the first error depends on the timing of the failure
+    /// before shows up too. After a DSF failure the first error depends on the timing of the failure. A run that stopped the machine is marked: nothing
+    /// after the emergency stop has run
     /// </summary>
     public string ExpectationLine => string.Join(" | ", new[] { File, Class.ToString() }.Concat(Reasons)
-        .Concat((FirstError.Length > 0 && Class is ChxSmokeClass.Passed or ChxSmokeClass.FakeGap) ? ["first error: " + FirstError] : []));
+        .Concat((FirstError.Length > 0 && Class is ChxSmokeClass.Passed or ChxSmokeClass.FakeGap) ? ["first error: " + FirstError] : []).Concat(EmergencyStop ? ["emergency stop"] : []));
+
+    /// <summary>
+    /// Whether the run ended in an emergency stop (M112)
+    /// </summary>
+    public bool EmergencyStop { get; init; }
 }
 
 /// <summary>
@@ -195,7 +201,7 @@ public sealed class ChxSmokeRun
 /// The fake firmware emulates printing and the machine (<see cref="FakeFirmware.FakeFirmware.EmulatePrinting"/>,
 /// <see cref="FakeFirmware.FakeFirmware.EmulateMachine"/>). The runner adds what RRF does for the codes that run macros and that the fake has no
 /// emulation of: G28 homes with the homing files (<see cref="FakeReply.Home"/>), G29 without S runs mesh.g (GCodes2.cpp:447), G32 runs bed.g
-/// (GCodes2.cpp:547), M240 runs M240.g (TryMacroFile, GCodes2.cpp:4934-4940). M701 and M702 are emulated by the fake (FakeGCodesFilament.cs).
+/// (GCodes2.cpp:547), M240 runs M240.g (TryMacroFile, GCodes2.cpp:4934-4940), and the 24 V rail of the CHX that M80 and M81 switch. M701 and M702 are emulated by the fake (FakeGCodesFilament.cs).
 /// </para>
 /// <para>
 /// Classes, the first that applies:
@@ -247,12 +253,14 @@ public static class ChxMacroSmokeRunner
     /// <param name="file">File relative to the configuration</param>
     /// <param name="deadline">Deadline of the run</param>
     /// <param name="log">Optional writer for the DSF log, the packets and codes of the run</param>
+    /// <param name="changeModel">Optional change of the object model the run starts from</param>
     /// <returns>Result</returns>
-    public static async Task<ChxSmokeResult> RunAsync(string deployed, string file, TimeSpan deadline, TextWriter? log = null)
+    public static async Task<ChxSmokeResult> RunAsync(string deployed, string file, TimeSpan deadline, TextWriter? log = null, Action<JsonObject>? changeModel = null)
     {
         ChxMacroStart start = ChxMacroStart.For(file);
         Stopwatch stopwatch = Stopwatch.StartNew();
         JsonObject model = start.Model();
+        changeModel?.Invoke(model);
 
         await using FakeFirmwareHost host = await FakeFirmwareHost.StartAsync(configureFirmware: firmware =>
         {
@@ -374,7 +382,10 @@ public static class ChxMacroSmokeRunner
             WriteLog(log, host, entries);
         }
         string[] notes = [.. lateDeletions.Where(deletion => !deletion.Failure).Select(deletion => deletion.Text)];
-        return new ChxSmokeResult(file, start.Kind, smokeClass, [.. reasons.Distinct().Order(StringComparer.Ordinal)], Normalize(outcome + " " + firstError).Trim(), Normalize(firstError), details, notes, stopwatch.Elapsed);
+        return new ChxSmokeResult(file, start.Kind, smokeClass, [.. reasons.Distinct().Order(StringComparer.Ordinal)], Normalize(outcome + " " + firstError).Trim(), Normalize(firstError), details, notes, stopwatch.Elapsed)
+        {
+            EmergencyStop = host.Firmware.GetReceivedRequests().Any(request => request.Request == SbcRequest.EmergencyStop)
+        };
     }
 
     /// <summary>
@@ -402,6 +413,18 @@ public static class ChxMacroSmokeRunner
 
         // M240 is no RRF code, so TryMacroFile runs M240.g (GCodes2.cpp:4934-4940, :4955-4973)
         firmware.OnCode("M240", _ => FakeReply.CallMacro("M240.g"));
+
+        // PS_ON (out0) switches the 24 V supply of the CHX, which the mainboard measures as VIN: e-stop.g waits for the rail to go down after M81 and to
+        // come up after M80. The levels are the lowest and the present one of the lab printer. All M80 and M81 of the configuration switch at once
+        JsonNode on = firmware.ObjectModel.Get("boards[0].vIn.current")!, off = firmware.ObjectModel.Get("boards[0].vIn.min")!;
+        firmware.OnCode("M80", _ => SwitchRail(on));
+        firmware.OnCode("M81", _ => SwitchRail(off));
+
+        FakeReply? SwitchRail(JsonNode level)
+        {
+            firmware.ObjectModel.SetLive("boards[0].vIn.current", level.DeepClone());
+            return null;
+        }
     }
 
     /// <summary>

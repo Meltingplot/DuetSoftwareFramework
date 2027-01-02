@@ -190,6 +190,11 @@ internal sealed partial class FakeGCodes
     private bool ToolExists(int tool) => tool >= 0 && Model.HasValue($"tools[{tool}]");
 
     /// <summary>
+    /// Whether a code has a parameter with the letter of an axis
+    /// </summary>
+    private bool HasAxisParameter(FakeCode code) => Enumerable.Range(0, NumAxes).Any(axis => AxisLetter(axis) is char letter and not '\0' && code.HasParameter(letter));
+
+    /// <summary>
     /// Integer array of a tool, e.g. its heaters or extruders
     /// </summary>
     private int[] GetToolInts(int tool, string field) =>
@@ -252,6 +257,8 @@ internal sealed partial class FakeGCodes
             RrfFloat rrfFloat => ToDouble(rrfFloat.Value),
             float floatValue => ToDouble(floatValue),
             int or uint or long or double => Convert.ToDouble(value, CultureInfo.InvariantCulture),
+            // An array or a string: BinaryParser.cpp:285-286 at RRF 723f70684
+            _ when !parameter.IsExpression => throw new FakeExpressionException($"expected number after '{letter}'"),
             _ => throw new FakeExpressionException($"{FakeExpressionContext.GapPrefix}parameter '{letter}' of type {value?.GetType().Name ?? "null"} where a number is expected is not emulated")
         };
     }
@@ -380,12 +387,20 @@ internal sealed partial class FakeGCodes
                         return true;
 
                     case 10:
-                        // GCodes2.cpp:317-384: without L, P, R, S and axis letters G10 retracts, the other forms are not emulated
-                        if (!code.HasParameter('L') && !code.HasParameter('P') && !code.HasParameter('R') && !code.HasParameter('S') &&
-                            !Enumerable.Range(0, NumAxes).Any(axis => AxisLetter(axis) is char letter and not '\0' && code.HasParameter(letter)))
+                        // GCodes2.cpp:317-384: without L, P, R, S and axis letters G10 retracts, with axis letters it sets tool offsets. The other
+                        // forms are not emulated
+                        if (!code.HasParameter('L') && !code.HasParameter('R') && !code.HasParameter('S'))
                         {
-                            result = RetractFilament(gb, true);
-                            return true;
+                            if (HasAxisParameter(code))
+                            {
+                                result = SetToolOffsets(gb, code);
+                                return true;
+                            }
+                            if (!code.HasParameter('P'))
+                            {
+                                result = RetractFilament(gb, true);
+                                return true;
+                            }
                         }
                         firmware.LogUnemulated($"{code} (tool offsets, temperatures and workplaces)");
                         return false;
@@ -470,6 +485,11 @@ internal sealed partial class FakeGCodes
 
                     case 703:
                         result = ConfigureFilament(gb, code);
+                        return true;
+
+                    case 950 when code.HasParameter('H'):
+                        // Platform::ConfigurePort (Platform.cpp:4173-4174 at RRF 723f70684)
+                        result = ConfigureHeater(gb, code);
                         return true;
                 }
                 return false;
@@ -859,13 +879,9 @@ internal sealed partial class FakeGCodes
     }
 
     /// <summary>
-    /// M568, see GCodes::SetOrReportOffsets (GCodes.cpp:4161-4290) with GetSpecifiedOrCurrentTool (GCodes.cpp:4136-4158): R and S set the standby and
-    /// active temperatures of the tool heaters (Tool::SetToolHeaterActiveOrStandbyTemperature, Tool.cpp:797-831), A0 to A2 switch them off, to standby or
-    /// to active (Tool.cpp:645-684). Not emulated: the spindle (F), switching a heater off with a temperature near absolute zero, and the last tool that
-    /// put a heater on standby (Heat::lastStandbyTools). The emulation takes this tool as that last tool, so a standby temperature always goes to the
-    /// heater, and an active temperature only if no other current tool uses the heater
+    /// Get the tool of P or the current tool, see GCodes::GetSpecifiedOrCurrentTool (GCodes.cpp:4136-4158)
     /// </summary>
-    private ActResult SetToolHeaters(FakeGCodeBuffer gb, FakeCode code)
+    private int GetSpecifiedOrCurrentTool(FakeGCodeBuffer gb, FakeCode code)
     {
         int tool;
         if (code.HasParameter('P'))
@@ -880,11 +896,87 @@ internal sealed partial class FakeGCodes
                 throw new FakeExpressionException("No tool number given and no current tool");
             }
         }
-        if (!ToolExists(tool))
-        {
-            throw new FakeExpressionException("Invalid tool number");
-        }
+        return ToolExists(tool) ? tool : throw new FakeExpressionException("Invalid tool number");
+    }
 
+    /// <summary>
+    /// G10 with axis letters and without L, R and S, see GCodes::SetOrReportOffsets (GCodes.cpp:4552-4575 at RRF 723f70684): it takes the movement lock
+    /// and sets tools[].offsets (Tool.cpp:123). The emulation has no tool offset transform, so an offset other than 0 is not emulated, and neither is the
+    /// queue for a G10 behind moves (GCodes2.cpp:361-374)
+    /// </summary>
+    private ActResult SetToolOffsets(FakeGCodeBuffer gb, FakeCode code)
+    {
+        int tool = GetSpecifiedOrCurrentTool(gb, code);
+        if (!LockMovement(gb))
+        {
+            return ActResult.NotFinished;
+        }
+        foreach (int axis in Enumerable.Range(0, NumAxes).Where(axis => AxisLetter(axis) is char letter and not '\0' && code.HasParameter(letter)))
+        {
+            double offset = GetFloat(gb, code, AxisLetter(axis));
+            if (offset != 0.0)
+            {
+                firmware.LogUnemulated($"{code} (tool offset other than 0)");
+            }
+            Model.Set($"tools[{tool}].offsets[{axis}]", ToModelNumber(offset));
+        }
+        return HandleResult(gb, CodeResult.Ok, string.Empty);
+    }
+
+    /// <summary>
+    /// Number of heaters of Duet 3, MaxHeaters (Duet3Common.h:20 of CANlib 13fa1c2)
+    /// </summary>
+    private const uint MaxHeaters = 32;
+
+    /// <summary>
+    /// M950 with H, see Heat::ConfigureHeater (Heat.cpp:542-601 at RRF 723f70684): only its parameters are checked as RRF reads them, so that a line the
+    /// firmware refuses, and that leaves the machine without this heater, fails here too. heat.heaters[] keeps the values of the loaded model. Not
+    /// emulated: the port, the sensor and the report or change of a heater without C
+    /// </summary>
+    private ActResult ConfigureHeater(FakeGCodeBuffer gb, FakeCode code)
+    {
+        if (GetUInt(gb, code, 'H') >= MaxHeaters)
+        {
+            throw new FakeExpressionException("parameter 'H' too high");
+        }
+        if (!code.HasParameter('C'))
+        {
+            firmware.LogUnemulated($"{code} (heater without C)");
+            return HandleResult(gb, CodeResult.Ok, string.Empty);
+        }
+        if (!string.Equals(((string)code.GetParameter('C')!).Trim(), "nil", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!code.HasParameter('T'))
+            {
+                throw new FakeExpressionException("missing parameter 'T'");
+            }
+            _ = GetUInt(gb, code, 'T');
+            if (code.HasParameter('B'))
+            {
+                _ = GetInt(gb, code, 'B');
+            }
+            if (code.HasParameter('Q'))
+            {
+                _ = GetUInt(gb, code, 'Q');
+            }
+            if (code.HasParameter('W') && GetFloat(gb, code, 'W') < 0.0)
+            {
+                throw new FakeExpressionException("value must be not less than zero");
+            }
+        }
+        return HandleResult(gb, CodeResult.Ok, string.Empty);
+    }
+
+    /// <summary>
+    /// M568, see GCodes::SetOrReportOffsets (GCodes.cpp:4161-4290) with GetSpecifiedOrCurrentTool (GCodes.cpp:4136-4158): R and S set the standby and
+    /// active temperatures of the tool heaters (Tool::SetToolHeaterActiveOrStandbyTemperature, Tool.cpp:797-831), A0 to A2 switch them off, to standby or
+    /// to active (Tool.cpp:645-684). Not emulated: the spindle (F), switching a heater off with a temperature near absolute zero, and the last tool that
+    /// put a heater on standby (Heat::lastStandbyTools). The emulation takes this tool as that last tool, so a standby temperature always goes to the
+    /// heater, and an active temperature only if no other current tool uses the heater
+    /// </summary>
+    private ActResult SetToolHeaters(FakeGCodeBuffer gb, FakeCode code)
+    {
+        int tool = GetSpecifiedOrCurrentTool(gb, code);
         int[] heaters = GetToolInts(tool, "heaters");
         bool settingTemps = false, settingOther = false;
         if (heaters.Length > 0)

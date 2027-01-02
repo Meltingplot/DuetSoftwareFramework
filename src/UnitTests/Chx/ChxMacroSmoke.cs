@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using NUnit.Framework;
 
@@ -92,10 +93,37 @@ public class ChxMacroSmoke
         await TestContext.Out.WriteLineAsync(Report([result], result.Duration));
     }
 
+    /// <summary>
+    /// config.g runs to its end and creates the bed heater once with a line that RRF accepts, with the firmware of the lab printer's snapshot and with the
+    /// first one that has M950 W (RRF #135). The expectation list alone does not show that: a run that ends before the heaters is a pass there too
+    /// </summary>
+    /// <param name="firmwareVersion">boards[0].firmwareVersion, config.g may pick its lines by it</param>
+    [TestCase("3.7.1-rc.1+mp.1")]
+    [TestCase("3.7.1+1.mp.1")]
+    public async Task ConfigCreatesTheBedHeaterAndRunsToItsEnd(string firmwareVersion)
+    {
+        StringWriter writer = new();
+        ChxSmokeResult result = await ChxMacroSmokeRunner.RunAsync(_deployed, "sys/config.g", ChxMacroSmokeRunner.DefaultDeadline, writer,
+            model => model["boards"]![0]!["firmwareVersion"] = firmwareVersion);
+        string log = writer.ToString();
+
+        Assert.That(result.Class, Is.EqualTo(ChxSmokeClass.Passed), string.Join(Environment.NewLine, result.Reasons) + Environment.NewLine + result.Details);
+        Assert.That(result.EmergencyStop, Is.False, log);
+        Assert.That(log, Does.Contain("Finished macro file config.g"));
+
+        // config.g deletes heater 0 first (C"nil") and creates it once. It goes on after a line that fails, so the error is checked on its own
+        string[] heaters = [.. Regex.Matches(log, @"^C Trigger \d+ (M950 H0 .*?)\r?$", RegexOptions.Multiline).Select(match => match.Groups[1].Value)];
+        Assert.That(heaters, Has.Length.EqualTo(2), log);
+        Assert.That(heaters[0], Is.EqualTo("M950 H0 C\"nil\""));
+        Assert.That(heaters[1], Does.StartWith("M950 H0 C\"out7\" T0 "));
+        Assert.That(log, Does.Not.Contain("M950:"));
+    }
+
     private static readonly string[] Header =
     [
         "# Classes of the macro smoke run U10 (design/job-path-regression-plan.md, src/UnitTests/Chx/ChxMacroSmoke.cs) over the pinned chx350-config.",
-        "# One line per file: file | class | reasons | first error (the first macro error DSF logged, left out after a DSF failure).",
+        "# One line per file: file | class | reasons | first error (the first macro error DSF logged, left out after a DSF failure)",
+        "# | emergency stop (the run stopped the machine, nothing after the M112 has run).",
         "# Classes: Passed (DSF ran the file cleanly, the file may stop at a macro error), FakeGap (the fake firmware cannot do a code or construct",
         "# the file reaches), ChxWaits (the file waits for a state the fake does not produce), DsfFailure (findings MS* in design/open-findings.md).",
         $"# Generated with {UpdateVariable}=1, check every change of a line before committing it.",

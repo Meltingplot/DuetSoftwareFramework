@@ -882,6 +882,54 @@ public class FakeFirmwareMachineTests
     }
 
     /// <summary>
+    /// M950 H reads its parameters as RRF does (Heat::ConfigureHeater, Heat.cpp:542-601 at RRF 723f70684): a list after W or Q fails like any value that is
+    /// no number (BinaryParser.cpp:286-287, :378-379), and C needs T unless it is "nil"
+    /// </summary>
+    [TestCase("M950 H0 C\"nil\"", null)]
+    [TestCase("M950 H0 C\"out7\" T0 Q0.5", null)]
+    [TestCase("M950 H0 C\"out7\" T0 W1760", null)]
+    [TestCase("M950 H0 C\"out7\" T0 W1760:230:0.4:1", "expected number after 'W'")]
+    [TestCase("M950 H0 C\"out7\" T0 Q25:50", "expected non-negative integer after 'Q'")]
+    [TestCase("M950 H0 C\"out7\" T0 W-1", "value must be not less than zero")]
+    [TestCase("M950 H0 C\"out7\" W1760", "missing parameter 'T'")]
+    public async Task HeaterParametersAreReadAsInRrf(string code, string? error)
+    {
+        await StartAsync();
+        Assert.That(await Host.ExecuteAsync(code), (error is null) ? Is.EqualTo("\n") : Does.Contain("Error: M950: " + error));
+        Assert.That(Firmware.GetUnemulated(), Is.Empty);
+    }
+
+    /// <summary>
+    /// M92 sets the steps/mm of axes and extruders together (GCodes2.cpp:1753-1799 at RRF 723f70684) and leaves the position of an axis as it is
+    /// </summary>
+    [Test]
+    public async Task StepsPerMmOfAxesAreSet()
+    {
+        await StartAsync();
+        Assert.That(await Host.ExecuteAsync("M92 X320 Z1600 E800"), Is.EqualTo("\n"));
+        Assert.That(Number("move.axes[0].stepsPerMm"), Is.EqualTo(320));
+        Assert.That(Number("move.axes[2].stepsPerMm"), Is.EqualTo(1600));
+        Assert.That(Number("move.extruders[0].stepsPerMm"), Is.EqualTo(800));
+        Assert.That(MachinePosition, Is.EqualTo(new[] { 0.0, 0.0, 10.0 }));
+        Assert.That(Firmware.GetUnemulated(), Is.Empty);
+    }
+
+    /// <summary>
+    /// G10 with axis letters sets the tool offsets (GCodes.cpp:4552-4575 at RRF 723f70684). Only 0 is emulated, another offset is reported as a gap
+    /// </summary>
+    [Test]
+    public async Task ToolOffsetsOfZeroAreSet()
+    {
+        await StartAsync(model => model.Set("tools[0].offsets", new JsonArray(1, 2, 3)));
+        Assert.That(await Host.ExecuteAsync("G10 P0 X0 Z0"), Is.EqualTo("\n"));
+        Assert.That(Model.Get("tools[0].offsets")!.ToJsonString(), Is.EqualTo("[0,2,0]"));
+        Assert.That(Firmware.GetUnemulated(), Is.Empty);
+        Assert.That(await Host.ExecuteAsync("G10 P1 X0"), Does.Contain("Invalid tool number"));
+        await Host.ExecuteAsync("G10 P0 Y0.5");
+        Assert.That(Firmware.GetUnemulated(), Has.Count.EqualTo(1));
+    }
+
+    /// <summary>
     /// GetMaxStackDepth reports the most frames a channel had above its base frame (GCodeBuffer::GetStackDepth, GCodeBuffer.cpp:1128-1136): each M98
     /// pushes one (GCodeBuffer::PushState, GCodeBuffer.cpp:1139-1145)
     /// </summary>

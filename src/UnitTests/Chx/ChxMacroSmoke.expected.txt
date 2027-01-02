@@ -1,5 +1,6 @@
 # Classes of the macro smoke run U10 (design/job-path-regression-plan.md, src/UnitTests/Chx/ChxMacroSmoke.cs) over the pinned chx350-config.
-# One line per file: file | class | reasons | first error (the first macro error DSF logged, left out after a DSF failure).
+# One line per file: file | class | reasons | first error (the first macro error DSF logged, left out after a DSF failure)
+# | emergency stop (the run stopped the machine, nothing after the M112 has run).
 # Classes: Passed (DSF ran the file cleanly, the file may stop at a macro error), FakeGap (the fake firmware cannot do a code or construct
 # the file reaches), ChxWaits (the file waits for a state the fake does not produce), DsfFailure (findings MS* in design/open-findings.md).
 # Generated with DSF_CHX_SMOKE_UPDATE=1, check every change of a line before committing it.
@@ -38,10 +39,10 @@ macros/meltingplot/z-probe/offset/save | Passed
 sys/M240.g | Passed
 sys/bed.g | Passed | first error: M98: Macro file 0:/sys/generated/szp-touch-mode-cold.g not found
 sys/cancel.g | Passed
-sys/config.g | Passed
+sys/config.g | Passed | first error: M98: Macro file 0:/sys/generated/szp-standard-mode-cold.g not found
 sys/daemon.g | Passed
 sys/driver-error.g | FakeGap | Status text of a driver_error event
-sys/driver-stall.g | Passed
+sys/driver-stall.g | Passed | emergency stop
 sys/driver-warning.g | FakeGap | Status text of a driver_warning event
 sys/dsf-config.g | Passed | first error: M550: Machine name must consist of the same letters and digits as configured by the Linux hostname
 sys/expansion-reconnect.g | Passed
@@ -149,10 +150,10 @@ sys/tfree0.g | Passed
 sys/tpost0.g | Passed
 sys/tpre0.g | Passed
 sys/trigger10.g | Passed
-sys/trigger2.g | Passed
+sys/trigger2.g | Passed | emergency stop
 sys/trigger3.g | Passed
 sys/trigger4.g | Passed
-sys/trigger5.g | Passed
+sys/trigger5.g | Passed | emergency stop
 sys/trigger7.g | Passed
 sys/trigger8.g | Passed
 sys/trigger9.g | Passed

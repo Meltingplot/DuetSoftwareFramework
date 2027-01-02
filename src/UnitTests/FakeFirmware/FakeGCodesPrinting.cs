@@ -253,7 +253,8 @@ internal sealed partial class FakeGCodes
             }
             : (parameter.Type == typeof(float)) ? (float)parameter
             : (parameter.Type == typeof(uint)) ? (uint)parameter
-            : (int)parameter;
+            : (parameter.Type == typeof(int)) ? (int)parameter
+            : throw new FakeExpressionException($"expected non-negative integer after '{letter}'");
         if (value < 0)
         {
             throw new FakeExpressionException($"expected non-negative integer after '{letter}'");
