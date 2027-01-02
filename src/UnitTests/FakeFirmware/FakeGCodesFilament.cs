@@ -209,21 +209,16 @@ internal sealed partial class FakeGCodes
     private const double MinimumStepsPerMm = 0.01;
 
     /// <summary>
-    /// M92 with E, see GCodes2.cpp:1706-1786: it waits for standstill, then sets the steps/mm of each extruder given (one value is used for all,
+    /// M92, see GCodes2.cpp:1706-1786: it waits for standstill, then sets the steps/mm of each axis and extruder given (one E value is used for all,
     /// GCodeBuffer::GetFloatArray with doPad, GCodeBuffer.cpp:750-762). S is the microstepping the value belongs to; it is converted to the current
     /// microstepping (Move::SetDriveStepsPerMm, Move2.cpp:162-178). AdjustEndpoint (GCodes.cpp:351-362) then writes the drive's last endpoint, scaled
     /// by the ratio, into the motor position. An extruder's endpoint does not follow the extrusion (DDA.cpp:415-426 keeps the extrusion in
     /// directionVector), so the reported extruder position becomes 0; the CHX 350 saw that at every M92 E (CHX CLAUDE.md, "The mode-downgrade window",
-    /// QA journals of 2026-09-30 and 10-02). Not emulated: axis letters, the report without parameters and the update of CAN boards
+    /// QA journals of 2026-09-30 and 10-02). An axis keeps its position, its endpoint is scaled with the steps/mm. Not emulated: the report without parameters and the update of CAN boards
     /// </summary>
     private ActResult SetStepsPerMm(FakeGCodeBuffer gb, FakeCode code)
     {
-        if (Enumerable.Range(0, NumAxes).Any(axis => AxisLetter(axis) is char letter and not '\0' && code.HasParameter(letter)))
-        {
-            firmware.LogUnemulated($"{code} (axis steps/mm)");
-            return HandleResult(gb, CodeResult.Ok, string.Empty);
-        }
-        if (!code.HasParameter('E'))
+        if (!code.HasParameter('E') && !HasAxisParameter(code))
         {
             firmware.LogUnemulated($"{code} (report)");
             return HandleResult(gb, CodeResult.Ok, string.Empty);
@@ -234,21 +229,31 @@ internal sealed partial class FakeGCodes
         }
 
         uint requestedMicrostepping = code.HasParameter('S') ? GetUInt(gb, code, 'S') : 0;
+        foreach (int axis in Enumerable.Range(0, NumAxes).Where(axis => AxisLetter(axis) is char letter and not '\0' && code.HasParameter(letter)))
+        {
+            SetDriveStepsPerMm($"move.axes[{axis}]", GetPositiveFloat(gb, code, AxisLetter(axis)), requestedMicrostepping);
+        }
         int numExtruders = Model.GetCount("move.extruders");
-        double[] values = GetFloatArray(gb, code, 'E', numExtruders, true);
+        double[] values = code.HasParameter('E') ? GetFloatArray(gb, code, 'E', numExtruders, true) : [];
         for (int extruder = 0; extruder < values.Length && extruder < numExtruders; extruder++)
         {
-            double value = values[extruder];
-            if (requestedMicrostepping != 0 && Model.GetNumber($"move.extruders[{extruder}].microstepping.value") is double microstepping &&
-                microstepping != requestedMicrostepping)
-            {
-                value = value * microstepping / requestedMicrostepping;
-            }
-            // move.extruders[].stepsPerMm is reported with 2 decimals (Move.cpp:312), MoveUpdated (Move2.cpp:176)
-            Model.Set($"move.extruders[{extruder}].stepsPerMm", JsonValue.Create(Math.Round(Math.Max(value, MinimumStepsPerMm), 2)));
+            SetDriveStepsPerMm($"move.extruders[{extruder}]", values[extruder], requestedMicrostepping);
             Model.SetLive($"move.extruders[{extruder}].position", ToModelNumber(0.0));
         }
         return HandleResult(gb, CodeResult.Ok, string.Empty);
+    }
+
+    /// <summary>
+    /// Set the steps/mm of an axis or extruder, see Move::SetDriveStepsPerMm (Move2.cpp:162-178)
+    /// </summary>
+    private void SetDriveStepsPerMm(string drive, double value, uint requestedMicrostepping)
+    {
+        if (requestedMicrostepping != 0 && Model.GetNumber($"{drive}.microstepping.value") is double microstepping && microstepping != requestedMicrostepping)
+        {
+            value = value * microstepping / requestedMicrostepping;
+        }
+        // stepsPerMm is reported with 2 decimals (Move.cpp:284, :312), MoveUpdated (Move2.cpp:176)
+        Model.Set($"{drive}.stepsPerMm", JsonValue.Create(Math.Round(Math.Max(value, MinimumStepsPerMm), 2)));
     }
 
     /// <summary>

@@ -39,7 +39,7 @@ public sealed partial class FakeFirmware
     /// on. Load the object model of a printer before or with <see cref="LoadObjectModel"/>.
     /// <para>
     /// Not emulated: real motion and its timing (accelerations, M203 limits, moves that a pause skips), axis limits (M208) and M564 (a move of an axis that
-    /// is not homed always fails, as with the default H1), tool and workplace offsets (G10 L/P, G92, G53 differences), M92 for axes,
+    /// is not homed always fails, as with the default H1), tool offsets other than 0 and workplace offsets (G10 L/P, G92, G53 differences),
     /// volumetric and cold extrusion, several E values, arcs, G1 H2 to H4, the fallbacks tfree.g, tpre.g and tpost.g, M143, M592, the other filament
     /// monitor types, sensors.filamentMonitors[].status and calibrated, heater dynamics and faults, M116 C, the last tool that put a heater on
     /// standby, the spindle and the updates of inputs[]. Message boxes and their answers do not depend on this switch (FakeGCodesMessageBox.cs,
